@@ -51,6 +51,8 @@ public class GlobalExceptionHandler {
             case SERVICE_UNAVAILABLE -> error(EmailVerificationErrorCode.SERVICE_UNAVAILABLE, null, 0);
             case EMAIL_VERIFICATION_PROOF_INVALID -> ResponseEntity.badRequest().body(new ErrorResponse(
                     400, error.name(), "이메일 인증 증명값이 유효하지 않습니다. 다시 인증해 주세요.", null));
+            case EMAIL_VERIFICATION_EMAIL_MISMATCH -> ResponseEntity.badRequest().body(new ErrorResponse(
+                    400, error.name(), "가입 이메일이 인증한 이메일과 다릅니다. 인증한 이메일로 수정하거나 변경한 이메일로 다시 인증해 주세요.", null));
             case LOGIN_ID_ALREADY_EXISTS -> signupConflict(error, "이미 사용 중인 아이디입니다.");
             case NICKNAME_ALREADY_EXISTS -> signupConflict(error, "이미 사용 중인 닉네임입니다.");
             case EMAIL_ALREADY_EXISTS -> signupConflict(error, "이미 사용 중인 이메일입니다.");

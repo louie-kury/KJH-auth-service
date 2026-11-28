@@ -190,6 +190,7 @@ class CaregiverSignupControllerTest {
     static Stream<Arguments> signupFailures() {
         return Stream.of(
                 Arguments.of(CaregiverSignupException.Error.EMAIL_VERIFICATION_PROOF_INVALID, 400),
+                Arguments.of(CaregiverSignupException.Error.EMAIL_VERIFICATION_EMAIL_MISMATCH, 400),
                 Arguments.of(CaregiverSignupException.Error.LOGIN_ID_ALREADY_EXISTS, 409),
                 Arguments.of(CaregiverSignupException.Error.NICKNAME_ALREADY_EXISTS, 409),
                 Arguments.of(CaregiverSignupException.Error.EMAIL_ALREADY_EXISTS, 409),

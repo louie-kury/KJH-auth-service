@@ -14,6 +14,7 @@ public final class CaregiverSignupException extends RuntimeException {
 
     public enum Error {
         EMAIL_VERIFICATION_PROOF_INVALID,
+        EMAIL_VERIFICATION_EMAIL_MISMATCH,
         LOGIN_ID_ALREADY_EXISTS,
         NICKNAME_ALREADY_EXISTS,
         EMAIL_ALREADY_EXISTS,

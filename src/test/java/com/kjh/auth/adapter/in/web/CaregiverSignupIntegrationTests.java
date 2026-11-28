@@ -141,7 +141,10 @@ class CaregiverSignupIntegrationTests {
                 "Different" + verified.email(), verified.proof(), verified.proofKey());
         fixtures.add(mismatched);
 
-        assertError(send(mismatched), 400, "EMAIL_VERIFICATION_PROOF_INVALID");
+        var rejected = send(mismatched);
+        assertError(rejected, 400, "EMAIL_VERIFICATION_EMAIL_MISMATCH");
+        assertThat(JsonPath.<String>read(rejected.body(), "$.message"))
+                .isEqualTo("가입 이메일이 인증한 이메일과 다릅니다. 인증한 이메일로 수정하거나 변경한 이메일로 다시 인증해 주세요.");
         assertThat(redis.hasKey(verified.proofKey())).isTrue();
         assertThat(send(verified).statusCode()).isEqualTo(201);
         assertThat(redis.hasKey(verified.proofKey())).isFalse();

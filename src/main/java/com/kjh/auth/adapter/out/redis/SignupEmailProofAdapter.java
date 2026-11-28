@@ -24,10 +24,25 @@ public final class SignupEmailProofAdapter implements SignupEmailProofStore, Sig
     private static final String VALUE_PREFIX = "CAREGIVER_SIGNUP\n";
     private static final Duration LIFETIME = Duration.ofMinutes(10);
     private static final RedisScript<Long> CONSUME = RedisScript.of("""
-            if redis.call('GET', KEYS[1]) == ARGV[1] and redis.call('PTTL', KEYS[1]) > 0 then
+            if redis.call('TYPE', KEYS[1]).ok ~= 'string' then
+                return 0
+            end
+            local stored = redis.call('GET', KEYS[1])
+            if not stored or redis.call('PTTL', KEYS[1]) <= 0 then
+                return 0
+            end
+            if stored == ARGV[1] then
                 return redis.call('DEL', KEYS[1])
             end
-            return 0
+            local prefix = ARGV[2]
+            if string.sub(stored, 1, #prefix) ~= prefix then
+                return 0
+            end
+            local email = string.sub(stored, #prefix + 1)
+            if email == '' or string.find(email, '[\\r\\n]') then
+                return 0
+            end
+            return -1
             """, Long.class);
 
     private final StringRedisTemplate redis;
@@ -49,9 +64,12 @@ public final class SignupEmailProofAdapter implements SignupEmailProofStore, Sig
     @Override
     public boolean consume(Email email, byte[] proofHash) {
         try {
-            Long result = redis.execute(CONSUME, List.of(key(proofHash)), value(email));
+            Long result = redis.execute(CONSUME, List.of(key(proofHash)), value(email), VALUE_PREFIX);
             if (result == null) {
                 throw new CaregiverSignupException(CaregiverSignupException.Error.SERVICE_UNAVAILABLE);
+            }
+            if (result == -1) {
+                throw new CaregiverSignupException(CaregiverSignupException.Error.EMAIL_VERIFICATION_EMAIL_MISMATCH);
             }
             return result == 1;
         } catch (DataAccessException exception) {
