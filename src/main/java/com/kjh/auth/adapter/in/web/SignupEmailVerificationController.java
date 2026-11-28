@@ -12,20 +12,13 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.CacheControl;
 
 
-import org.springframework.http.InvalidMediaTypeException;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import tools.jackson.core.JacksonException;
-import tools.jackson.core.type.TypeReference;
-import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.ObjectReader;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -39,14 +32,13 @@ public final class SignupEmailVerificationController {
 
     private final SignupEmailVerificationUseCase verification;
     private final ClientIp clientIp;
-    private final ObjectReader bodyReader;
+    private final JsonObjectBodyReader bodyReader;
 
     public SignupEmailVerificationController(SignupEmailVerificationUseCase verification, ObjectMapper json,
             @Value("${auth.signup.email.trusted-gateway:}") String trustedGateway) {
         this.verification = verification;
         this.clientIp = new ClientIp(trustedGateway);
-        this.bodyReader = json.readerFor(new TypeReference<Map<String, Object>>() {})
-                .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+        this.bodyReader = new JsonObjectBodyReader(json);
     }
 
     @PostMapping(path = "/code")
@@ -55,7 +47,7 @@ public final class SignupEmailVerificationController {
         if (ip == null) {
             throw new UntrustedSourceException();
         }
-        Fields fields = validate(readBody(request), false);
+        Fields fields = validate(bodyReader.read(request), false);
         verification.sendCode(fields.email(), ip);
         return ResponseEntity.accepted().body(new SuccessResponse(202, null));
     }
@@ -67,36 +59,10 @@ public final class SignupEmailVerificationController {
             throw new UntrustedSourceException();
         }
         verification.countVerificationRequest(ip);
-        Fields fields = validate(readBody(request), true);
+        Fields fields = validate(bodyReader.read(request), true);
         String proof = verification.verifyCode(fields.email(), fields.code());
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(new SuccessResponse(200, Map.of("emailVerificationProof", proof)));
-    }
-
-    private Map<String, Object> readBody(HttpServletRequest request) {
-        if (!isJson(request.getContentType())) {
-            throw new UnsupportedBodyException();
-        }
-        try {
-            Map<String, Object> body = bodyReader.readValue(request.getInputStream());
-            if (body != null) {
-                return body;
-            }
-        } catch (IOException | JacksonException exception) {
-            throw new ValidationException(null);
-        }
-        throw new ValidationException(null);
-    }
-
-    private static boolean isJson(String contentType) {
-        if (contentType == null) {
-            return false;
-        }
-        try {
-            return MediaType.APPLICATION_JSON.includes(MediaType.parseMediaType(contentType));
-        } catch (InvalidMediaTypeException exception) {
-            return false;
-        }
     }
 
     private static Fields validate(Map<String, Object> body, boolean requiresCode) {

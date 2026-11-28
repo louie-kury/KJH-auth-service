@@ -5,6 +5,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
+import com.kjh.auth.application.port.in.LoginIdAvailabilityUseCase;
 import com.kjh.auth.application.port.in.SignupEmailVerificationUseCase;
 import com.kjh.auth.application.port.out.VerificationEmailSender;
 
@@ -20,6 +21,9 @@ class AuthApplicationTests {
     private SignupEmailVerificationUseCase verification;
 
     @MockitoBean
+    private LoginIdAvailabilityUseCase loginIdAvailability;
+
+    @MockitoBean
     private VerificationEmailSender sender;
 
     @Autowired
@@ -29,6 +33,7 @@ class AuthApplicationTests {
     void contextLoads() {
         assertThat(mappings.getHandlerMethods().keySet().stream()
                 .flatMap(mapping -> mapping.getPatternValues().stream()))
-                .contains("/api/v1/auth/signup/email/code", "/api/v1/auth/signup/email/verify");
+                .contains("/api/v1/auth/signup/email/code", "/api/v1/auth/signup/email/verify",
+                        "/api/v1/auth/signup/login-id/check");
     }
 }

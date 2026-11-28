@@ -1,0 +1,42 @@
+package com.kjh.auth.adapter.in.web;
+
+import com.kjh.auth.adapter.in.web.dto.FieldError;
+import com.kjh.auth.adapter.in.web.dto.SuccessResponse;
+import com.kjh.auth.application.port.in.LoginIdAvailabilityUseCase;
+import com.kjh.auth.domain.exception.InvalidLoginIdException;
+import com.kjh.auth.domain.model.LoginId;
+
+import jakarta.servlet.http.HttpServletRequest;
+
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.ObjectMapper;
+
+import java.util.List;
+import java.util.Map;
+
+@RestController
+public final class LoginIdAvailabilityController {
+    private final LoginIdAvailabilityUseCase availability;
+    private final JsonObjectBodyReader bodyReader;
+
+    public LoginIdAvailabilityController(LoginIdAvailabilityUseCase availability, ObjectMapper json) {
+        this.availability = availability;
+        this.bodyReader = new JsonObjectBodyReader(json);
+    }
+
+    @PostMapping("/api/v1/auth/signup/login-id/check")
+    public SuccessResponse check(HttpServletRequest request) {
+        Object rawLoginId = bodyReader.read(request).get("loginId");
+        if (!(rawLoginId instanceof String value)) {
+            throw new ValidationException(List.of(new FieldError("loginId", "아이디를 문자열로 입력해 주세요.")));
+        }
+        LoginId loginId;
+        try {
+            loginId = new LoginId(value);
+        } catch (InvalidLoginIdException exception) {
+            throw new ValidationException(List.of(new FieldError("loginId", "아이디는 영문과 숫자 4~20자로 입력해 주세요.")));
+        }
+        return new SuccessResponse(200, Map.of("available", availability.isAvailable(loginId)));
+    }
+}

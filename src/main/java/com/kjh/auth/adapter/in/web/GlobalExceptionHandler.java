@@ -3,6 +3,7 @@ package com.kjh.auth.adapter.in.web;
 import com.kjh.auth.adapter.in.web.dto.ErrorResponse;
 import com.kjh.auth.adapter.in.web.dto.FieldError;
 import com.kjh.auth.application.exception.EmailVerificationException;
+import com.kjh.auth.application.exception.LoginIdLookupUnavailableException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -34,6 +35,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(EmailVerificationException.class)
     public ResponseEntity<ErrorResponse> verificationError(EmailVerificationException exception) {
         return error(EmailVerificationErrorCode.from(exception.error()), null, exception.retryAfterSeconds());
+    }
+
+    @ExceptionHandler(LoginIdLookupUnavailableException.class)
+    public ResponseEntity<ErrorResponse> loginIdLookupUnavailable() {
+        return error(EmailVerificationErrorCode.SERVICE_UNAVAILABLE, null, 0);
     }
 
     @ExceptionHandler(Exception.class)
