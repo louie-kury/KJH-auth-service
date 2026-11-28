@@ -2,6 +2,7 @@ package com.kjh.auth.adapter.in.web;
 
 import com.kjh.auth.adapter.in.web.dto.ErrorResponse;
 import com.kjh.auth.adapter.in.web.dto.FieldError;
+import com.kjh.auth.application.exception.CaregiverSignupException;
 import com.kjh.auth.application.exception.EmailVerificationException;
 import com.kjh.auth.application.exception.LoginIdLookupUnavailableException;
 import com.kjh.auth.application.exception.NicknameLookupUnavailableException;
@@ -41,6 +42,23 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({LoginIdLookupUnavailableException.class, NicknameLookupUnavailableException.class})
     public ResponseEntity<ErrorResponse> availabilityLookupUnavailable() {
         return error(EmailVerificationErrorCode.SERVICE_UNAVAILABLE, null, 0);
+    }
+
+    @ExceptionHandler(CaregiverSignupException.class)
+    public ResponseEntity<ErrorResponse> caregiverSignupError(CaregiverSignupException exception) {
+        var error = exception.error();
+        return switch (error) {
+            case SERVICE_UNAVAILABLE -> error(EmailVerificationErrorCode.SERVICE_UNAVAILABLE, null, 0);
+            case EMAIL_VERIFICATION_PROOF_INVALID -> ResponseEntity.badRequest().body(new ErrorResponse(
+                    400, error.name(), "이메일 인증 증명값이 유효하지 않습니다. 다시 인증해 주세요.", null));
+            case LOGIN_ID_ALREADY_EXISTS -> signupConflict(error, "이미 사용 중인 아이디입니다.");
+            case NICKNAME_ALREADY_EXISTS -> signupConflict(error, "이미 사용 중인 닉네임입니다.");
+            case EMAIL_ALREADY_EXISTS -> signupConflict(error, "이미 사용 중인 이메일입니다.");
+        };
+    }
+
+    private static ResponseEntity<ErrorResponse> signupConflict(CaregiverSignupException.Error error, String message) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(new ErrorResponse(409, error.name(), message, null));
     }
 
     @ExceptionHandler(Exception.class)

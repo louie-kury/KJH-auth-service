@@ -12,7 +12,6 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
-import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.HexFormat;
@@ -86,7 +85,7 @@ public final class SignupEmailVerificationService implements SignupEmailVerifica
         byte[] proofBytes = new byte[32];
         random.nextBytes(proofBytes);
         String proof = Base64.getUrlEncoder().withoutPadding().encodeToString(proofBytes);
-        proofs.save(email, proofDigest(proof));
+        proofs.save(email, SignupEmailProofToken.digest(proof));
         return proof;
     }
 
@@ -107,11 +106,4 @@ public final class SignupEmailVerificationService implements SignupEmailVerifica
         }
     }
 
-    private static byte[] proofDigest(String proof) {
-        try {
-            return MessageDigest.getInstance("SHA-256").digest(proof.getBytes(StandardCharsets.US_ASCII));
-        } catch (GeneralSecurityException exception) {
-            throw new IllegalStateException("Cannot hash signup email proof", exception);
-        }
-    }
 }
