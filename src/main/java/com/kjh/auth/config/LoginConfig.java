@@ -1,0 +1,37 @@
+package com.kjh.auth.config;
+
+import com.kjh.auth.adapter.out.crypto.Argon2PasswordHashAdapter;
+import com.kjh.auth.adapter.out.mysql.MysqlLoginCredentialCommit;
+import com.kjh.auth.adapter.out.mysql.MysqlLoginCredentialLookup;
+import com.kjh.auth.adapter.out.redis.RedisLoginRateLimiter;
+import com.kjh.auth.adapter.out.redis.RedisRefreshTokenStore;
+import com.kjh.auth.application.port.in.LoginUseCase;
+import com.kjh.auth.application.port.out.AccessTokenIssuer;
+import com.kjh.auth.application.service.LoginCredentialVerifier;
+import com.kjh.auth.application.service.LoginFinalization;
+import com.kjh.auth.application.service.LoginService;
+import com.kjh.auth.application.service.RefreshTokenGenerator;
+import io.lettuce.core.RedisClient;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
+
+import java.time.Clock;
+
+@Configuration(proxyBeanMethods = false)
+@ConditionalOnProperty(name = "auth.login.jwt.enabled", havingValue = "true")
+class LoginConfig {
+    @Bean
+    LoginUseCase loginUseCase(StringRedisTemplate redis, JdbcClient jdbc, PlatformTransactionManager transactions,
+            AccessTokenIssuer accessTokens, @Qualifier("refreshTokenRedisClient") RedisClient refreshRedis) {
+        var passwordHash = new Argon2PasswordHashAdapter();
+        var credentials = new LoginCredentialVerifier(new MysqlLoginCredentialLookup(jdbc), passwordHash, passwordHash);
+        var finalization = new LoginFinalization(new MysqlLoginCredentialCommit(jdbc, transactions),
+                new RefreshTokenGenerator(Clock.systemUTC()), new RedisRefreshTokenStore(refreshRedis));
+        return new LoginService(new RedisLoginRateLimiter(redis), credentials, accessTokens, finalization);
+    }
+}

@@ -27,6 +27,10 @@ final class ClientIp {
         if (trustedGateway == null || !trustedGateway.equals(peer)) {
             return peer;
         }
+        return forwardedIp(request);
+    }
+
+    static String forwardedIp(HttpServletRequest request) {
         Enumeration<String> values = request.getHeaders("X-Client-IP");
         if (values == null || !values.hasMoreElements()) {
             return null;
@@ -35,7 +39,7 @@ final class ClientIp {
         return values.hasMoreElements() ? null : literal(value);
     }
 
-    private static String literal(String raw) {
+    static String literal(String raw) {
         if (raw == null) {
             return null;
         }
