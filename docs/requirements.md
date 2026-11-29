@@ -25,7 +25,7 @@ Auth Service는 로그인 정보를, User Service는 자체 프로필을 관리�
 - Access JWT는 RS256으로 서명하고 `sub`에 `account.uuid`를 설정한다. 유효기간은 15분이다. Auth Service는 JWKS를 제공하고 Gateway가 서명과 발급자·대상·만료를 검증한다.
 - Refresh Token의 유효기간은 7일이며 서버에는 해시를 저장한다. AUTH-003을 완료한 뒤에 Refresh Token으로 갱신할 수 있다.
 
-현재 자격 증명 검증과 재해싱에 사용할 새 해시 생성을 구현했다. 로그인 HTTP 연결, 재해싱 결과 저장, 요청 제한, 토큰 발급 및 Refresh Token 저장은 남은 작업이다. [이슈 #9](https://github.com/louie-kury/KJH-auth-service/issues/9)
+현재 자격 증명 검증, 재해싱에 사용할 새 해시 생성, 클라이언트 IP 검증과 Redis 요청 제한을 구현했다. 로그인 HTTP 연결, 재해싱 결과 저장, 토큰 발급과 Refresh Token 저장은 남은 작업이다. [이슈 #9](https://github.com/louie-kury/KJH-auth-service/issues/9)
 
 ## 보호자 가입 완료 기준
 
