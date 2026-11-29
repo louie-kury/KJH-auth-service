@@ -2,6 +2,8 @@ package com.kjh.auth.adapter.out.redis;
 
 import com.kjh.auth.application.port.out.RefreshTokenStore;
 import com.kjh.auth.application.service.RefreshTokenGenerator;
+import io.lettuce.core.ClientOptions;
+import io.lettuce.core.RedisClient;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
@@ -28,7 +30,10 @@ class RedisRefreshTokenStoreIntegrationTests {
         var connectionFactory = new LettuceConnectionFactory("127.0.0.1", port);
         connectionFactory.afterPropertiesSet();
         var redis = new StringRedisTemplate(connectionFactory);
-        var store = new RedisRefreshTokenStore(redis);
+        var writer = RedisClient.create("redis://127.0.0.1:" + port);
+        writer.setOptions(ClientOptions.builder().autoReconnect(false)
+                .disconnectedBehavior(ClientOptions.DisconnectedBehavior.REJECT_COMMANDS).build());
+        var store = new RedisRefreshTokenStore(writer);
         Instant issuedAt = Instant.now().minusSeconds(10);
         var token = new RefreshTokenGenerator(Clock.fixed(issuedAt, ZoneOffset.UTC)).generate();
         String key = "auth:login:refresh:" + token.hash();
@@ -50,7 +55,11 @@ class RedisRefreshTokenStoreIntegrationTests {
             try {
                 redis.delete(key);
             } finally {
-                connectionFactory.destroy();
+                try {
+                    writer.shutdown();
+                } finally {
+                    connectionFactory.destroy();
+                }
             }
         }
     }

@@ -11,6 +11,8 @@ import com.kjh.auth.application.service.LoginCredentialVerifier;
 import com.kjh.auth.application.service.LoginFinalization;
 import com.kjh.auth.application.service.LoginService;
 import com.kjh.auth.application.service.RefreshTokenGenerator;
+import io.lettuce.core.RedisClient;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -25,11 +27,11 @@ import java.time.Clock;
 class LoginConfig {
     @Bean
     LoginUseCase loginUseCase(StringRedisTemplate redis, JdbcClient jdbc, PlatformTransactionManager transactions,
-            AccessTokenIssuer accessTokens) {
+            AccessTokenIssuer accessTokens, @Qualifier("refreshTokenRedisClient") RedisClient refreshRedis) {
         var passwordHash = new Argon2PasswordHashAdapter();
         var credentials = new LoginCredentialVerifier(new MysqlLoginCredentialLookup(jdbc), passwordHash, passwordHash);
         var finalization = new LoginFinalization(new MysqlLoginCredentialCommit(jdbc, transactions),
-                new RefreshTokenGenerator(Clock.systemUTC()), new RedisRefreshTokenStore(redis));
+                new RefreshTokenGenerator(Clock.systemUTC()), new RedisRefreshTokenStore(refreshRedis));
         return new LoginService(new RedisLoginRateLimiter(redis), credentials, accessTokens, finalization);
     }
 }

@@ -1,27 +1,25 @@
 package com.kjh.auth.adapter.out.redis;
 
 import com.kjh.auth.application.port.out.RefreshTokenStore;
+import io.lettuce.core.RedisClient;
+import io.lettuce.core.RedisException;
+import io.lettuce.core.SetArgs;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DataAccessException;
-import org.springframework.data.redis.connection.SetCondition;
-import org.springframework.data.redis.core.RedisCallback;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.types.Expiration;
 
 import java.time.Instant;
 import java.util.UUID;
-import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
-
-import static java.nio.charset.StandardCharsets.US_ASCII;
 
 public final class RedisRefreshTokenStore implements RefreshTokenStore {
     private static final Logger LOGGER = LoggerFactory.getLogger(RedisRefreshTokenStore.class);
     private static final Pattern TOKEN_HASH = Pattern.compile("[0-9a-f]{64}");
-    private final StringRedisTemplate redis;
+    private final RedisClient redis;
 
-    public RedisRefreshTokenStore(StringRedisTemplate redis) {
+    public RedisRefreshTokenStore(RedisClient redis) {
+        if (redis.getOptions().isAutoReconnect()) {
+            throw new IllegalArgumentException("Refresh token storage requires a Redis client with reconnect disabled");
+        }
         this.redis = redis;
     }
 
@@ -30,17 +28,14 @@ public final class RedisRefreshTokenStore implements RefreshTokenStore {
         if (!TOKEN_HASH.matcher(tokenHash).matches()) {
             throw new IllegalArgumentException("Refresh token hash must be a lowercase SHA-256 hex digest");
         }
-        byte[] key = ("auth:login:refresh:" + tokenHash).getBytes(US_ASCII);
-        byte[] value = accountUuid.toString().getBytes(US_ASCII);
-        Expiration expiration = Expiration.unixTimestamp(expiresAt.toEpochMilli(), TimeUnit.MILLISECONDS);
-        try {
-            Boolean stored = redis.execute((RedisCallback<Boolean>) connection ->
-                    connection.stringCommands().set(key, value, SetCondition.ifAbsent(), expiration));
-            if (Boolean.TRUE.equals(stored)) {
+        String key = "auth:login:refresh:" + tokenHash;
+        try (var connection = redis.connect()) {
+            String reply = connection.sync().set(key, accountUuid.toString(), SetArgs.Builder.nx().pxAt(expiresAt));
+            if ("OK".equals(reply)) {
                 return;
             }
             LOGGER.warn("Redis did not confirm creation of a refresh token record");
-        } catch (DataAccessException exception) {
+        } catch (RedisException exception) {
             LOGGER.warn("Refresh token storage failed ({})", exception.getClass().getSimpleName());
             throw new UnavailableException(exception);
         }
