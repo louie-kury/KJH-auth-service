@@ -1,5 +1,6 @@
 package com.kjh.auth.adapter.in.web;
 
+import com.kjh.auth.adapter.out.crypto.Argon2PasswordHashAdapter;
 import com.kjh.auth.application.port.in.LoginUseCase;
 import com.kjh.auth.application.port.out.AccessTokenIssuer;
 import com.kjh.auth.application.port.out.LoginCredentialLookup;
@@ -8,8 +9,11 @@ import com.kjh.auth.application.service.LoginCredentialVerifier;
 import com.kjh.auth.application.service.LoginCredentialVerifier.VerifiedCredentials;
 import com.kjh.auth.application.service.LoginFinalization;
 import com.kjh.auth.application.service.LoginService;
+import com.kjh.auth.application.service.RefreshTokenGenerator.IssuedToken;
 import com.kjh.auth.domain.model.LoginId;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -19,6 +23,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -70,6 +75,41 @@ class LoginControllerTest {
 
         verify(rateLimit, times(4)).retryAfterSeconds(CLIENT_IP);
         verifyNoInteractions(credentials, signer, finalization);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\\uD800", "\\uDC00", "\\uD800\\uD800", "\\uD800x"})
+    void rejectsMalformedUtf16BeforeCredentialLookup(String escapedPassword) throws Exception {
+        var lookup = mock(LoginCredentialLookup.class);
+        var loginMvc = withCredentialLookup(lookup, new Argon2PasswordHashAdapter());
+
+        loginMvc.perform(request(MediaType.APPLICATION_JSON, loginBody(escapedPassword)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.details[0].field").value("password"));
+
+        verify(rateLimit).retryAfterSeconds(CLIENT_IP);
+        verifyNoInteractions(lookup, signer, finalization);
+    }
+
+    @Test
+    void acceptsSupplementaryCharactersWithNfcAndStillVerifiesCaseAndSpaces() throws Exception {
+        var lookup = mock(LoginCredentialLookup.class);
+        var passwords = new Argon2PasswordHashAdapter();
+        String storedHash = passwords.hash("  A caf\u00e9 \uD83D\uDC36  ");
+        when(lookup.findByLoginId(LOGIN_ID)).thenReturn(Optional.of(
+                new LoginCredentialLookup.Credential(12, ACCOUNT_UUID, storedHash, true)));
+        when(signer.issue(ACCOUNT_UUID)).thenReturn("test-access-token");
+        when(finalization.complete(new VerifiedCredentials(12, ACCOUNT_UUID, storedHash, null)))
+                .thenReturn(new IssuedToken("test-refresh-token", "test-hash", Instant.EPOCH));
+        var loginMvc = withCredentialLookup(lookup, passwords);
+
+        loginMvc.perform(request(MediaType.APPLICATION_JSON, loginBody("  A cafe\\u0301 \\uD83D\\uDC36  ")))
+                .andExpect(status().isOk());
+        loginMvc.perform(request(MediaType.APPLICATION_JSON, loginBody("  a cafe\\u0301 \\uD83D\\uDC36  ")))
+                .andExpect(status().isUnauthorized());
+        loginMvc.perform(request(MediaType.APPLICATION_JSON, loginBody("A cafe\\u0301 \\uD83D\\uDC36")))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -128,6 +168,19 @@ class LoginControllerTest {
             request.setRemoteAddr(PROXY_IP);
             return request;
         }).header("X-Client-IP", CLIENT_IP).contentType(mediaType).content(body);
+    }
+
+    private MockMvc withCredentialLookup(LoginCredentialLookup lookup, Argon2PasswordHashAdapter passwords) {
+        var verifier = new LoginCredentialVerifier(lookup, passwords, passwords);
+        var service = new LoginService(rateLimit, verifier, signer, finalization);
+        return MockMvcBuilders.standaloneSetup(new LoginController(service, json, PROXY_IP))
+                .setControllerAdvice(new GlobalExceptionHandler()).build();
+    }
+
+    private static String loginBody(String escapedPassword) {
+        return """
+                {"loginId":"TestUser","password":"%s"}
+                """.formatted(escapedPassword);
     }
 
     private static void assertUnavailable(ResultActions response) throws Exception {

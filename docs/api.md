@@ -19,7 +19,7 @@
 
 `AUTH_LOGIN_JWT_ENABLED=true`일 때 로그인과 JWKS 경로를 등록한다. 활성화하려면 `AUTH_LOGIN_TRUSTED_PEERS` 및 JWT 설정이 필요하다. [JWT 설정과 키 교체](security.md#로그인-jwt-설정과-키-교체)
 
-Next.js BFF는 `application/json` 요청 본문에 문자열 `loginId`와 `password`를 전달한다. `loginId`는 ASCII 영문 대소문자와 숫자 4~20자이며 비교 시 대소문자를 구분하지 않는다. `password`는 문자열을 받아 NFC 정규화하고 대소문자와 앞뒤 공백을 보존한다. 가입 비밀번호의 길이와 구성 규칙은 로그인에 적용하지 않는다. 요청 본문은 실제 읽은 바이트 기준 최대 16 KiB다.
+Next.js BFF는 `application/json` 요청 본문에 문자열 `loginId`와 `password`를 전달한다. `loginId`는 ASCII 영문 대소문자와 숫자 4~20자이며 비교 시 대소문자를 구분하지 않는다. `password`의 짝이 없는 UTF-16 서로게이트는 `400 VALIDATION_FAILED`로 거부하며, 정상적인 보조 평면 문자를 허용하고 NFC 정규화 시 대소문자와 앞뒤 공백을 보존한다. 가입 비밀번호의 길이와 구성 규칙은 로그인에 적용하지 않는다. 요청 본문은 실제 읽은 바이트 기준 최대 16 KiB다.
 
 성공 응답은 `200 OK`와 `Cache-Control: no-store`를 사용한다. `code`는 `200`이며 `data.accessToken`과 `data.refreshToken`에 문자열을 반환한다. 연동 시 Next.js BFF는 토큰을 서버에서 관리하고 브라우저에 세션 쿠키를 제공하며, 보호 요청에서는 Access JWT를 Gateway에 그대로 전달한다. Next.js와 Gateway 쪽 구현은 별도 작업이다. Refresh Token 갱신은 AUTH-003에서 제공한다.
 

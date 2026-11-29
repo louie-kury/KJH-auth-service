@@ -15,6 +15,10 @@ final class LoginWebMapper {
     static LoginCommand toCommand(Map<String, Object> body) {
         String loginId = requireString(body, "loginId", "아이디를 문자열로 입력해 주세요.");
         String password = requireString(body, "password", "비밀번호를 문자열로 입력해 주세요.");
+        if (password.codePoints().anyMatch(codePoint ->
+                codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE)) {
+            throw new ValidationException(List.of(new FieldError("password", "비밀번호에 올바르지 않은 문자가 있습니다.")));
+        }
         try {
             return new LoginCommand(new LoginId(loginId), password);
         } catch (InvalidLoginIdException exception) {
