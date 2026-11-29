@@ -11,11 +11,29 @@
 
 ## 토큰과 서비스 신뢰
 
-- Auth Service가 로그인 성공 후 JWT를 발급한다. Gateway는 서명과 필수 클레임을 검증하고 사용자 ID를 전달한다. 유효성을 확인할 수 없는 보호 요청은 거부한다.
-- Refresh Token을 사용한다. Rotation 적용 여부, 토큰 수명, 동시 갱신·재사용 정책은 팀 논의 후 정한다.
+- Auth Service는 RS256으로 서명하고 JWT 헤더에 `kid`, 클레임에 `iss`, `aud`, `sub`, `iat`, `exp`를 설정한다. `sub`는 `account.uuid`이며 유효기간은 발급 시각부터 15분이다. Gateway는 신뢰하는 JWKS로 서명을 확인하고 RS256, 배포 환경에서 합의한 `iss`와 `aud`, 만료를 검증한다. 검증에 성공하면 `sub`를 사용자 ID로 전달하며 실패하면 보호 요청을 거부한다.
+- 로그인 성공 시 유효기간이 7일인 Refresh Token을 발급하고 서버에는 해시를 저장한다. 갱신·Rotation·재사용 탐지는 AUTH-003에서 구현한다. 갱신 기능이 배포되기 전에는 발급된 Refresh Token으로 갱신할 수 없다.
 - 로그아웃·비밀번호 재설정·회원 탈퇴 후 기존 Access Token과 Refresh Token을 즉시 무효화할지, 무효화 범위와 Gateway의 폐기 상태 확인 방식은 팀 논의 후 정한다. 탈퇴한 계정은 즉시 새 로그인을 차단한다.
 - 대상 서비스는 전달받은 ID로 접근 권한을 확인한다. 허용할 호출 경로가 확정되면 호출자 신원 확인 방식과 전달된 ID의 신뢰 조건을 정한다. 외부가 제시한 ID와 허용된 경로를 우회한 요청의 처리도 정한다.
-- 키 소유자, 설정 주입, 정상 교체 및 긴급 폐기 절차를 정한다. 허용 알고리즘, 발급자·대상, 검증 실패 처리도 함께 정한다.
+
+## 로그인 JWT 설정과 키 교체
+
+현재 구현은 Access JWT 발급기와 JWKS 조회를 제공한다. 로그인 HTTP 연결, 재해싱 결과 저장, Refresh Token 생성·해시·저장은 남은 작업이다. [이슈 #9](https://github.com/louie-kury/KJH-auth-service/issues/9)
+
+| 환경 변수 | 설정 |
+| --- | --- |
+| `AUTH_LOGIN_JWT_ENABLED` | 기본값 `false`. `true`면 JWT 발급기와 `GET /.well-known/jwks.json`을 활성화한다. |
+| `AUTH_LOGIN_JWT_ISSUER` | 배포 환경의 Auth Service HTTPS 발급자 URL. |
+| `AUTH_LOGIN_JWT_AUDIENCE` | 배포 환경의 Gateway 대상 식별자. |
+| `AUTH_LOGIN_JWT_ACTIVE_KID` | 현재 서명에 사용할 키 ID. 공개 JWKS의 `kid` 중 하나여야 한다. |
+| `AUTH_LOGIN_JWT_PRIVATE_KEY_FILE` | 활성 RSA 개인키의 PKCS#8 PEM 파일 경로. 비밀 저장소에서 주입하고 파일은 읽기 전용으로 마운트한다. |
+| `AUTH_LOGIN_JWT_PUBLIC_JWKS_FILE` | 공개 RSA 키만 담는 JWKS JSON 파일 경로. 각 키는 최소 2048비트이고 고유한 `kid`를 가진다. |
+
+운영 배포에서 발급자 URL, 대상 식별자와 신뢰할 JWKS 주소를 Gateway 설정과 맞춘다. 정상 교체 시에는 아래 순서를 따른다. Auth Service는 JWT 설정과 키 파일을 시작 시 읽는다.
+
+1. 새 `kid`의 공개키를 기존 공개 JWKS에 추가하고 Auth Service 인스턴스를 재시작한다. Gateway가 사용하는 JWKS에 새 키가 반영됐는지 확인한다.
+2. 활성 `kid`와 개인키 파일을 새 키로 변경하고 Auth Service 인스턴스를 재시작한다. 이때 이전 공개키를 유지한다.
+3. 이전 키로 마지막 토큰을 발급한 시점에서 15분과 허용 시계 오차, 배포 전파에 필요한 시간이 지난 뒤 이전 공개키를 제거하고 Auth Service 인스턴스를 재시작한다.
 
 ## 이메일 인증과 민감 데이터
 
@@ -47,8 +65,7 @@
 - 보호자 가입(AUTH-005)에서 이메일과 목적 일치 여부, 만료와 소비 여부를 확인하고 유효한 증명값을 Redis에서 원자적으로 소비한다. 증명값 소비 후 가입 데이터 저장 실패 또는 Redis 증명 유실 시 재인증한다.
 - 가입 증명값을 로그에 남기지 않는다. Brevo API 발송과 Redis 처리 실패는 내부에서 구분한다.
 
-## JWKS 채택 시 결정할 항목
+## Gateway JWKS 운영에서 결정할 항목
 
-- 키 배포 방식과 신뢰할 JWKS 주소를 정한다. 이전 키가 필요한 기간은 토큰 수명, 허용 시계 오차, 배포 전파 지연을 반영한다.
 - 캐시 유효기간은 정상 교체와 긴급 폐기의 허용 지연, JWKS 장애 시 가용성 목표, 검증 인스턴스 수와 재조회 부하를 기준으로 결정한다.
 - 알 수 없는 키 ID, 캐시 만료, 조회 실패 시 재조회·동시 요청·접근 거부 기준을 정한다. 긴급 폐기 시 캐시 무효화 필요성을 확인한다.
