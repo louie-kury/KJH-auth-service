@@ -4,6 +4,7 @@ import com.kjh.auth.adapter.in.web.dto.ErrorResponse;
 import com.kjh.auth.adapter.in.web.dto.FieldError;
 import com.kjh.auth.application.exception.CaregiverSignupException;
 import com.kjh.auth.application.exception.EmailVerificationException;
+import com.kjh.auth.application.exception.LoginException;
 import com.kjh.auth.application.exception.LoginIdLookupUnavailableException;
 import com.kjh.auth.application.exception.NicknameLookupUnavailableException;
 import org.slf4j.Logger;
@@ -48,6 +49,16 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({LoginIdLookupUnavailableException.class, NicknameLookupUnavailableException.class})
     public ResponseEntity<ErrorResponse> availabilityLookupUnavailable() {
         return error(EmailVerificationErrorCode.SERVICE_UNAVAILABLE, null, 0);
+    }
+
+    @ExceptionHandler(LoginException.class)
+    public ResponseEntity<ErrorResponse> loginError(LoginException exception) {
+        return switch (exception.error()) {
+            case INVALID_CREDENTIALS -> ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new ErrorResponse(
+                    401, exception.error().name(), "아이디 또는 비밀번호를 확인해 주세요.", null));
+            case RATE_LIMITED -> error(EmailVerificationErrorCode.RATE_LIMITED, null, exception.retryAfterSeconds());
+            case SERVICE_UNAVAILABLE -> error(EmailVerificationErrorCode.SERVICE_UNAVAILABLE, null, 0);
+        };
     }
 
     @ExceptionHandler(CaregiverSignupException.class)

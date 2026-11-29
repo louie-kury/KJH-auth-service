@@ -1,6 +1,6 @@
 # 인증 서비스 API 계약 초안
 
-보호자 회원가입(AUTH-005), 아이디 중복 확인(AUTH-012), 닉네임 중복 확인(AUTH-014), 보호자 가입 이메일 인증(AUTH-006)의 HTTP 계약은 아래 상세 절을 따른다. 나머지 항목은 호출자가 기대할 동작을 합의하기 위한 초안이다. 기능 범위와 수용 기준은 [요구사항](requirements.md), 자격 증명과 세션의 처리 기준은 [보안](security.md)을 따른다.
+로그인(AUTH-001), 보호자 회원가입(AUTH-005), 아이디 중복 확인(AUTH-012), 닉네임 중복 확인(AUTH-014), 보호자 가입 이메일 인증(AUTH-006)의 HTTP 계약은 아래 상세 절을 따른다. 나머지 항목은 호출자가 기대할 동작을 합의하기 위한 초안이다. 기능 범위와 수용 기준은 [요구사항](requirements.md), 자격 증명과 세션의 처리 기준은 [보안](security.md)을 따른다.
 
 | 후보 작업 | 성공 시 호출자가 확인할 결과 | 계약에서 정할 실패 조건 |
 | --- | --- | --- |
@@ -15,13 +15,25 @@
 
 ## 로그인 (AUTH-001)
 
-아래 로그인 계약은 이슈 #9의 완료 기준이다. 현재 JWT 설정을 활성화하면 JWKS를 조회할 수 있다. 로그인 HTTP 연결과 Access JWT 발급을 포함한 전체 로그인 흐름 연결은 남은 작업이다. [이슈 #9](https://github.com/louie-kury/KJH-auth-service/issues/9)
-
 `POST /api/v1/auth/login`
 
-Next.js BFF는 `application/json` 요청 본문에 문자열 `loginId`와 `password`를 전달한다. 성공 응답은 `200 OK`와 `Cache-Control: no-store`를 사용한다. 기존 성공 응답과 같은 구조로 `code`는 `200`이며 `data.accessToken`과 `data.refreshToken`에 문자열을 반환한다. Next.js는 토큰을 서버에서 관리하고 브라우저에는 세션 쿠키를 제공한다. 보호 요청에서 Next.js는 Access JWT를 Gateway에 그대로 전달한다.
+`AUTH_LOGIN_JWT_ENABLED=true`일 때 로그인과 JWKS 경로를 등록한다. 활성화하려면 `AUTH_LOGIN_TRUSTED_PEERS` 및 JWT 설정이 필요하다. [JWT 설정과 키 교체](security.md#로그인-jwt-설정과-키-교체)
 
-실패 응답은 기존 형식인 `code`, `errorCode`, `message`를 사용한다. 아이디 미존재와 비밀번호 불일치는 같은 401 응답을 사용한다. 화면 문구는 `아이디 또는 비밀번호를 확인해 주세요.`다. 비활성 계정과 탈퇴 계정은 로그인할 수 없다.
+Next.js BFF는 `application/json` 요청 본문에 문자열 `loginId`와 `password`를 전달한다. `loginId`는 ASCII 영문 대소문자와 숫자 4~20자이며 비교 시 대소문자를 구분하지 않는다. `password`는 문자열을 받아 NFC 정규화하고 대소문자와 앞뒤 공백을 보존한다. 가입 비밀번호의 길이와 구성 규칙은 로그인에 적용하지 않는다. 요청 본문은 실제 읽은 바이트 기준 최대 16 KiB다.
+
+성공 응답은 `200 OK`와 `Cache-Control: no-store`를 사용한다. `code`는 `200`이며 `data.accessToken`과 `data.refreshToken`에 문자열을 반환한다. 연동 시 Next.js BFF는 토큰을 서버에서 관리하고 브라우저에 세션 쿠키를 제공하며, 보호 요청에서는 Access JWT를 Gateway에 그대로 전달한다. Next.js와 Gateway 쪽 구현은 별도 작업이다. Refresh Token 갱신은 AUTH-003에서 제공한다.
+
+실패 응답은 `code`, `errorCode`, `message`를 사용한다. 필드를 식별할 수 있는 400 오류는 `details`에 필드 이름과 메시지를 담는다. 401의 메시지는 `아이디 또는 비밀번호를 확인해 주세요.`다.
+
+| HTTP 상태 | `errorCode` | 조건 |
+| --- | --- | --- |
+| `400` | `VALIDATION_FAILED` | 요청 필드 누락·타입·형식 오류, 잘못된 JSON 또는 JSON 객체가 아닌 본문 |
+| `401` | `INVALID_CREDENTIALS` | 아이디 또는 비밀번호 불일치, 로그인 불가 계정, 저장 직전 자격 증명 재확인 실패 |
+| `403` | `REQUEST_SOURCE_UNTRUSTED` | 신뢰 피어 또는 전달 IP 확인 실패 |
+| `413` | `REQUEST_BODY_TOO_LARGE` | 본문이 16 KiB를 초과함 |
+| `415` | `UNSUPPORTED_MEDIA_TYPE` | `Content-Type`이 누락되거나 `application/json`이 아님 |
+| `429` | `RATE_LIMITED` | IP별 요청 한도 초과. `Retry-After`에 재시도까지 남은 초를 반환함 |
+| `503` | `SERVICE_UNAVAILABLE` | MySQL·Redis 처리 또는 Access JWT 서명 실패 |
 
 Refresh Token의 Redis 저장이 확인되지 않으면 503을 반환하고 토큰을 응답에 포함하지 않는다. 이때 먼저 커밋된 비밀번호 재해싱 결과는 유지한다. [로그인 저장 경계](database.md#로그인-저장-경계-auth-001)
 
@@ -29,7 +41,7 @@ Refresh Token의 Redis 저장이 확인되지 않으면 503을 반환하고 토�
 
 - Next.js BFF는 외부 요청이 보낸 `X-Client-IP`를 제거하고 검증한 클라이언트 IP 리터럴 하나를 같은 이름의 헤더에 설정한다.
 - Auth Service는 실제 소켓 피어가 배포 설정에서 허용한 IPv4·IPv6 주소 또는 CIDR에 속할 때 헤더를 사용한다. `/0` 범위는 허용하지 않는다. 신뢰 범위 밖의 피어, 누락·중복된 헤더 또는 유효한 IP 리터럴을 담지 않은 헤더는 403으로 응답한다.
-- IP별 최근 10초 내 요청 3회 한도를 넘으면 429, Redis 처리에 실패하면 503을 반환한다.
+- 피어와 전달 IP를 확인한 뒤 본문 파싱 전에 IP별 최근 10초 내 요청 3회 한도를 적용한다. 본문 입력이 잘못된 요청도 한도에 반영한다. 한도를 넘으면 429, Redis 처리에 실패하면 503을 반환한다.
 
 ### 공개 서명 키 조회
 

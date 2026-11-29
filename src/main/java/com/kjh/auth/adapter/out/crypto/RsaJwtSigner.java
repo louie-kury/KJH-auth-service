@@ -10,11 +10,14 @@ import com.nimbusds.jose.jwk.KeyOperation;
 import com.nimbusds.jose.jwk.KeyUse;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.security.oauth2.jwt.JwtEncodingException;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 
 import java.net.URI;
@@ -31,6 +34,7 @@ import java.util.Set;
 import java.util.UUID;
 
 public final class RsaJwtSigner implements AccessTokenIssuer, JwtPublicKeys {
+    private static final Logger LOGGER = LoggerFactory.getLogger(RsaJwtSigner.class);
     private static final Duration LIFETIME = Duration.ofMinutes(15);
     private static final int MINIMUM_RSA_BITS = 2_048;
     private final String issuer;
@@ -78,7 +82,12 @@ public final class RsaJwtSigner implements AccessTokenIssuer, JwtPublicKeys {
                 .issuedAt(issuedAt)
                 .expiresAt(issuedAt.plus(LIFETIME))
                 .build();
-        return encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
+        try {
+            return encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
+        } catch (JwtEncodingException exception) {
+            LOGGER.warn("Login access token signing failed ({})", exception.getClass().getSimpleName());
+            throw new UnavailableException(exception);
+        }
     }
 
     @Override

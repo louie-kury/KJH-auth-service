@@ -25,7 +25,7 @@ Auth Service는 로그인 정보를, User Service는 자체 프로필을 관리�
 - Access JWT는 RS256으로 서명하고 `sub`에 `account.uuid`를 설정한다. 유효기간은 15분이다. Auth Service는 JWKS를 제공하고 Gateway가 서명과 발급자·대상·만료를 검증한다.
 - Refresh Token의 유효기간은 7일이며 Redis에는 해시로 계정을 연결한다. 저장 확인 후 토큰을 반환한다. 저장을 확인하지 못하면 503을 반환하고, 먼저 커밋한 비밀번호 재해싱 결과는 유지한다. AUTH-003을 완료한 뒤에 Refresh Token으로 갱신할 수 있다.
 
-현재 자격 증명 검증과 재해싱 결과 저장, 클라이언트 IP 검증, Redis 요청 제한, Access JWT 발급기, JWKS 조회, Refresh Token 생성과 Redis 저장을 구현했다. 로그인 HTTP 연결과 Access JWT 발급을 포함한 전체 로그인 흐름 연결은 남은 작업이다. [보안 정책](security.md#로그인-jwt-설정과-키-교체) · [이슈 #9](https://github.com/louie-kury/KJH-auth-service/issues/9)
+Auth Service의 로그인 HTTP와 JWKS 조회는 배포 설정으로 활성화한다. Next.js BFF와 Gateway 구현은 별도 작업이며, Refresh Token 갱신·Rotation·재사용 탐지는 AUTH-003 범위다. [로그인 API](api.md#로그인-auth-001) · [보안 정책](security.md#로그인-jwt-설정과-키-교체)
 
 ## 보호자 가입 완료 기준
 

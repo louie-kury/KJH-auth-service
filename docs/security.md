@@ -18,11 +18,12 @@
 
 ## 로그인 JWT 설정과 키 교체
 
-현재 구현은 Access JWT 발급기, JWKS 조회, 비밀번호 재해싱 결과 저장과 Refresh Token 생성·저장을 제공한다. 로그인 HTTP 연결과 Access JWT 발급을 포함한 전체 로그인 흐름 연결은 남은 작업이다. [이슈 #9](https://github.com/louie-kury/KJH-auth-service/issues/9)
+Auth Service는 자격 증명을 검증한 뒤 Access JWT를 먼저 서명한다. 서명에 실패하면 재해싱 반영과 Refresh Token 저장을 시작하지 않는다. MySQL 재확인과 Redis 저장까지 성공한 요청에 두 토큰을 반환한다. [로그인 API 계약](api.md#로그인-auth-001)
 
 | 환경 변수 | 설정 |
 | --- | --- |
-| `AUTH_LOGIN_JWT_ENABLED` | 기본값 `false`. `true`면 JWT 발급기와 `GET /.well-known/jwks.json`을 활성화한다. |
+| `AUTH_LOGIN_JWT_ENABLED` | 기본값 `false`. `true`면 `POST /api/v1/auth/login`과 `GET /.well-known/jwks.json`을 활성화한다. |
+| `AUTH_LOGIN_TRUSTED_PEERS` | 로그인 활성화 시 필수. 신뢰할 소켓 피어의 IPv4·IPv6 주소 또는 CIDR을 쉼표로 구분한다. `/0`은 허용하지 않는다. |
 | `AUTH_LOGIN_JWT_ISSUER` | 배포 환경의 Auth Service HTTPS 발급자 URL. |
 | `AUTH_LOGIN_JWT_AUDIENCE` | 배포 환경의 Gateway 대상 식별자. |
 | `AUTH_LOGIN_JWT_ACTIVE_KID` | 현재 서명에 사용할 키 ID. 공개 JWKS의 `kid` 중 하나여야 한다. |
