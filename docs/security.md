@@ -12,13 +12,13 @@
 ## 토큰과 서비스 신뢰
 
 - Auth Service는 RS256으로 서명하고 JWT 헤더에 `kid`, 클레임에 `iss`, `aud`, `sub`, `iat`, `exp`를 설정한다. `sub`는 `account.uuid`이며 유효기간은 발급 시각부터 15분이다. Gateway는 신뢰하는 JWKS로 서명을 확인하고 RS256, 배포 환경에서 합의한 `iss`와 `aud`, 만료를 검증한다. 검증에 성공하면 `sub`를 사용자 ID로 전달하며 실패하면 보호 요청을 거부한다.
-- 로그인 성공 시 암호학적으로 안전한 난수 32바이트로 Refresh Token을 생성한다. 유효기간은 7일이며 서버에는 SHA-256 해시를 저장한다. 갱신·Rotation·재사용 탐지는 AUTH-003에서 구현한다. 갱신 기능이 배포되기 전에는 발급된 Refresh Token으로 갱신할 수 없다.
+- 로그인 처리 중 MySQL에서 계정 상태와 검증한 비밀번호 해시를 다시 확인하고 필요한 재해싱을 커밋한 뒤, 암호학적으로 안전한 난수 32바이트로 Refresh Token을 생성한다. 생성 시점부터 유효기간은 7일이며 Redis에는 원본 대신 SHA-256 해시로 계정을 연결한다. Redis 저장이 확인되지 않으면 토큰을 응답에 포함하지 않으며 먼저 커밋한 재해싱 결과를 유지한다. 갱신·Rotation·재사용 탐지는 AUTH-003에서 구현하며 갱신 기능 배포 후에 Refresh Token으로 갱신할 수 있다. [로그인 저장 경계](database.md#로그인-저장-경계-auth-001)
 - 로그아웃·비밀번호 재설정·회원 탈퇴 후 기존 Access Token과 Refresh Token을 즉시 무효화할지, 무효화 범위와 Gateway의 폐기 상태 확인 방식은 팀 논의 후 정한다. 탈퇴한 계정은 즉시 새 로그인을 차단한다.
 - 대상 서비스는 전달받은 ID로 접근 권한을 확인한다. 허용할 호출 경로가 확정되면 호출자 신원 확인 방식과 전달된 ID의 신뢰 조건을 정한다. 외부가 제시한 ID와 허용된 경로를 우회한 요청의 처리도 정한다.
 
 ## 로그인 JWT 설정과 키 교체
 
-현재 구현은 Access JWT 발급기, JWKS 조회, Refresh Token 생성과 해시를 제공한다. Refresh Token 저장소 결정과 저장 구현, 로그인 HTTP 연결, 재해싱 결과 저장은 남은 작업이다. [이슈 #9](https://github.com/louie-kury/KJH-auth-service/issues/9)
+현재 구현은 Access JWT 발급기, JWKS 조회, 비밀번호 재해싱 결과 저장과 Refresh Token 생성·저장을 제공한다. 로그인 HTTP 연결과 Access JWT 발급을 포함한 전체 로그인 흐름 연결은 남은 작업이다. [이슈 #9](https://github.com/louie-kury/KJH-auth-service/issues/9)
 
 | 환경 변수 | 설정 |
 | --- | --- |

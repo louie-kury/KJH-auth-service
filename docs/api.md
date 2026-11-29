@@ -15,13 +15,15 @@
 
 ## 로그인 (AUTH-001)
 
-아래 로그인 계약은 이슈 #9의 완료 기준이다. 현재 JWT 설정을 활성화하면 JWKS를 조회할 수 있다. 로그인 HTTP 연결, 재해싱 결과 저장, Refresh Token 저장소 결정과 저장 구현은 남은 작업이다. [이슈 #9](https://github.com/louie-kury/KJH-auth-service/issues/9)
+아래 로그인 계약은 이슈 #9의 완료 기준이다. 현재 JWT 설정을 활성화하면 JWKS를 조회할 수 있다. 로그인 HTTP 연결과 Access JWT 발급을 포함한 전체 로그인 흐름 연결은 남은 작업이다. [이슈 #9](https://github.com/louie-kury/KJH-auth-service/issues/9)
 
 `POST /api/v1/auth/login`
 
 Next.js BFF는 `application/json` 요청 본문에 문자열 `loginId`와 `password`를 전달한다. 성공 응답은 `200 OK`와 `Cache-Control: no-store`를 사용한다. 기존 성공 응답과 같은 구조로 `code`는 `200`이며 `data.accessToken`과 `data.refreshToken`에 문자열을 반환한다. Next.js는 토큰을 서버에서 관리하고 브라우저에는 세션 쿠키를 제공한다. 보호 요청에서 Next.js는 Access JWT를 Gateway에 그대로 전달한다.
 
 실패 응답은 기존 형식인 `code`, `errorCode`, `message`를 사용한다. 아이디 미존재와 비밀번호 불일치는 같은 401 응답을 사용한다. 화면 문구는 `아이디 또는 비밀번호를 확인해 주세요.`다. 비활성 계정과 탈퇴 계정은 로그인할 수 없다.
+
+Refresh Token의 Redis 저장이 확인되지 않으면 503을 반환하고 토큰을 응답에 포함하지 않는다. 이때 먼저 커밋된 비밀번호 재해싱 결과는 유지한다. [로그인 저장 경계](database.md#로그인-저장-경계-auth-001)
 
 ### 로그인 IP 전달
 
