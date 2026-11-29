@@ -13,6 +13,10 @@
 | 이메일 인증번호 발송 (AUTH-006) | 가입 이메일로 인증번호를 발송한다. | 입력 오류, 발송 제한, 의존성 장애 |
 | 이메일 인증번호 검증 (AUTH-006) | 입력한 인증번호를 검증하고 일회용 가입 증명값을 반환한다. | 불일치, 사용 불가, 검증 시도 제한, 의존성 장애 |
 
+## 가입 API 공통 요청 본문 제한
+
+보호자 회원가입, 아이디·닉네임 중복 확인, 이메일 인증번호 발송·검증의 요청 본문은 최대 16 KiB(16,384바이트)다. `Content-Length`가 없어도 서버는 JSON을 파싱하기 전에 실제로 읽은 바이트 수로 한도를 확인한다. 초과 시 `413 Content Too Large`를 반환한다. 오류 본문의 `errorCode`는 `REQUEST_BODY_TOO_LARGE`, `message`는 `요청 본문은 16 KiB 이하여야 합니다.`이며 `details`는 생략한다.
+
 ## 보호자 회원가입 (AUTH-005)
 
 `POST /api/v1/auth/signup/caregiver`
@@ -66,6 +70,7 @@
 | `409` | `LOGIN_ID_ALREADY_EXISTS` | 아이디가 이미 등록됨 |
 | `409` | `NICKNAME_ALREADY_EXISTS` | 닉네임이 이미 등록됨 |
 | `409` | `EMAIL_ALREADY_EXISTS` | 이메일이 이미 등록됨 |
+| `413` | `REQUEST_BODY_TOO_LARGE` | 공통 요청 본문 한도 초과 |
 | `415` | `UNSUPPORTED_MEDIA_TYPE` | `Content-Type`이 누락되거나 `application/json`이 아님 |
 | `503` | `SERVICE_UNAVAILABLE` | Redis 또는 MySQL 처리 실패 |
 
@@ -104,6 +109,7 @@
 | HTTP 상태 | `errorCode` | 조건 |
 | --- | --- | --- |
 | `400` | `VALIDATION_FAILED` | `loginId` 누락·타입·형식 오류, 잘못된 JSON 또는 JSON 객체가 아닌 본문 |
+| `413` | `REQUEST_BODY_TOO_LARGE` | 공통 요청 본문 한도 초과 |
 | `415` | `UNSUPPORTED_MEDIA_TYPE` | `Content-Type`이 누락되거나 `application/json`이 아님 |
 | `503` | `SERVICE_UNAVAILABLE` | MySQL 조회 실패 |
 
@@ -138,6 +144,7 @@
 | HTTP 상태 | `errorCode` | 조건 |
 | --- | --- | --- |
 | `400` | `VALIDATION_FAILED` | `nickname` 누락·타입·형식 오류, 잘못된 JSON 또는 JSON 객체가 아닌 본문 |
+| `413` | `REQUEST_BODY_TOO_LARGE` | 공통 요청 본문 한도 초과 |
 | `415` | `UNSUPPORTED_MEDIA_TYPE` | `Content-Type`이 누락되거나 `application/json`이 아님 |
 | `503` | `SERVICE_UNAVAILABLE` | MySQL 조회 실패 |
 
@@ -203,6 +210,7 @@ Content-Type: application/json
 | --- | --- | --- |
 | `400` | `VALIDATION_FAILED` | 이메일 누락·타입·형식 오류, 잘못된 JSON |
 | `403` | `REQUEST_SOURCE_UNTRUSTED` | 유효한 요청 출처 IP를 확인할 수 없음 |
+| `413` | `REQUEST_BODY_TOO_LARGE` | 공통 요청 본문 한도 초과 |
 | `429` | `EMAIL_RESEND_COOLDOWN` | 같은 이메일의 발송 예약·재발송 간격 60초 제한 |
 | `429` | `EMAIL_SEND_LIMIT_EXCEEDED` | 같은 이메일로 최근 1시간 발송 5회 도달 |
 | `429` | `RATE_LIMITED` | IP·서비스 전체 발송 한도 초과 |
@@ -300,6 +308,7 @@ Cache-Control: no-store
 | `400` | `VERIFICATION_CODE_MISMATCH` | 활성 인증번호와 제출한 번호가 불일치 |
 | `400` | `VERIFICATION_CODE_UNAVAILABLE` | 사용 가능한 코드 없음. 미발급·만료·이미 소비·실패 한도에 따른 무효화 포함 |
 | `403` | `REQUEST_SOURCE_UNTRUSTED` | 유효한 요청 출처 IP를 확인할 수 없음 |
+| `413` | `REQUEST_BODY_TOO_LARGE` | 공통 요청 본문 한도 초과 |
 | `429` | `RATE_LIMITED` | IP별 검증 요청 또는 이메일별 검증 실패 한도 초과 |
 | `503` | `SERVICE_UNAVAILABLE` | Redis 처리 실패 |
 

@@ -29,6 +29,12 @@ public class GlobalExceptionHandler {
         return error(EmailVerificationErrorCode.UNSUPPORTED_MEDIA_TYPE, null, 0);
     }
 
+    @ExceptionHandler(RequestBodyTooLargeException.class)
+    public ResponseEntity<ErrorResponse> requestBodyTooLarge() {
+        return ResponseEntity.status(413).body(
+                new ErrorResponse(413, "REQUEST_BODY_TOO_LARGE", "요청 본문은 16 KiB 이하여야 합니다.", null));
+    }
+
     @ExceptionHandler(UntrustedSourceException.class)
     public ResponseEntity<ErrorResponse> untrustedSource() {
         return error(EmailVerificationErrorCode.REQUEST_SOURCE_UNTRUSTED, null, 0);

@@ -8,18 +8,41 @@ public final class CaregiverSignupFields {
     private static final Pattern PHONE = Pattern.compile("010[0-9]{8}");
     private static final String WHITESPACE = "[\\p{javaWhitespace}\\p{Z}\\x{85}]";
     private static final Pattern ANY_WHITESPACE = Pattern.compile(WHITESPACE);
-    private static final Pattern EDGE_WHITESPACE = Pattern.compile("^" + WHITESPACE + "+|" + WHITESPACE + "+$");
     private static final LocalDate MIN_BIRTH_DATE = LocalDate.of(1000, 1, 1);
 
     private CaregiverSignupFields() {
     }
 
     public static String name(String value) {
-        String stripped = EDGE_WHITESPACE.matcher(value).replaceAll("");
+        String stripped = stripNameWhitespace(value);
         if (!hasLength(stripped, 2, 50) || ANY_WHITESPACE.matcher(stripped).find()) {
             throw new IllegalArgumentException("Invalid caregiver name");
         }
         return stripped;
+    }
+
+    private static String stripNameWhitespace(String value) {
+        int start = 0;
+        int end = value.length();
+        while (start < end) {
+            int codePoint = value.codePointAt(start);
+            if (!isWhitespace(codePoint)) {
+                break;
+            }
+            start += Character.charCount(codePoint);
+        }
+        while (start < end) {
+            int codePoint = value.codePointBefore(end);
+            if (!isWhitespace(codePoint)) {
+                break;
+            }
+            end -= Character.charCount(codePoint);
+        }
+        return value.substring(start, end);
+    }
+
+    private static boolean isWhitespace(int codePoint) {
+        return Character.isWhitespace(codePoint) || Character.isSpaceChar(codePoint) || codePoint == 0x85;
     }
 
     public static String phoneNumber(String value) {

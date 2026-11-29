@@ -99,6 +99,17 @@ class LoginIdAvailabilityControllerTest {
     }
 
     @Test
+    void rejectsOversizedRequestBeforeLookingUpLoginId() throws Exception {
+        check("{\"loginId\":\"PawKeeper\"}" + " ".repeat(16 * 1024))
+                .andExpect(status().is(413))
+                .andExpect(jsonPath("$.code").value(413))
+                .andExpect(jsonPath("$.errorCode").value("REQUEST_BODY_TOO_LARGE"))
+                .andExpect(jsonPath("$.message").value("요청 본문은 16 KiB 이하여야 합니다."))
+                .andExpect(jsonPath("$.details").doesNotHaveJsonPath());
+        verifyNoInteractions(availability);
+    }
+
+    @Test
     void returnsServiceUnavailableWhenDatabaseLookupFails() throws Exception {
         when(availability.isAvailable(any())).thenThrow(new LoginIdLookupUnavailableException());
 

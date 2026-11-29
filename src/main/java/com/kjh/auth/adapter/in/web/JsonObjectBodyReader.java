@@ -14,6 +14,8 @@ import java.io.IOException;
 import java.util.Map;
 
 final class JsonObjectBodyReader {
+    private static final int MAX_BODY_BYTES = 16 * 1024;
+
     private final ObjectReader reader;
 
     JsonObjectBodyReader(ObjectMapper json) {
@@ -25,8 +27,15 @@ final class JsonObjectBodyReader {
         if (!isJson(request.getContentType())) {
             throw new UnsupportedBodyException();
         }
-        try {
-            Map<String, Object> body = reader.readValue(request.getInputStream());
+        if (request.getContentLengthLong() > MAX_BODY_BYTES) {
+            throw new RequestBodyTooLargeException();
+        }
+        try (var input = request.getInputStream()) {
+            byte[] bytes = input.readNBytes(MAX_BODY_BYTES + 1);
+            if (bytes.length > MAX_BODY_BYTES) {
+                throw new RequestBodyTooLargeException();
+            }
+            Map<String, Object> body = reader.readValue(bytes);
             if (body != null) {
                 return body;
             }

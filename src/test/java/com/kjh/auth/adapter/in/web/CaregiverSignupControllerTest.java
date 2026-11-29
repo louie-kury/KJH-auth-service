@@ -57,7 +57,7 @@ class CaregiverSignupControllerTest {
     @Test
     void mapsValidInputsAndReturnsTheCreatedAccount() throws Exception {
         Map<String, Object> body = validBody();
-        body.put("name", "  홍길동  ");
+        body.put("name", " \u00a0\u0085홍길동\u0085\u00a0 ");
         body.put("password", "Paws e\u0301 걷기 🐶 Longer");
 
         when(signup.signup(any())).thenReturn(SIGNUP_RESULT);
@@ -100,6 +100,8 @@ class CaregiverSignupControllerTest {
                 Arguments.of("nickname", "모 모"),
                 Arguments.of("name", "  김  "),
                 Arguments.of("name", "홍 길동"),
+                Arguments.of("name", "홍\u00a0길동"),
+                Arguments.of("name", "홍\u0085길동"),
                 Arguments.of("name", "가".repeat(51)),
                 Arguments.of("phoneNumber", "01912345678"),
                 Arguments.of("phoneNumber", "0101234567"),
