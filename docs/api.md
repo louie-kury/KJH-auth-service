@@ -15,7 +15,7 @@
 
 ## 로그인 (AUTH-001)
 
-아래 로그인 계약은 이슈 #9의 완료 기준이다. 현재 JWT 설정을 활성화하면 JWKS를 조회할 수 있다. 로그인 HTTP 연결과 Refresh Token 생성·해시·저장은 남은 작업이다. [이슈 #9](https://github.com/louie-kury/KJH-auth-service/issues/9)
+아래 로그인 계약은 이슈 #9의 완료 기준이다. 현재 JWT 설정을 활성화하면 JWKS를 조회할 수 있다. 로그인 HTTP 연결, 재해싱 결과 저장, Refresh Token 저장소 결정과 저장 구현은 남은 작업이다. [이슈 #9](https://github.com/louie-kury/KJH-auth-service/issues/9)
 
 `POST /api/v1/auth/login`
 
