@@ -1,0 +1,284 @@
+package com.kjh.auth.adapter.in.web;
+
+import com.jayway.jsonpath.JsonPath;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@EnabledIfEnvironmentVariable(named = "AUTH005_INTEGRATION_TEST", matches = "true")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "server.address=127.0.0.1",
+        "spring.config.import=optional:file:./missing-auth005-test-config.properties",
+        "spring.datasource.url=${AUTH005_MYSQL_URL}",
+        "spring.datasource.username=${AUTH005_MYSQL_USERNAME}",
+        "spring.datasource.password=${AUTH005_MYSQL_PASSWORD:}",
+        "spring.flyway.enabled=true",
+        "spring.data.redis.host=127.0.0.1",
+        "spring.data.redis.port=${AUTH005_REDIS_PORT}",
+        "spring.data.redis.password=",
+        "auth.signup.email.from=auth@example.test",
+        "auth.signup.email.hmac-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+})
+class CaregiverSignupIntegrationTests {
+    private static final String PASSWORD = "Paws Lead 324 Walks";
+
+    @LocalServerPort
+    private int port;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private StringRedisTemplate redis;
+
+    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+    private final JsonMapper json = JsonMapper.builder().build();
+    private final List<Signup> fixtures = new ArrayList<>();
+
+    @AfterEach
+    void removeFixtures() {
+        for (Signup signup : fixtures) {
+            jdbc.update("""
+                    DELETE p FROM user_profile p JOIN account a ON a.id = p.account_id
+                    WHERE a.email = ?
+                    """, signup.email());
+            jdbc.update("""
+                    DELETE l FROM login_credential l JOIN account a ON a.id = l.account_id
+                    WHERE a.email = ?
+                    """, signup.email());
+            jdbc.update("DELETE FROM account WHERE email = ?", signup.email());
+            redis.delete(signup.proofKey());
+        }
+    }
+
+    @Test
+    void consumesOneProofOnlyOnceAndStoresVerifiableSaltedHashes() throws Exception {
+        Signup signup = issueProof(randomNickname());
+        var first = http.sendAsync(request(signup), HttpResponse.BodyHandlers.ofString());
+        var second = http.sendAsync(request(signup), HttpResponse.BodyHandlers.ofString());
+        var a = first.join();
+        var b = second.join();
+
+        assertThat(new int[]{a.statusCode(), b.statusCode()}).containsExactlyInAnyOrder(201, 400);
+        var created = a.statusCode() == 201 ? a : b;
+        assertThat(JsonPath.<Integer>read(created.body(), "$.code")).isEqualTo(201);
+        String uuid = JsonPath.read(created.body(), "$.data.uuid");
+        assertThat(UUID.fromString(uuid).toString()).isEqualTo(uuid);
+        assertThat(jdbc.queryForObject("SELECT uuid FROM account WHERE email = ?", String.class, signup.email()))
+                .isEqualTo(uuid);
+        assertThat(JsonPath.<String>read(created.body(), "$.data.loginId")).isEqualTo(signup.loginId());
+        assertThat(JsonPath.<String>read(created.body(), "$.data.nickname")).isEqualTo(signup.nickname());
+        assertError(a.statusCode() == 400 ? a : b, 400, "EMAIL_VERIFICATION_PROOF_INVALID");
+        assertThat(redis.hasKey(signup.proofKey())).isFalse();
+        String firstHash = readPasswordHash(signup);
+
+        Signup another = issueProof(randomNickname());
+        assertThat(send(another).statusCode()).isEqualTo(201);
+        String secondHash = readPasswordHash(another);
+
+        Argon2PasswordEncoder encoder = Argon2PasswordEncoder.defaultsForSpringSecurity_v5_8();
+        assertThat(firstHash).startsWith("$argon2id$").isNotEqualTo(secondHash);
+        assertThat(secondHash).startsWith("$argon2id$");
+        assertThat(encoder.matches(PASSWORD, firstHash)).isTrue();
+        assertThat(encoder.matches(PASSWORD, secondHash)).isTrue();
+    }
+
+    @Test
+    void rollsBackTheAccountAndCredentialWhenConcurrentNicknameInsertConflicts() throws Exception {
+        String nickname = randomNickname();
+        Signup first = issueProof(nickname);
+        Signup second = issueProof("m" + nickname.substring(1));
+        var firstRequest = http.sendAsync(request(first), HttpResponse.BodyHandlers.ofString());
+        var secondRequest = http.sendAsync(request(second), HttpResponse.BodyHandlers.ofString());
+        var a = firstRequest.join();
+        var b = secondRequest.join();
+
+        assertThat(new int[]{a.statusCode(), b.statusCode()}).containsExactlyInAnyOrder(201, 409);
+        assertError(a.statusCode() == 409 ? a : b, 409, "NICKNAME_ALREADY_EXISTS");
+        Signup winner = a.statusCode() == 201 ? first : second;
+        Signup loser = a.statusCode() == 409 ? first : second;
+        assertThat(readPasswordHash(winner)).startsWith("$argon2id$");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account WHERE email = ?",
+                Integer.class, loser.email())).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM login_credential WHERE login_id = ?",
+                Integer.class, loser.loginId())).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_profile WHERE nickname = ?",
+                Integer.class, nickname)).isEqualTo(1);
+        assertThat(redis.hasKey(loser.proofKey())).isFalse();
+        assertError(send(loser), 400, "EMAIL_VERIFICATION_PROOF_INVALID");
+    }
+
+    @Test
+    void leavesProofAvailableForTheVerifiedEmailWhenAnotherAddressIsSubmitted() throws Exception {
+        Signup verified = issueProof(randomNickname());
+        Signup mismatched = new Signup(verified.loginId(), verified.nickname(),
+                "Different" + verified.email(), verified.proof(), verified.proofKey());
+        fixtures.add(mismatched);
+
+        var rejected = send(mismatched);
+        assertError(rejected, 400, "EMAIL_VERIFICATION_EMAIL_MISMATCH");
+        assertThat(JsonPath.<String>read(rejected.body(), "$.message"))
+                .isEqualTo("가입 이메일이 인증한 이메일과 다릅니다. 인증한 이메일로 수정하거나 변경한 이메일로 다시 인증해 주세요.");
+        assertThat(redis.hasKey(verified.proofKey())).isTrue();
+        assertThat(send(verified).statusCode()).isEqualTo(201);
+        assertThat(redis.hasKey(verified.proofKey())).isFalse();
+    }
+
+    @Test
+    void rejectsMissingExpiredAndWrongPurposeProofsWithoutSavingAnAccount() throws Exception {
+        Signup missing = newSignup(randomNickname());
+        Signup expired = issueProof(randomNickname());
+        Signup wrongPurpose = newSignup(randomNickname());
+        assertThat(redis.expireAt(expired.proofKey(), Instant.EPOCH)).isTrue();
+        assertThat(redis.hasKey(expired.proofKey())).isFalse();
+        redis.opsForValue().set(wrongPurpose.proofKey(),
+                "PASSWORD_RESET\n" + wrongPurpose.email(), Duration.ofMinutes(10));
+
+        for (Signup rejected : List.of(missing, expired, wrongPurpose)) {
+            assertError(send(rejected), 400, "EMAIL_VERIFICATION_PROOF_INVALID");
+            assertNoSignupRows(rejected);
+        }
+        assertThat(redis.opsForValue().get(wrongPurpose.proofKey()))
+                .isEqualTo("PASSWORD_RESET\n" + wrongPurpose.email());
+    }
+
+    @Test
+    void rejectsDuplicateEmailAndCaseInsensitiveLoginIdAndConsumesBothProofs() throws Exception {
+        Signup existing = issueProof(randomNickname());
+        assertThat(send(existing).statusCode()).isEqualTo(201);
+        Signup emailAttempt = newSignup(randomNickname());
+        Signup duplicateEmail = new Signup(emailAttempt.loginId(), emailAttempt.nickname(),
+                existing.email(), emailAttempt.proof(), emailAttempt.proofKey());
+        Signup loginAttempt = newSignup(randomNickname());
+        Signup duplicateLogin = new Signup(existing.loginId().toLowerCase(Locale.ROOT), loginAttempt.nickname(),
+                loginAttempt.email(), loginAttempt.proof(), loginAttempt.proofKey());
+        storeProof(duplicateEmail);
+        storeProof(duplicateLogin);
+
+        assertError(send(duplicateEmail), 409, "EMAIL_ALREADY_EXISTS");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM login_credential WHERE login_id = ?",
+                Integer.class, duplicateEmail.loginId())).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_profile WHERE nickname = ?",
+                Integer.class, duplicateEmail.nickname())).isZero();
+        assertThat(redis.hasKey(duplicateEmail.proofKey())).isFalse();
+        assertError(send(duplicateEmail), 400, "EMAIL_VERIFICATION_PROOF_INVALID");
+
+        assertError(send(duplicateLogin), 409, "LOGIN_ID_ALREADY_EXISTS");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account WHERE email = ?",
+                Integer.class, duplicateLogin.email())).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_profile WHERE nickname = ?",
+                Integer.class, duplicateLogin.nickname())).isZero();
+        assertThat(redis.hasKey(duplicateLogin.proofKey())).isFalse();
+        assertError(send(duplicateLogin), 400, "EMAIL_VERIFICATION_PROOF_INVALID");
+        assertThat(readPasswordHash(existing)).startsWith("$argon2id$");
+    }
+
+    private void assertNoSignupRows(Signup signup) {
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account WHERE email = ?",
+                Integer.class, signup.email())).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM login_credential WHERE login_id = ?",
+                Integer.class, signup.loginId())).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_profile WHERE nickname = ?",
+                Integer.class, signup.nickname())).isZero();
+    }
+
+    private String readPasswordHash(Signup signup) {
+        return jdbc.queryForObject("""
+                SELECT l.login_id,l.password_hash,p.nickname,p.user_type
+                FROM account a
+                JOIN login_credential l ON l.account_id=a.id
+                JOIN user_profile p ON p.account_id=a.id
+                WHERE a.email=?
+                """, (row, index) -> {
+                    assertThat(row.getString("login_id")).isEqualTo(signup.loginId());
+                    assertThat(row.getString("nickname")).isEqualTo(signup.nickname());
+                    assertThat(row.getString("user_type")).isEqualTo("CAREGIVER");
+                    return row.getString("password_hash");
+                }, signup.email());
+    }
+
+    private Signup issueProof(String nickname) throws Exception {
+        Signup signup = newSignup(nickname);
+        storeProof(signup);
+        return signup;
+    }
+
+    private Signup newSignup(String nickname) throws Exception {
+        String suffix = UUID.randomUUID().toString().replace("-", "");
+        String email = "Keeper" + suffix + "@example.test";
+        var digest = MessageDigest.getInstance("SHA-256");
+        String proof = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(digest.digest(suffix.getBytes(StandardCharsets.US_ASCII)));
+        String proofKey = "auth:{signup-email}:proof:"
+                + HexFormat.of().formatHex(digest.digest(proof.getBytes(StandardCharsets.US_ASCII)));
+        Signup signup = new Signup("Keeper" + suffix.substring(0, 14), nickname, email, proof, proofKey);
+        fixtures.add(signup);
+        return signup;
+    }
+
+    private void storeProof(Signup signup) {
+        redis.opsForValue().set(signup.proofKey(), "CAREGIVER_SIGNUP\n" + signup.email(), Duration.ofMinutes(10));
+    }
+
+    private static String randomNickname() {
+        return "M" + UUID.randomUUID().toString().substring(0, 8);
+    }
+
+    private HttpResponse<String> send(Signup signup) throws Exception {
+        return http.send(request(signup), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpRequest request(Signup signup) {
+        Map<String, Object> body = new LinkedHashMap<>(Map.of(
+                "loginId", signup.loginId(),
+                "name", "홍길동",
+                "nickname", signup.nickname(),
+                "password", PASSWORD,
+                "phoneNumber", "01012345678",
+                "gender", "FEMALE",
+                "birthDate", "2000-02-29",
+                "address", "서울시 테스트길 10",
+                "termsAgreed", true,
+                "email", signup.email()));
+        body.put("emailVerificationProof", signup.proof());
+        return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/v1/auth/signup/caregiver"))
+                .timeout(Duration.ofSeconds(20))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(json.writeValueAsBytes(body)))
+                .build();
+    }
+
+    private static void assertError(HttpResponse<String> response, int status, String errorCode) {
+        assertThat(response.statusCode()).isEqualTo(status);
+        assertThat(JsonPath.<String>read(response.body(), "$.errorCode")).isEqualTo(errorCode);
+    }
+
+    private record Signup(String loginId, String nickname, String email, String proof, String proofKey) {
+    }
+}

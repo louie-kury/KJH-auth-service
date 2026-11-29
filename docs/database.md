@@ -36,7 +36,7 @@ MySQL 8.4.13을 사용한다. Auth Service는 로그인 정보를 관리하고 U
 
 - `svc_identity`의 `account`, `login_credential`, `user_profile`을 하나의 MySQL 트랜잭션으로 저장한다. 커밋 완료가 가입 성공 기준이며 User Service의 프로필 저장은 별도 트랜잭션이다.
 - 최종 가입은 `account.email`, `login_credential.login_id`, `user_profile.nickname`의 고유 제약으로 보호한다. 사전 중복 확인 결과와 관계없이 저장 시 충돌한 요청은 중복 오류로 처리한다.
-- 후속 AUTH-005는 입력 검증 후 Redis에서 증명 해시·이메일·목적·만료를 확인하고 원자적으로 소비한다. 소비 후 MySQL 가입 저장이 실패하면 재인증한다. 가입 후 User Service 연동 방식은 별도로 정한다.
+- AUTH-005는 입력 검증 후 Redis에서 증명 해시·이메일·목적·만료를 확인하고 원자적으로 소비한다. 소비 후 MySQL 가입 저장이 실패하면 재인증한다. 가입 후 User Service 연동 방식은 별도로 정한다.
 
 ## 저장 방식 확정에 필요한 결정
 
@@ -46,4 +46,4 @@ MySQL 8.4.13을 사용한다. Auth Service는 로그인 정보를 관리하고 U
 
 ## Flyway 운영
 
-향후 MySQL 스키마 변경은 Flyway로 관리한다. AUTH-006은 Redis만 사용하므로 적용할 마이그레이션이 없고 현재 Flyway 실행은 비활성화한다. 실제 MySQL 변경을 도입할 때 기존 스키마와 권한을 확인한 뒤 활성화한다.
+MySQL 스키마 변경은 Flyway로 관리한다. V1 마이그레이션은 `svc_identity`에 보호자 가입용 `account`, `login_credential`, `user_profile` 테이블을 생성한다. 가입 API를 사용하기 전에 기존 스키마와 권한을 확인하고 V1을 적용한다. 애플리케이션 실행 시 Flyway는 기본 설정에서 비활성화되어 있다.

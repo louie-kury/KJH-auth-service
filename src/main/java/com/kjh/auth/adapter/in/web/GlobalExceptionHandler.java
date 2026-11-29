@@ -2,7 +2,10 @@ package com.kjh.auth.adapter.in.web;
 
 import com.kjh.auth.adapter.in.web.dto.ErrorResponse;
 import com.kjh.auth.adapter.in.web.dto.FieldError;
+import com.kjh.auth.application.exception.CaregiverSignupException;
 import com.kjh.auth.application.exception.EmailVerificationException;
+import com.kjh.auth.application.exception.LoginIdLookupUnavailableException;
+import com.kjh.auth.application.exception.NicknameLookupUnavailableException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -26,6 +29,12 @@ public class GlobalExceptionHandler {
         return error(EmailVerificationErrorCode.UNSUPPORTED_MEDIA_TYPE, null, 0);
     }
 
+    @ExceptionHandler(RequestBodyTooLargeException.class)
+    public ResponseEntity<ErrorResponse> requestBodyTooLarge() {
+        return ResponseEntity.status(413).body(
+                new ErrorResponse(413, "REQUEST_BODY_TOO_LARGE", "요청 본문은 16 KiB 이하여야 합니다.", null));
+    }
+
     @ExceptionHandler(UntrustedSourceException.class)
     public ResponseEntity<ErrorResponse> untrustedSource() {
         return error(EmailVerificationErrorCode.REQUEST_SOURCE_UNTRUSTED, null, 0);
@@ -34,6 +43,30 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(EmailVerificationException.class)
     public ResponseEntity<ErrorResponse> verificationError(EmailVerificationException exception) {
         return error(EmailVerificationErrorCode.from(exception.error()), null, exception.retryAfterSeconds());
+    }
+
+    @ExceptionHandler({LoginIdLookupUnavailableException.class, NicknameLookupUnavailableException.class})
+    public ResponseEntity<ErrorResponse> availabilityLookupUnavailable() {
+        return error(EmailVerificationErrorCode.SERVICE_UNAVAILABLE, null, 0);
+    }
+
+    @ExceptionHandler(CaregiverSignupException.class)
+    public ResponseEntity<ErrorResponse> caregiverSignupError(CaregiverSignupException exception) {
+        var error = exception.error();
+        return switch (error) {
+            case SERVICE_UNAVAILABLE -> error(EmailVerificationErrorCode.SERVICE_UNAVAILABLE, null, 0);
+            case EMAIL_VERIFICATION_PROOF_INVALID -> ResponseEntity.badRequest().body(new ErrorResponse(
+                    400, error.name(), "이메일 인증 증명값이 유효하지 않습니다. 다시 인증해 주세요.", null));
+            case EMAIL_VERIFICATION_EMAIL_MISMATCH -> ResponseEntity.badRequest().body(new ErrorResponse(
+                    400, error.name(), "가입 이메일이 인증한 이메일과 다릅니다. 인증한 이메일로 수정하거나 변경한 이메일로 다시 인증해 주세요.", null));
+            case LOGIN_ID_ALREADY_EXISTS -> signupConflict(error, "이미 사용 중인 아이디입니다.");
+            case NICKNAME_ALREADY_EXISTS -> signupConflict(error, "이미 사용 중인 닉네임입니다.");
+            case EMAIL_ALREADY_EXISTS -> signupConflict(error, "이미 사용 중인 이메일입니다.");
+        };
+    }
+
+    private static ResponseEntity<ErrorResponse> signupConflict(CaregiverSignupException.Error error, String message) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(new ErrorResponse(409, error.name(), message, null));
     }
 
     @ExceptionHandler(Exception.class)

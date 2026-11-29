@@ -1,0 +1,33 @@
+package com.kjh.auth.application.service;
+
+import com.kjh.auth.application.exception.CaregiverSignupException;
+import com.kjh.auth.application.exception.CaregiverSignupException.Error;
+import com.kjh.auth.application.port.in.CaregiverSignupUseCase;
+import com.kjh.auth.application.port.in.dto.CaregiverSignupCommand;
+import com.kjh.auth.application.port.in.dto.CaregiverSignupResult;
+import com.kjh.auth.application.port.out.CaregiverAccountStore;
+import com.kjh.auth.application.port.out.PasswordHashPort;
+import com.kjh.auth.application.port.out.SignupEmailProofConsumer;
+
+public final class CaregiverSignupService implements CaregiverSignupUseCase {
+    private final SignupEmailProofConsumer proofs;
+    private final PasswordHashPort passwords;
+    private final CaregiverAccountStore accounts;
+
+    public CaregiverSignupService(SignupEmailProofConsumer proofs, PasswordHashPort passwords,
+            CaregiverAccountStore accounts) {
+        this.proofs = proofs;
+        this.passwords = passwords;
+        this.accounts = accounts;
+    }
+
+    @Override
+    public CaregiverSignupResult signup(CaregiverSignupCommand command) {
+        String token = command.emailVerificationProof();
+        if (!SignupEmailProofToken.isWellFormed(token)
+                || !proofs.consume(command.email(), SignupEmailProofToken.digest(token))) {
+            throw new CaregiverSignupException(Error.EMAIL_VERIFICATION_PROOF_INVALID);
+        }
+        return accounts.save(command, passwords.hash(command.password()));
+    }
+}

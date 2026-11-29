@@ -1,32 +1,158 @@
 # 인증 서비스 API 계약 초안
 
-보호자 가입 이메일 인증(AUTH-006)의 HTTP 계약은 아래 상세 절을 따른다. 나머지 표는 호출자가 기대할 동작을 합의하기 위한 초안이다. 기능 범위와 수용 기준은 [요구사항](requirements.md), 자격 증명과 세션의 처리 기준은 [보안](security.md)을 따른다.
+보호자 회원가입(AUTH-005), 아이디 중복 확인(AUTH-012), 닉네임 중복 확인(AUTH-014), 보호자 가입 이메일 인증(AUTH-006)의 HTTP 계약은 아래 상세 절을 따른다. 나머지 항목은 호출자가 기대할 동작을 합의하기 위한 초안이다. 기능 범위와 수용 기준은 [요구사항](requirements.md), 자격 증명과 세션의 처리 기준은 [보안](security.md)을 따른다.
 
 | 후보 작업 | 성공 시 호출자가 확인할 결과 | 계약에서 정할 실패 조건 |
 | --- | --- | --- |
 | 로그인 (AUTH-001) | 로그인에 성공하면 Auth Service에서 JWT를 받는다. | 자격 증명 불일치, 인증 제한, 일시적인 의존 서비스 장애 |
 | 세션 갱신 (AUTH-003) | 유효한 Refresh Token으로 갱신한다. 이전 토큰의 교체 여부는 팀 논의 후 정한다. | 만료, 폐기, 동시 갱신, 재사용 |
 | 로그아웃 (AUTH-004) | 현재 세션을 로그아웃한다. 기존 토큰의 효력은 확정된 보안 정책에 따라 명시한다. | 이미 종료된 세션, 권한이 없는 세션, 처리 실패 |
-| 보호자 회원가입 (AUTH-005) | 인증된 이메일과 필수 입력을 검증해 svc_identity에 저장하고 커밋 후 성공을 응답한다. | 이메일 인증 증명 오류, 입력 오류, 아이디·닉네임·이메일 중복 |
-| 아이디 중복 확인 (AUTH-012) | 아이디 사용 가능 여부를 확인한다. | 입력 오류, 호출 제한 |
-| 닉네임 중복 확인 (AUTH-014) | 닉네임 사용 가능 여부를 확인한다. | 입력 오류, 호출 제한 |
+| [보호자 회원가입 (AUTH-005)](#보호자-회원가입-auth-005) | 인증된 이메일과 필수 입력을 검증해 `svc_identity`에 저장하고 커밋 후 성공을 응답한다. | 이메일 인증 증명 오류, 입력 오류, 아이디·닉네임·이메일 중복, 의존성 장애 |
+| [아이디 중복 확인 (AUTH-012)](#아이디-중복-확인-auth-012) | 아이디 사용 가능 여부를 확인한다. | 입력 오류, 지원하지 않는 콘텐츠 유형, MySQL 조회 실패 |
+| [닉네임 중복 확인 (AUTH-014)](#닉네임-중복-확인-auth-014) | 닉네임 사용 가능 여부를 확인한다. | 입력 오류, 지원하지 않는 콘텐츠 유형, MySQL 조회 실패 |
 | 이메일 인증번호 발송 (AUTH-006) | 가입 이메일로 인증번호를 발송한다. | 입력 오류, 발송 제한, 의존성 장애 |
 | 이메일 인증번호 검증 (AUTH-006) | 입력한 인증번호를 검증하고 일회용 가입 증명값을 반환한다. | 불일치, 사용 불가, 검증 시도 제한, 의존성 장애 |
 
-## 보호자 가입 API 상세 초안
+## 가입 API 공통 요청 본문 제한
 
-아래 경로, 필드명과 상태 코드는 검토용이다. 모든 요청 본문과 응답 본문은 JSON을 제안한다. 비밀번호·인증번호·가입 증명값은 POST 요청 본문으로 전달한다.
+보호자 회원가입, 아이디·닉네임 중복 확인, 이메일 인증번호 발송·검증의 요청 본문은 최대 16 KiB(16,384바이트)다. `Content-Length`가 없어도 서버는 JSON을 파싱하기 전에 실제로 읽은 바이트 수로 한도를 확인한다. 초과 시 `413 Content Too Large`를 반환한다. 오류 본문의 `errorCode`는 `REQUEST_BODY_TOO_LARGE`, `message`는 `요청 본문은 16 KiB 이하여야 합니다.`이며 `details`는 생략한다.
 
-| 작업 | 메서드와 경로 | 요청 | 성공 응답 |
-| --- | --- | --- | --- |
-| 아이디 중복 확인 | `POST /api/v1/auth/signup/login-id/check` | `loginId` | `200`, `available` (boolean) |
-| 닉네임 중복 확인 | `POST /api/v1/auth/signup/nickname/check` | `nickname` | `200`, `available` (boolean) |
-| 보호자 회원가입 | `POST /api/v1/auth/signup/caregiver` | 아래 가입 필드 참조 | `201`, 본문 없음 |
+## 보호자 회원가입 (AUTH-005)
 
-- 가입 필드는 `loginId`, `name`, `nickname`, `password`, `phoneNumber`, `gender`, `birthDate`, `address`, `termsAgreed`, `email`, `emailVerificationProof`다. 초안에서는 `termsAgreed`를 boolean, 나머지를 string으로 전달하며 `birthDate`는 `YYYY-MM-DD`를 사용한다.
-- 닉네임은 2~10자다. 이메일 비교와 비밀번호 정책은 [보안 정책](security.md)을, 성별 값은 [데이터 설계](database.md)를 따른다. 아이디 허용 문자·길이와 비교 기준, 전화번호·주소 형식, 값별 최대 길이는 계약 검토 시 확정한다.
-- 가입 요청의 필드 검증 및 이메일 인증 증명 누락·만료·불일치·재사용은 `400`, 최종 저장의 중복은 `409`, 호출 제한은 `429`를 제안한다. 가입 오류 본문은 미결정이다.
-- 최종 가입은 아이디·닉네임·이메일의 고유 제약을 적용한다. 중복 확인 결과를 증명하는 별도 필드는 없다. 가입 성공은 `svc_identity` 커밋을 의미한다.
+`POST /api/v1/auth/signup/caregiver`
+
+로그인 없이 호출할 수 있다. 애플리케이션 수준의 가입 호출 제한은 현재 적용하지 않는다.
+
+### 요청
+
+`Content-Type: application/json`인 JSON 객체에 아래 필드를 모두 전달한다. 아이디·닉네임 중복 확인 결과는 프런트엔드의 가입 흐름에 사용하며, 서버에는 이메일 인증 증명값을 제출한다.
+
+| 필드 | 타입 | 입력 규칙 |
+| --- | --- | --- |
+| `loginId` | string | [아이디 중복 확인](#아이디-중복-확인-auth-012)과 같은 검증·비교 기준을 적용한다. |
+| `name` | string | 앞뒤 공백을 제거한 뒤 코드 포인트 기준 2~50자다. 이름 중간의 공백은 거부한다. |
+| `nickname` | string | [닉네임 중복 확인](#닉네임-중복-확인-auth-014)과 같은 검증·비교 기준을 적용한다. |
+| `password` | string | Unicode NFC 정규화 후 코드 포인트 기준 15~64자다. 앞뒤 공백을 보존하며, 제어 문자가 포함되거나 공백만 있는 값은 거부한다. 아이디와 대소문자를 무시하고 비교했을 때 같으면 거부한다. |
+| `phoneNumber` | string | `010`으로 시작하는 ASCII 숫자 11자리다. |
+| `gender` | string | `MALE`, `FEMALE`, `UNKNOWN` 중 하나다. |
+| `birthDate` | string | `YYYY-MM-DD` 형식의 실제 날짜다. MySQL `DATE` 범위에 맞춰 `1000-01-01`부터 `Asia/Seoul` 기준 오늘까지 허용한다. |
+| `address` | string | 공백만으로 이뤄진 값을 거부하며 코드 포인트 기준 최대 255자다. 입력을 그대로 저장한다. |
+| `termsAgreed` | boolean | `true`만 허용한다. |
+| `email` | string | [이메일 인증](#보호자-가입-이메일-인증-auth-006)과 같은 정규화와 비교 기준을 적용한다. |
+| `emailVerificationProof` | string | 이메일 인증번호 검증 응답에서 받은 가입 증명값을 그대로 전달한다. |
+
+### 응답
+
+계정 상태 `ACTIVE`와 사용자 유형 `CAREGIVER`를 서버에서 설정한다. `svc_identity`의 `account`, `login_credential`, `user_profile`이 하나의 트랜잭션으로 커밋되면 `201 Created`를 반환한다. JSON 본문의 `code`는 `201`이며 `data`에는 커밋된 회원 정보가 담긴다.
+
+| `data` 필드 | 타입 | 의미 |
+| --- | --- | --- |
+| `uuid` | string | `account.uuid`에 저장한 공개 계정 UUID |
+| `loginId` | string | `login_credential.login_id`에 저장한 로그인 아이디 |
+| `nickname` | string | `user_profile.nickname`에 저장한 닉네임 |
+
+```json
+{
+  "code": 201,
+  "data": {
+    "uuid": "550e8400-e29b-41d4-a716-446655440000",
+    "loginId": "CaregiverTest01",
+    "nickname": "초코보호자01"
+  }
+}
+```
+
+| HTTP 상태 | `errorCode` | 조건 |
+| --- | --- | --- |
+| `400` | `VALIDATION_FAILED` | 필수 필드 누락·타입·형식 오류, 잘못된 JSON 또는 JSON 객체가 아닌 본문 |
+| `400` | `EMAIL_VERIFICATION_PROOF_INVALID` | 가입 증명값 형식이 잘못됐거나, 증명이 없거나 이미 소비됐거나 만료됐거나, 보호자 가입 목적의 증명이 아님 |
+| `400` | `EMAIL_VERIFICATION_EMAIL_MISMATCH` | 유효하고 만료되지 않은 보호자 가입 증명의 인증 이메일이 요청 이메일과 다름 |
+| `409` | `LOGIN_ID_ALREADY_EXISTS` | 아이디가 이미 등록됨 |
+| `409` | `NICKNAME_ALREADY_EXISTS` | 닉네임이 이미 등록됨 |
+| `409` | `EMAIL_ALREADY_EXISTS` | 이메일이 이미 등록됨 |
+| `413` | `REQUEST_BODY_TOO_LARGE` | 공통 요청 본문 한도 초과 |
+| `415` | `UNSUPPORTED_MEDIA_TYPE` | `Content-Type`이 누락되거나 `application/json`이 아님 |
+| `503` | `SERVICE_UNAVAILABLE` | Redis 또는 MySQL 처리 실패 |
+
+오류 본문에는 숫자 `code`, 문자열 `errorCode`와 `message`를 포함한다. 필드 검증 오류에는 `details` 배열에 해당 필드의 `field`와 `message`를 담는다. 비밀번호가 아이디와 같아서 거부되면 `password` 필드의 메시지는 `비밀번호는 아이디와 달라야 합니다.`다. 잘못된 JSON 및 필드를 식별할 수 없는 오류와 증명·중복·의존성 오류에는 `details`를 생략한다.
+
+`EMAIL_VERIFICATION_EMAIL_MISMATCH`의 메시지는 `가입 이메일이 인증한 이메일과 다릅니다. 인증한 이메일로 수정하거나 변경한 이메일로 다시 인증해 주세요.`다. 응답에는 증명에 저장된 이메일을 포함하지 않는다.
+
+### 저장과 재시도
+
+- Redis에서 가입 증명값의 목적·이메일·만료 조건을 확인하고 유효한 값을 원자적으로 소비한다. 이메일 불일치 시에는 증명값을 보존하므로, 유효기간 안에 인증한 이메일로 수정해 다시 요청할 수 있다. 이미 소비됐거나 만료된 증명은 다시 사용할 수 없다.
+- 아이디·닉네임·이메일의 유일성은 MySQL 고유 제약으로 보장한다. 증명값을 소비한 뒤 가입 데이터 저장에 실패하면 이메일을 다시 인증한다.
+- `svc_identity`에 회원가입 테이블을 생성하는 Flyway V1 마이그레이션을 적용하고 Redis 연결을 구성한다. Flyway는 애플리케이션 기본 설정에서 비활성화되어 있다.
+
+## 아이디 중복 확인 (AUTH-012)
+
+`POST /api/v1/auth/signup/login-id/check`
+
+로그인 없이 호출할 수 있다. 현재 애플리케이션 수준의 호출 제한은 적용하지 않으며 적용 기준과 한도는 미결정이다.
+
+### 요청
+
+`Content-Type: application/json`인 JSON 객체에 `loginId`를 문자열로 전달한다. 영문 대소문자와 숫자만 4~20자 허용한다. 앞뒤 공백을 포함한 모든 공백은 입력 오류다.
+
+```json
+{"loginId":"petcare"}
+```
+
+### 응답
+
+`200 OK` 응답의 `data.available`은 아이디가 사용 가능하면 `true`, 이미 등록되어 있으면 `false`다. MySQL의 아이디 고유 제약과 같은 비교 기준을 사용하므로 `PetCare`가 등록되어 있으면 `petcare`와 `PETCARE`도 `false`다. 조회 이후의 동시 가입은 최종 저장 시 고유 제약으로 처리한다.
+
+```json
+{"code":200,"data":{"available":false}}
+```
+
+| HTTP 상태 | `errorCode` | 조건 |
+| --- | --- | --- |
+| `400` | `VALIDATION_FAILED` | `loginId` 누락·타입·형식 오류, 잘못된 JSON 또는 JSON 객체가 아닌 본문 |
+| `413` | `REQUEST_BODY_TOO_LARGE` | 공통 요청 본문 한도 초과 |
+| `415` | `UNSUPPORTED_MEDIA_TYPE` | `Content-Type`이 누락되거나 `application/json`이 아님 |
+| `503` | `SERVICE_UNAVAILABLE` | MySQL 조회 실패 |
+
+오류 본문에는 숫자 `code`, 문자열 `errorCode`와 `message`를 포함한다. `loginId` 필드 오류에는 `details` 배열에 `field`가 `loginId`인 항목과 `message`를 포함한다. 잘못된 JSON, JSON 객체가 아닌 본문, `415`, `503`에서는 `details`를 생략한다.
+
+### 실행 전제
+
+`svc_identity`에 회원가입 테이블을 생성하는 Flyway V1 마이그레이션이 적용되어 있어야 한다. Flyway는 애플리케이션 기본 설정에서 비활성화되어 있다.
+
+## 닉네임 중복 확인 (AUTH-014)
+
+`POST /api/v1/auth/signup/nickname/check`
+
+로그인 없이 호출할 수 있다. 애플리케이션 수준의 호출 제한 기준과 한도는 미결정이며 현재 호출 제한은 적용하지 않는다.
+
+### 요청
+
+`Content-Type: application/json`인 JSON 객체에 `nickname`을 문자열로 전달한다. 닉네임은 2~10자이며 완성된 한글 음절(`가`~`힣`), 영문 대소문자(`A`~`Z`, `a`~`z`), 숫자(`0`~`9`)만 허용한다. 입력받은 문자열 그대로 검증하며 공백 제거와 유니코드 정규화는 적용하지 않는다. 앞뒤나 중간의 공백, 분리된 한글 자모, 특수문자, 이모지가 포함된 입력은 거부한다.
+
+```json
+{"nickname":"momo"}
+```
+
+### 응답
+
+`200 OK` 응답의 `data.available`은 닉네임이 사용 가능하면 `true`, 이미 등록돼 있으면 `false`다. 비교에는 MySQL의 닉네임 고유 제약과 같은 기준을 사용한다. 화면에 표시할 때는 입력한 영문 대소문자를 유지하고 중복 비교 시에는 영문 대소문자를 구분하지 않는다. `Momo`가 등록돼 있으면 `momo`도 `false`다. 조회 이후의 동시 가입은 최종 저장 시 고유 제약으로 처리한다.
+
+```json
+{"code":200,"data":{"available":false}}
+```
+
+| HTTP 상태 | `errorCode` | 조건 |
+| --- | --- | --- |
+| `400` | `VALIDATION_FAILED` | `nickname` 누락·타입·형식 오류, 잘못된 JSON 또는 JSON 객체가 아닌 본문 |
+| `413` | `REQUEST_BODY_TOO_LARGE` | 공통 요청 본문 한도 초과 |
+| `415` | `UNSUPPORTED_MEDIA_TYPE` | `Content-Type`이 누락되거나 `application/json`이 아님 |
+| `503` | `SERVICE_UNAVAILABLE` | MySQL 조회 실패 |
+
+오류 본문에는 숫자 `code`, 문자열 `errorCode`와 `message`를 포함한다. `nickname` 필드 오류에는 `details` 배열에 `field`가 `nickname`인 항목과 `message`를 포함한다. 잘못된 JSON, JSON 객체가 아닌 본문, `415`, `503`에서는 `details`를 생략한다.
+
+### 실행 전제
+
+`svc_identity`에 회원가입 테이블을 생성하는 Flyway V1 마이그레이션이 적용되어 있어야 한다. Flyway는 애플리케이션 기본 설정에서 비활성화되어 있다.
 
 ## 보호자 가입 이메일 인증 (AUTH-006)
 
@@ -84,6 +210,7 @@ Content-Type: application/json
 | --- | --- | --- |
 | `400` | `VALIDATION_FAILED` | 이메일 누락·타입·형식 오류, 잘못된 JSON |
 | `403` | `REQUEST_SOURCE_UNTRUSTED` | 유효한 요청 출처 IP를 확인할 수 없음 |
+| `413` | `REQUEST_BODY_TOO_LARGE` | 공통 요청 본문 한도 초과 |
 | `429` | `EMAIL_RESEND_COOLDOWN` | 같은 이메일의 발송 예약·재발송 간격 60초 제한 |
 | `429` | `EMAIL_SEND_LIMIT_EXCEEDED` | 같은 이메일로 최근 1시간 발송 5회 도달 |
 | `429` | `RATE_LIMITED` | IP·서비스 전체 발송 한도 초과 |
@@ -181,6 +308,7 @@ Cache-Control: no-store
 | `400` | `VERIFICATION_CODE_MISMATCH` | 활성 인증번호와 제출한 번호가 불일치 |
 | `400` | `VERIFICATION_CODE_UNAVAILABLE` | 사용 가능한 코드 없음. 미발급·만료·이미 소비·실패 한도에 따른 무효화 포함 |
 | `403` | `REQUEST_SOURCE_UNTRUSTED` | 유효한 요청 출처 IP를 확인할 수 없음 |
+| `413` | `REQUEST_BODY_TOO_LARGE` | 공통 요청 본문 한도 초과 |
 | `429` | `RATE_LIMITED` | IP별 검증 요청 또는 이메일별 검증 실패 한도 초과 |
 | `503` | `SERVICE_UNAVAILABLE` | Redis 처리 실패 |
 
@@ -212,7 +340,7 @@ Content-Type: application/json
 - 코드별 다섯 번째 불일치 시 코드를 무효화한다. 코드 재발급으로 이메일별 누적 실패 한도는 초기화되지 않는다.
 - 증명값 해시를 키로 이메일과 목적을 Redis에 TTL 10분으로 저장한다.
 - 코드 소비 후 증명값 저장에 실패하면 재인증한다. 증명값 유실·만료 시에도 재인증한다.
-- 회원가입과 증명값의 일회용 소비는 후속 AUTH-005 범위다.
+- 증명값은 [보호자 회원가입](#보호자-회원가입-auth-005)에서 한 번만 소비할 수 있다.
 
 ### 공통 오류 예시와 미지원 미디어 타입
 

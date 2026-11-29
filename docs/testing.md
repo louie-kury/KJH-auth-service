@@ -14,7 +14,7 @@
 | 이메일 인증 및 복구 (AUTH-006, AUTH-007, AUTH-009, AUTH-010) | 인증번호 만료, 가입 이메일로 아이디 찾기, 이메일 인증 후 비밀번호 재설정, 재설정 후 기존 세션의 동작은 정책 확정 후 검증 |
 | 소셜 로그인 (AUTH-008) | 네이버·카카오 연동, 기존 계정 안내 및 로그인 페이지 이동, 신규 닉네임 생성과 변경 |
 | 회원 탈퇴 (AUTH-011) | 탈퇴 직후 새 로그인과 같은 이메일 재가입 거부. 기존 세션은 정책 확정 후 검증. |
-| 비밀번호 및 로그인 보호 | 15~64자 경계, Unicode·이모지·공백 허용, 제어 문자·공백만 있는 값·취약 및 유출 값 거부, 붙여넣기와 자동 완성, 무작위 Salt, 더미 해시와 동일 실패 응답, 재해싱과 Redis 기반 요청 제한 |
+| 비밀번호 및 로그인 보호 | Unicode NFC 정규화와 코드 포인트 15~64자 경계, 이모지·공백 허용, 제어 문자와 공백만 있는 값 거부, 대소문자 구분 없이 아이디와 같은 비밀번호 거부, 붙여넣기와 자동 완성, 무작위 솔트, 더미 해시와 동일 실패 응답, 재해싱과 Redis 기반 요청 제한 |
 | 키 운영 (JWKS를 채택하는 경우) | 정상 교체 구간의 유효 토큰 처리, 알 수 없는 키와 조회 실패 시 승인된 재조회·거부 동작, 긴급 폐기 후 허용 지연 내 거부 |
 
 ## 환경과 도구 결정
@@ -43,5 +43,67 @@ AUTH_STORAGE_CONNECTION_TEST=true ./gradlew test --tests com.kjh.auth.DeployedSt
 - 언어·빌드 설정, 호출자 계약, 실제 저장소·외부 공급자 및 CI 실행 환경을 확인해 단위·통합·계약 테스트의 경계를 정한다.
 - 실제 연동에서만 확인할 수 있는 저장 원자성, 경합, 키 교체와 장애 복구를 구분하고 필요한 실행 환경과 격리 방법을 정한다.
 - 선택한 도구의 재현성 및 로컬·CI 실행 조건을 확인해 명령을 [개발 워크플로](workflow.md)에 기록한다. 검증 결과에는 실행 명령, 통과·실패, 실행하지 못한 범위를 기록한다.
+
+### 보호자 회원가입 통합 테스트 (AUTH-005)
+
+저장소 루트에서 Docker와 JDK 17을 사용해 실행한다. 임시 MySQL 8.4.13 컨테이너가 빈 `svc_identity` 스키마를 만들고, 테스트 시작 시 Flyway가 V1을 적용한다. Redis 8.2.11도 전용 컨테이너로 실행한다. 아래 명령은 로컬 포트 `33306`과 `36379`를 사용하고 종료 시 컨테이너를 정리한다.
+
+Windows PowerShell에서 실행한다.
+
+```powershell
+$mysql = $null
+$redis = $null
+try {
+    $mysql = docker run -d --rm -p 127.0.0.1:33306:3306 -e MYSQL_ROOT_PASSWORD=local-root -e MYSQL_DATABASE=svc_identity -e MYSQL_USER=auth005 -e MYSQL_PASSWORD=local-test mysql:8.4.13
+    if ($LASTEXITCODE -ne 0) { throw 'MySQL 컨테이너 시작 실패' }
+    $redis = docker run -d --rm -p 127.0.0.1:36379:6379 redis:8.2.11
+    if ($LASTEXITCODE -ne 0) { throw 'Redis 컨테이너 시작 실패' }
+    for ($attempt = 0; $attempt -lt 60; $attempt++) {
+        docker exec -e MYSQL_PWD=local-test $mysql mysql -h127.0.0.1 -uauth005 svc_identity -e 'SELECT 1' 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) { break }
+        Start-Sleep -Seconds 1
+    }
+    if ($attempt -eq 60) { throw 'MySQL 준비 시간 초과' }
+    if ((docker exec $redis redis-cli PING) -ne 'PONG') { throw 'Redis 연결 실패' }
+    $env:AUTH005_INTEGRATION_TEST = 'true'
+    $env:AUTH005_MYSQL_URL = 'jdbc:mysql://127.0.0.1:33306/svc_identity?allowPublicKeyRetrieval=true&sslMode=DISABLED'
+    $env:AUTH005_MYSQL_USERNAME = 'auth005'
+    $env:AUTH005_MYSQL_PASSWORD = 'local-test'
+    $env:AUTH005_REDIS_PORT = '36379'
+    .\gradlew.bat test --tests com.kjh.auth.adapter.in.web.CaregiverSignupIntegrationTests
+    if ($LASTEXITCODE -ne 0) { throw 'AUTH-005 통합 테스트 실패' }
+} finally {
+    Remove-Item Env:AUTH005_INTEGRATION_TEST, Env:AUTH005_MYSQL_URL, Env:AUTH005_MYSQL_USERNAME, Env:AUTH005_MYSQL_PASSWORD, Env:AUTH005_REDIS_PORT -ErrorAction SilentlyContinue
+    if ($redis) { docker stop $redis | Out-Null }
+    if ($mysql) { docker stop $mysql | Out-Null }
+}
+```
+
+Git Bash에서 실행한다.
+
+```bash
+(
+  set -e
+  mysql=''
+  redis=''
+  cleanup() {
+    if [ -n "$redis" ]; then docker stop "$redis" >/dev/null || true; fi
+    if [ -n "$mysql" ]; then docker stop "$mysql" >/dev/null || true; fi
+  }
+  trap cleanup EXIT
+  mysql=$(docker run -d --rm -p 127.0.0.1:33306:3306 -e MYSQL_ROOT_PASSWORD=local-root -e MYSQL_DATABASE=svc_identity -e MYSQL_USER=auth005 -e MYSQL_PASSWORD=local-test mysql:8.4.13)
+  redis=$(docker run -d --rm -p 127.0.0.1:36379:6379 redis:8.2.11)
+  for ((attempt = 0; attempt < 60; attempt++)); do
+    if docker exec -e MYSQL_PWD=local-test "$mysql" mysql -h127.0.0.1 -uauth005 svc_identity -e 'SELECT 1' >/dev/null 2>&1; then break; fi
+    sleep 1
+  done
+  if [ "$attempt" -eq 60 ]; then printf '%s\n' 'MySQL 준비 시간 초과' >&2; exit 1; fi
+  test "$(docker exec "$redis" redis-cli PING)" = 'PONG'
+  AUTH005_INTEGRATION_TEST=true \
+    AUTH005_MYSQL_URL='jdbc:mysql://127.0.0.1:33306/svc_identity?allowPublicKeyRetrieval=true&sslMode=DISABLED' \
+    AUTH005_MYSQL_USERNAME=auth005 AUTH005_MYSQL_PASSWORD=local-test AUTH005_REDIS_PORT=36379 \
+    ./gradlew test --tests com.kjh.auth.adapter.in.web.CaregiverSignupIntegrationTests
+)
+```
 
 기능 범위는 [요구사항](requirements.md), 정상·거부 조건은 [보안](security.md)과 [API 계약](api.md)을 기준으로 확정한다.
