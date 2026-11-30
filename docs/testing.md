@@ -17,9 +17,42 @@
 | 비밀번호 및 로그인 보호 | Unicode NFC 정규화와 코드 포인트 15~64자 경계, 이모지·공백 허용, 제어 문자와 공백만 있는 값 거부, 대소문자 구분 없이 아이디와 같은 비밀번호 거부, 붙여넣기와 자동 완성, 무작위 솔트, 더미 해시와 동일 실패 응답, 재해싱과 Redis 기반 요청 제한 |
 | 키 운영 (JWKS를 채택하는 경우) | 정상 교체 구간의 유효 토큰 처리, 알 수 없는 키와 조회 실패 시 승인된 재조회·거부 동작, 긴급 폐기 후 허용 지연 내 거부 |
 
+## 테스트 작성 기준
+
+| 테스트 대상 | 검증 범위 |
+| --- | --- |
+| 도메인 | 값과 상태의 불변식, 허용된 상태 변경, 잘못된 입력의 거부 |
+| 애플리케이션 | 입력 포트를 통한 정상·실패·경계 동작, 출력 포트 결과에 따른 업무 처리 |
+| 웹 경계 | 입력 해석과 검증, HTTP 상태·헤더·본문, 예외와 오류 코드 매핑 |
+| 저장소 통합 | 실제 저장소의 조회·제약·원자성·롤백·동시성 동작 |
+| 외부 연동 | 요청·응답 변환, 장애 처리, 계약상 필요한 타임아웃·재시도 동작 |
+
+- 테스트는 관찰 가능한 결과와 계약을 기준으로 작성한다.
+- 호출 순서와 호출 횟수는 원자성, 중복 실행 방지 등 기대 동작에 필요한 경우 검증한다.
+- 단위 테스트는 출력 포트의 Fake·Mock을 활용해 필요한 조건을 제어한다.
+- 시간에 의존하는 테스트는 고정된 `Clock` 등으로 현재 시각을 제어한다. 실제 저장소의 TTL은 해당 저장소 환경에서 별도로 검증한다.
+- 정상·실패·경계 조건은 변경 범위와 회귀 위험에 맞춰 선택한다.
+- 테스트 데이터는 격리하고 생성한 자원의 정리 또는 만료 방법을 마련한다.
+- 실행 결과에는 명령, 환경, 통과·실패·건너뜀과 미검증 범위를 기록한다. 단위 테스트나 모의 연동 결과만으로 실제 저장소·외부 공급자의 검증 완료를 보고하지 않는다.
+
 ## 환경과 도구 결정
 
+### Flyway 실행 기준
+
+| 환경 | 실행 기준 |
+| --- | --- |
+| 기본 애플리케이션 설정 | `application.yml`의 `spring.flyway.enabled=false`를 따른다. |
+| 보호자 가입 통합 테스트(AUTH-005) | 테스트 설정의 `spring.flyway.enabled=true`로 임시 MySQL에 V1 마이그레이션을 적용한다. |
+| 저장소 접속 테스트 | Flyway를 비활성화하고 연결 확인만 수행한다. |
+
+기본 설정의 비활성화는 운영 배포의 마이그레이션 절차를 정한 것이 아니다. 운영에서는 승인된 배포 절차와 실행 환경 설정을 따른다.
+
 기본 테스트는 다음 외부 저장소 테스트를 건너뛴다. 저장소 루트의 `.env`에 MySQL과 Redis 연결 정보를 설정하고, 테스트 전용 환경을 사용한다. 인증번호 통합 테스트는 Brevo 호출을 모의 처리하며 실행마다 고유 접두어의 Redis 테스트 키를 생성한다. 키는 최대 1시간 뒤 만료된다. 접속 테스트는 Flyway를 비활성화하고 MySQL `SELECT`, Redis `PING`·`INFO`만 수행한다.
+
+가입 이메일 차단(이슈 #11)은 다음 경계를 구분해 검증한다.
+
+- `EmailVerificationIntegrationTests`는 실제 Redis와 HTTP 경로를 사용하지만 이메일 조회 포트와 Brevo 발송은 모의 처리한다. 이 결과만으로 실제 MySQL 이메일 조회를 검증했다고 보고하지 않는다.
+- `CaregiverSignupIntegrationTests`는 아래 임시 MySQL·Redis 환경에서 실제 이메일 조회와 가입 고유 제약을 검증하며, Brevo 발송은 모의 처리한다. 신규 이메일의 정상 발송·증명 발급, 기존·탈퇴 이메일의 발송·증명 발급 거부, 발송 후 가입된 이메일의 올바른 코드 검증 거부와 증명 미발급을 확인한다.
 
 Windows PowerShell에서 각각 실행한다.
 
@@ -64,7 +97,12 @@ try {
         Start-Sleep -Seconds 1
     }
     if ($attempt -eq 60) { throw 'MySQL 준비 시간 초과' }
-    if ((docker exec $redis redis-cli PING) -ne 'PONG') { throw 'Redis 연결 실패' }
+    for ($attempt = 0; $attempt -lt 60; $attempt++) {
+        $redisPing = docker exec $redis redis-cli PING 2>$null
+        if ($LASTEXITCODE -eq 0 -and $redisPing -eq 'PONG') { break }
+        Start-Sleep -Seconds 1
+    }
+    if ($attempt -eq 60) { throw 'Redis 준비 시간 초과' }
     $env:AUTH005_INTEGRATION_TEST = 'true'
     $env:AUTH005_MYSQL_URL = 'jdbc:mysql://127.0.0.1:33306/svc_identity?allowPublicKeyRetrieval=true&sslMode=DISABLED'
     $env:AUTH005_MYSQL_USERNAME = 'auth005'
@@ -98,7 +136,11 @@ Git Bash에서 실행한다.
     sleep 1
   done
   if [ "$attempt" -eq 60 ]; then printf '%s\n' 'MySQL 준비 시간 초과' >&2; exit 1; fi
-  test "$(docker exec "$redis" redis-cli PING)" = 'PONG'
+  for ((attempt = 0; attempt < 60; attempt++)); do
+    if [ "$(docker exec "$redis" redis-cli PING 2>/dev/null)" = 'PONG' ]; then break; fi
+    sleep 1
+  done
+  if [ "$attempt" -eq 60 ]; then printf '%s\n' 'Redis 준비 시간 초과' >&2; exit 1; fi
   AUTH005_INTEGRATION_TEST=true \
     AUTH005_MYSQL_URL='jdbc:mysql://127.0.0.1:33306/svc_identity?allowPublicKeyRetrieval=true&sslMode=DISABLED' \
     AUTH005_MYSQL_USERNAME=auth005 AUTH005_MYSQL_PASSWORD=local-test AUTH005_REDIS_PORT=36379 \

@@ -98,7 +98,7 @@ src/
 | `application/port/in` | 입력 포트 인터페이스와 유스케이스 입출력 DTO를 정의한다. |
 | `application/port/out` | 저장소, 비밀번호 검증, 토큰 발급 등 외부 기능의 계약을 정의한다. |
 | `application/exception` | 유스케이스 실행 전제조건 위반과 처리 과정에서 발생하는 애플리케이션 예외를 정의한다. |
-| `application/service` | 입력 포트를 구현하며 처리 순서와 트랜잭션을 관리한다. |
+| `application/service` | 입력 포트를 구현하며 유스케이스의 전제조건과 처리 순서를 관리하고, 원자적 처리가 필요한 작업을 출력 포트에 요청한다. |
 | `adapter/in/web` | HTTP 요청을 검증하고, 웹 요청 DTO를 유스케이스 입력 DTO로 변환해 입력 포트를 호출한다. 유스케이스 결과 DTO는 웹 응답 DTO로 변환한다. |
 | `adapter/out` | 출력 포트를 구현한다. MySQL은 영속성, Redis는 인증 임시 상태와 요청 제한, 보안 어댑터는 해싱·토큰, 이메일 어댑터는 발송 연동을 담당한다. |
 | `config` | 여러 계층의 Bean 구성과 서비스 전역 설정을 담당한다. 어댑터 전용 설정은 해당 어댑터의 `config`에 둔다. |
@@ -112,6 +112,14 @@ src/
 - 입력 어댑터는 출력 어댑터를 직접 참조하지 않는다.
 
 클래스명과 변환 기준은 [코드 컨벤션](conventions.md)을 따른다.
+
+### 보호자 가입의 트랜잭션 경계
+
+- `CaregiverSignupService`는 Redis 가입 증명값 소비, 비밀번호 해싱, 가입 저장 순서를 조율한다.
+- `CaregiverAccountStoreAdapter`는 `TransactionTemplate`과 `REQUIRES_NEW`로 `account`, `login_credential`, `user_profile` 저장을 하나의 독립된 MySQL 트랜잭션으로 처리한다. 저장 포트의 정상 반환은 MySQL 커밋 완료를 의미한다.
+- Redis 증명값 소비는 MySQL 트랜잭션에 포함되지 않는다. 소비 후 저장 실패 시에는 [보호자 가입 트랜잭션](database.md#보호자-가입-트랜잭션-auth-005)의 정책에 따라 재인증한다.
+
+이 경계는 현재 보호자 가입 구현을 설명한다. 다른 유스케이스의 트랜잭션 실행 위치와 전파 방식은 해당 작업의 원자성 요구에 따라 검토한다.
 
 ## 서비스 경계 제안
 
