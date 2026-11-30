@@ -7,23 +7,19 @@ import com.kjh.auth.domain.model.Nickname;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
-import org.springframework.jdbc.core.simple.JdbcClient;
 
 public final class NicknameLookupAdapter implements NicknameLookupPort {
     private static final Logger LOGGER = LoggerFactory.getLogger(NicknameLookupAdapter.class);
-    private final JdbcClient jdbc;
+    private final UserProfileRepository profiles;
 
-    public NicknameLookupAdapter(JdbcClient jdbc) {
-        this.jdbc = jdbc;
+    public NicknameLookupAdapter(UserProfileRepository profiles) {
+        this.profiles = profiles;
     }
 
     @Override
     public boolean exists(Nickname nickname) {
         try {
-            return jdbc.sql("SELECT EXISTS (SELECT 1 FROM user_profile WHERE nickname = :nickname)")
-                    .param("nickname", nickname.value())
-                    .query(Boolean.class)
-                    .single();
+            return profiles.existsByNickname(nickname.value());
         } catch (DataAccessException exception) {
             LOGGER.warn("Nickname lookup failed ({})", exception.getClass().getSimpleName());
             throw new NicknameLookupUnavailableException();

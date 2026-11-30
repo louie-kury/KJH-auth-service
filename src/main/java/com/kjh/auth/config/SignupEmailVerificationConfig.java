@@ -2,6 +2,7 @@ package com.kjh.auth.config;
 
 import com.kjh.auth.adapter.out.email.VerificationEmailSenderAdapter;
 import com.kjh.auth.adapter.out.mysql.EmailLookupAdapter;
+import com.kjh.auth.adapter.out.mysql.AccountRepository;
 import com.kjh.auth.adapter.out.redis.EmailVerificationCodeAdapter;
 import com.kjh.auth.adapter.out.redis.SignupEmailProofAdapter;
 import com.kjh.auth.application.service.SignupEmailVerificationService;
@@ -13,7 +14,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.client.RestClient;
 
 import java.net.http.HttpClient;
@@ -34,8 +34,8 @@ class SignupEmailVerificationConfig {
     }
 
     @Bean
-    EmailLookupPort emailLookupPort(JdbcClient jdbc) {
-        return new EmailLookupAdapter(jdbc);
+    EmailLookupPort emailLookupPort(AccountRepository accounts) {
+        return new EmailLookupAdapter(accounts);
     }
 
     @Bean

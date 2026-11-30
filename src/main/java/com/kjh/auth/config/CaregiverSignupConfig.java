@@ -2,6 +2,9 @@ package com.kjh.auth.config;
 
 import com.kjh.auth.adapter.out.crypto.Argon2PasswordHashAdapter;
 import com.kjh.auth.adapter.out.mysql.CaregiverAccountStoreAdapter;
+import com.kjh.auth.adapter.out.mysql.AccountRepository;
+import com.kjh.auth.adapter.out.mysql.LoginCredentialRepository;
+import com.kjh.auth.adapter.out.mysql.UserProfileRepository;
 import com.kjh.auth.adapter.out.redis.SignupEmailProofAdapter;
 import com.kjh.auth.application.port.in.CaregiverSignupUseCase;
 import com.kjh.auth.application.service.CaregiverSignupService;
@@ -9,7 +12,6 @@ import com.kjh.auth.application.service.CaregiverSignupService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import java.time.Clock;
@@ -23,9 +25,10 @@ class CaregiverSignupConfig {
     }
 
     @Bean
-    CaregiverSignupUseCase caregiverSignupUseCase(StringRedisTemplate redis, JdbcClient jdbc,
+    CaregiverSignupUseCase caregiverSignupUseCase(StringRedisTemplate redis, AccountRepository accounts,
+            LoginCredentialRepository credentials, UserProfileRepository profiles,
             PlatformTransactionManager transactionManager) {
         return new CaregiverSignupService(new SignupEmailProofAdapter(redis), new Argon2PasswordHashAdapter(),
-                new CaregiverAccountStoreAdapter(jdbc, transactionManager));
+                new CaregiverAccountStoreAdapter(accounts, credentials, profiles, transactionManager));
     }
 }
