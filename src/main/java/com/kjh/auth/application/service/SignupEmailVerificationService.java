@@ -2,6 +2,7 @@ package com.kjh.auth.application.service;
 
 import com.kjh.auth.application.port.in.SignupEmailVerificationUseCase;
 import com.kjh.auth.application.exception.EmailVerificationException;
+import com.kjh.auth.application.exception.CaregiverSignupException;
 import com.kjh.auth.application.exception.EmailVerificationException.Error;
 import com.kjh.auth.application.port.out.EmailLookupPort;
 import com.kjh.auth.application.port.out.SignupEmailProofStore;
@@ -92,6 +93,14 @@ public final class SignupEmailVerificationService implements SignupEmailVerifica
         String proof = Base64.getUrlEncoder().withoutPadding().encodeToString(proofBytes);
         proofs.save(email, SignupEmailProofToken.digest(proof));
         return proof;
+    }
+
+    @Override
+    public void revokeProof(String proof) {
+        if (!SignupEmailProofToken.isWellFormed(proof)) {
+            throw new CaregiverSignupException(CaregiverSignupException.Error.EMAIL_VERIFICATION_PROOF_INVALID);
+        }
+        proofs.revoke(SignupEmailProofToken.digest(proof));
     }
 
     private void requireUnregisteredEmail(Email email) {

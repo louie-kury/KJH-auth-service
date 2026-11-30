@@ -76,6 +76,46 @@ class CaregiverSignupIntegrationTests {
     private final JsonMapper json = JsonMapper.builder().build();
     private final List<Signup> fixtures = new ArrayList<>();
 
+    @Test
+    void revokedProofCannotSignupAndRepeatedRevocationLeavesCodeAndCountersIntact() throws Exception {
+        Signup signup = issueProof(randomNickname());
+        String emailId = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                .digest(signup.email().getBytes(StandardCharsets.US_ASCII)));
+        List<String> preservedKeys = List.of("code:", "cooldown:", "send:email:", "verify:email:")
+                .stream().map(prefix -> "auth:{signup-email}:" + prefix + emailId).toList();
+        for (String key : preservedKeys) {
+            redis.opsForValue().set(key, "unchanged", Duration.ofMinutes(5));
+        }
+
+        assertThat(revoke(signup).statusCode()).isEqualTo(200);
+        assertThat(redis.hasKey(signup.proofKey())).isFalse();
+        assertThat(revoke(signup).statusCode()).isEqualTo(200);
+        assertError(send(signup), 400, "EMAIL_VERIFICATION_PROOF_INVALID");
+        assertNoSignupRows(signup);
+        for (String key : preservedKeys) {
+            assertThat(redis.opsForValue().get(key)).isEqualTo("unchanged");
+        }
+    }
+
+    @Test
+    void revocationAcknowledgesExpiredConsumedAndWrongPurposeProofsWithoutDeletingOtherPurposes() throws Exception {
+        Signup expired = issueProof(randomNickname());
+        redis.expireAt(expired.proofKey(), Instant.EPOCH);
+        assertThat(revoke(expired).statusCode()).isEqualTo(200);
+
+        Signup consumed = issueProof(randomNickname());
+        assertThat(send(consumed).statusCode()).isEqualTo(201);
+        assertThat(revoke(consumed).statusCode()).isEqualTo(200);
+
+        Signup otherPurpose = issueProof(randomNickname());
+        String stored = "PASSWORD_RESET\n" + otherPurpose.email();
+        redis.opsForValue().set(otherPurpose.proofKey(), stored, Duration.ofMinutes(2));
+        assertThat(revoke(otherPurpose).statusCode()).isEqualTo(200);
+        assertThat(redis.opsForValue().get(otherPurpose.proofKey())).isEqualTo(stored);
+        assertError(send(otherPurpose), 400, "EMAIL_VERIFICATION_PROOF_INVALID");
+        assertNoSignupRows(otherPurpose);
+    }
+
     @AfterEach
     void removeFixtures() throws Exception {
         for (Signup signup : fixtures) {
@@ -382,6 +422,17 @@ class CaregiverSignupIntegrationTests {
 
     private HttpResponse<String> send(Signup signup) throws Exception {
         return http.send(request(signup), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> revoke(Signup signup) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port
+                        + "/api/v1/auth/signup/email/proof/revoke"))
+                .timeout(Duration.ofSeconds(20))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(json.writeValueAsBytes(
+                        Map.of("emailVerificationProof", signup.proof()))))
+                .build();
+        return http.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     private HttpRequest request(Signup signup) {

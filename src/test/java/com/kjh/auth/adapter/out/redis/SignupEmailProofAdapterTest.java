@@ -1,6 +1,7 @@
 package com.kjh.auth.adapter.out.redis;
 
 import com.kjh.auth.application.exception.CaregiverSignupException;
+import com.kjh.auth.application.exception.EmailVerificationException;
 import com.kjh.auth.domain.model.Email;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Test;
@@ -47,6 +48,23 @@ class SignupEmailProofAdapterTest {
     @Test
     void missingConsumptionResultDoesNotFailCommittedSignup() {
         assertThatCode(() -> proofs.consume(EMAIL, HASH)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void revocationOutageIsReportedInsteadOfAcknowledgingDeletion() {
+        when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(), anyList(), anyString()))
+                .thenThrow(new DataAccessResourceFailureException("Test Redis outage"));
+
+        assertThatThrownBy(() -> proofs.revoke(HASH))
+                .isInstanceOfSatisfying(EmailVerificationException.class, exception ->
+                        assertThat(exception.error()).isEqualTo(EmailVerificationException.Error.SERVICE_UNAVAILABLE));
+    }
+
+    @Test
+    void missingRevocationResultIsReportedInsteadOfAcknowledgingDeletion() {
+        assertThatThrownBy(() -> proofs.revoke(HASH))
+                .isInstanceOfSatisfying(EmailVerificationException.class, exception ->
+                        assertThat(exception.error()).isEqualTo(EmailVerificationException.Error.SERVICE_UNAVAILABLE));
     }
 
     private static void assertUnavailable(ThrowingCallable call) {

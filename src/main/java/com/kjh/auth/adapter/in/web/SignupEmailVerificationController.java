@@ -65,6 +65,20 @@ public final class SignupEmailVerificationController {
                 .body(new SuccessResponse(200, Map.of("emailVerificationProof", proof)));
     }
 
+    @PostMapping(path = "/proof/revoke")
+    public ResponseEntity<?> revokeProof(HttpServletRequest request) {
+        if (clientIp.from(request) == null) {
+            throw new UntrustedSourceException();
+        }
+        Object rawProof = bodyReader.read(request).get("emailVerificationProof");
+        if (!(rawProof instanceof String proof)) {
+            throw new ValidationException(List.of(
+                    new FieldError("emailVerificationProof", "필수 항목을 문자열로 입력해 주세요.")));
+        }
+        verification.revokeProof(proof);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new SuccessResponse(200, null));
+    }
+
     private static Fields validate(Map<String, Object> body, boolean requiresCode) {
         List<FieldError> errors = new ArrayList<>();
         Email email = null;

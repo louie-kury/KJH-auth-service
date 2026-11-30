@@ -26,6 +26,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 class CaregiverSignupServiceTest {
     private static final String PROOF = "A".repeat(43);
@@ -120,6 +121,28 @@ class CaregiverSignupServiceTest {
 
         verify(proofs, never()).consume(eq(EMAIL), aryEq(expectedHash));
         verifyNoInteractions(accounts);
+    }
+
+    @Test
+    void signupAlreadyValidatedBeforeRevocationCanFinishButLaterSignupIsRejected() throws Exception {
+        byte[] expectedHash = hashProof();
+        var available = new AtomicBoolean(true);
+        when(proofs.isValid(eq(EMAIL), aryEq(expectedHash))).thenAnswer(call -> available.get());
+        when(passwords.hash(COMMAND.password())).thenAnswer(call -> {
+            available.set(false);
+            return PASSWORD_HASH;
+        });
+        var saved = new CaregiverSignupResult("b38578e2-ec43-48e0-bfae-d9c7baab1f32",
+                COMMAND.loginId().value(), COMMAND.nickname().value());
+        when(accounts.save(COMMAND, PASSWORD_HASH)).thenReturn(saved);
+
+        assertThat(signup.signup(COMMAND)).isEqualTo(saved);
+        assertThatThrownBy(() -> signup.signup(COMMAND))
+                .isInstanceOfSatisfying(CaregiverSignupException.class, exception ->
+                        assertThat(exception.error()).isEqualTo(
+                                CaregiverSignupException.Error.EMAIL_VERIFICATION_PROOF_INVALID));
+
+        verify(accounts).save(COMMAND, PASSWORD_HASH);
     }
 
     private static byte[] hashProof() throws Exception {

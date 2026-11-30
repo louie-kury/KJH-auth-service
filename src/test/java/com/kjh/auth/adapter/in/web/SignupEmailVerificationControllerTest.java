@@ -2,6 +2,7 @@ package com.kjh.auth.adapter.in.web;
 
 import com.jayway.jsonpath.JsonPath;
 import com.kjh.auth.application.exception.EmailVerificationException;
+import com.kjh.auth.application.exception.CaregiverSignupException;
 import com.kjh.auth.application.exception.EmailVerificationException.Error;
 import com.kjh.auth.application.port.in.SignupEmailVerificationUseCase;
 import com.kjh.auth.domain.model.Email;
@@ -22,10 +23,13 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 class SignupEmailVerificationControllerTest {
+    private static final String REVOKE_PATH = "/api/v1/auth/signup/email/proof/revoke";
+    private static final String PROOF = "A".repeat(43);
     private SignupEmailVerificationUseCase service;
     private MockMvc mvc;
 
@@ -35,6 +39,70 @@ class SignupEmailVerificationControllerTest {
         mvc = MockMvcBuilders.standaloneSetup(new SignupEmailVerificationController(
                 service, JsonMapper.builder().build(), ""))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
+    }
+
+    @Test
+    void revocationReturnsWrappedSuccessAndNoStore() throws Exception {
+        var response = mvc.perform(post(REVOKE_PATH).contentType("application/json")
+                .content("{\"emailVerificationProof\":\"" + PROOF + "\"}"))
+                .andReturn().getResponse();
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
+        assertThat(JsonPath.<Integer>read(response.getContentAsString(), "$.code")).isEqualTo(200);
+        assertThat(JsonPath.<Object>read(response.getContentAsString(), "$.data")).isNull();
+        verify(service).revokeProof(PROOF);
+    }
+
+    @Test
+    void revocationRejectsMissingAndNonStringProofsWithAFieldError() throws Exception {
+        for (String body : List.of("{}", "{\"emailVerificationProof\":null}",
+                "{\"emailVerificationProof\":123}")) {
+            var response = mvc.perform(post(REVOKE_PATH).contentType("application/json").content(body))
+                    .andReturn().getResponse();
+            assertThat(response.getStatus()).isEqualTo(400);
+            assertThat(JsonPath.<String>read(response.getContentAsString(), "$.errorCode"))
+                    .isEqualTo("VALIDATION_FAILED");
+            assertThat(JsonPath.<String>read(response.getContentAsString(), "$.details[0].field"))
+                    .isEqualTo("emailVerificationProof");
+        }
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void revocationPreservesMalformedProofAndUnavailableErrorContracts() throws Exception {
+        for (var error : List.of(CaregiverSignupException.Error.EMAIL_VERIFICATION_PROOF_INVALID,
+                CaregiverSignupException.Error.SERVICE_UNAVAILABLE)) {
+            doThrow(new CaregiverSignupException(error)).when(service).revokeProof(PROOF);
+            var response = mvc.perform(post(REVOKE_PATH).contentType("application/json")
+                    .content("{\"emailVerificationProof\":\"" + PROOF + "\"}"))
+                    .andReturn().getResponse();
+            assertThat(response.getStatus()).isEqualTo(
+                    error == CaregiverSignupException.Error.SERVICE_UNAVAILABLE ? 503 : 400);
+            assertThat(JsonPath.<String>read(response.getContentAsString(), "$.errorCode"))
+                    .isEqualTo(error.name());
+            assertThat(response.getContentAsString()).doesNotContain(PROOF, "details");
+        }
+    }
+
+    @Test
+    void revocationRejectsUntrustedSourcesAndInvalidBodiesBeforeCallingService() throws Exception {
+        var untrusted = mvc.perform(post(REVOKE_PATH).with(request -> {
+                    request.setRemoteAddr("invalid-peer");
+                    return request;
+                }).contentType("application/json").content("{}"))
+                .andReturn().getResponse();
+        assertThat(untrusted.getStatus()).isEqualTo(403);
+        var malformed = mvc.perform(post(REVOKE_PATH).contentType("application/json").content("[]"))
+                .andReturn().getResponse();
+        assertThat(malformed.getStatus()).isEqualTo(400);
+        var unsupported = mvc.perform(post(REVOKE_PATH).contentType("text/plain").content("{}"))
+                .andReturn().getResponse();
+        assertThat(unsupported.getStatus()).isEqualTo(415);
+        var oversized = mvc.perform(post(REVOKE_PATH).contentType("application/json").content(" ".repeat(16385)))
+                .andReturn().getResponse();
+        assertThat(oversized.getStatus()).isEqualTo(413);
+        verifyNoInteractions(service);
     }
 
     @Test
