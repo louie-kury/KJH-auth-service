@@ -2,6 +2,11 @@ package com.kjh.auth.adapter.in.web;
 
 import com.jayway.jsonpath.JsonPath;
 import com.kjh.auth.application.port.out.VerificationEmailSender;
+import com.kjh.auth.adapter.out.redis.SignupEmailProofAdapter;
+import com.kjh.auth.application.exception.CaregiverSignupException;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.data.redis.core.script.RedisScript;
+import org.mockito.ArgumentMatchers;
 import com.kjh.auth.domain.model.Email;
 import org.mockito.ArgumentCaptor;
 import org.junit.jupiter.api.AfterEach;
@@ -41,6 +46,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
 
 @EnabledIfEnvironmentVariable(named = "AUTH005_INTEGRATION_TEST", matches = "true")
 @ExtendWith(OutputCaptureExtension.class)
@@ -76,6 +85,46 @@ class CaregiverSignupIntegrationTests {
     private final JsonMapper json = JsonMapper.builder().build();
     private final List<Signup> fixtures = new ArrayList<>();
 
+    @Test
+    void revokedProofCannotSignupAndRepeatedRevocationLeavesCodeAndCountersIntact() throws Exception {
+        Signup signup = issueProof(randomNickname());
+        String emailId = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                .digest(signup.email().getBytes(StandardCharsets.US_ASCII)));
+        List<String> preservedKeys = List.of("code:", "cooldown:", "send:email:", "verify:email:")
+                .stream().map(prefix -> "auth:{signup-email}:" + prefix + emailId).toList();
+        for (String key : preservedKeys) {
+            redis.opsForValue().set(key, "unchanged", Duration.ofMinutes(5));
+        }
+
+        assertThat(revoke(signup).statusCode()).isEqualTo(200);
+        assertThat(redis.hasKey(signup.proofKey())).isFalse();
+        assertThat(revoke(signup).statusCode()).isEqualTo(200);
+        assertError(send(signup), 400, "EMAIL_VERIFICATION_PROOF_INVALID");
+        assertNoSignupRows(signup);
+        for (String key : preservedKeys) {
+            assertThat(redis.opsForValue().get(key)).isEqualTo("unchanged");
+        }
+    }
+
+    @Test
+    void revocationAcknowledgesExpiredConsumedAndWrongPurposeProofsWithoutDeletingOtherPurposes() throws Exception {
+        Signup expired = issueProof(randomNickname());
+        redis.expireAt(expired.proofKey(), Instant.EPOCH);
+        assertThat(revoke(expired).statusCode()).isEqualTo(200);
+
+        Signup consumed = issueProof(randomNickname());
+        assertThat(send(consumed).statusCode()).isEqualTo(201);
+        assertThat(revoke(consumed).statusCode()).isEqualTo(200);
+
+        Signup otherPurpose = issueProof(randomNickname());
+        String stored = "PASSWORD_RESET\n" + otherPurpose.email();
+        redis.opsForValue().set(otherPurpose.proofKey(), stored, Duration.ofMinutes(2));
+        assertThat(revoke(otherPurpose).statusCode()).isEqualTo(200);
+        assertThat(redis.opsForValue().get(otherPurpose.proofKey())).isEqualTo(stored);
+        assertError(send(otherPurpose), 400, "EMAIL_VERIFICATION_PROOF_INVALID");
+        assertNoSignupRows(otherPurpose);
+    }
+
     @AfterEach
     void removeFixtures() throws Exception {
         for (Signup signup : fixtures) {
@@ -89,6 +138,7 @@ class CaregiverSignupIntegrationTests {
                     """, signup.email());
             jdbc.update("DELETE FROM account WHERE email = ?", signup.email());
             redis.delete(signup.proofKey());
+            redis.delete(signup.proofKey().replace(":proof:", ":proof-claim:"));
             String emailId = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                     .digest(new Email(signup.email()).value().getBytes(StandardCharsets.US_ASCII)));
             for (String prefix : List.of("pending:", "code:", "cooldown:", "send:email:", "verify:email:")) {
@@ -187,7 +237,9 @@ class CaregiverSignupIntegrationTests {
         var a = first.join();
         var b = second.join();
 
-        assertThat(new int[]{a.statusCode(), b.statusCode()}).containsExactlyInAnyOrder(201, 400);
+        assertThat(new int[]{a.statusCode(), b.statusCode()}).contains(201);
+        var rejected = a.statusCode() == 201 ? b : a;
+        assertThat(rejected.statusCode()).isIn(400, 503);
         var created = a.statusCode() == 201 ? a : b;
         assertThat(JsonPath.<Integer>read(created.body(), "$.code")).isEqualTo(201);
         String uuid = JsonPath.read(created.body(), "$.data.uuid");
@@ -207,7 +259,8 @@ class CaregiverSignupIntegrationTests {
                 """, Boolean.class, signup.email())).isTrue();
         assertThat(JsonPath.<String>read(created.body(), "$.data.loginId")).isEqualTo(signup.loginId());
         assertThat(JsonPath.<String>read(created.body(), "$.data.nickname")).isEqualTo(signup.nickname());
-        assertError(a.statusCode() == 400 ? a : b, 400, "EMAIL_VERIFICATION_PROOF_INVALID");
+        assertError(rejected, rejected.statusCode(), rejected.statusCode() == 400
+                ? "EMAIL_VERIFICATION_PROOF_INVALID" : "SERVICE_UNAVAILABLE");
         assertThat(redis.hasKey(signup.proofKey())).isFalse();
         String firstHash = readPasswordHash(signup);
 
@@ -243,8 +296,10 @@ class CaregiverSignupIntegrationTests {
                 Integer.class, loser.loginId())).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_profile WHERE nickname = ?",
                 Integer.class, nickname)).isEqualTo(1);
+        assertThat(redis.hasKey(loser.proofKey())).isTrue();
+        Signup corrected = new Signup(loser.loginId(), randomNickname(), loser.email(), loser.proof(), loser.proofKey());
+        assertThat(send(corrected).statusCode()).isEqualTo(201);
         assertThat(redis.hasKey(loser.proofKey())).isFalse();
-        assertError(send(loser), 400, "EMAIL_VERIFICATION_PROOF_INVALID");
         assertThat(output.getAll().toLowerCase(Locale.ROOT).contains(nickname.toLowerCase(Locale.ROOT)))
                 .as("Duplicate nickname must not appear in application logs").isFalse();
     }
@@ -284,7 +339,7 @@ class CaregiverSignupIntegrationTests {
     }
 
     @Test
-    void rejectsDuplicateEmailAndCaseInsensitiveLoginIdAndConsumesBothProofs(CapturedOutput output) throws Exception {
+    void preservesProofsAfterDuplicateEmailAndLoginIdAndAllowsCorrectedLoginId(CapturedOutput output) throws Exception {
         Signup existing = issueProof(randomNickname());
         assertThat(send(existing).statusCode()).isEqualTo(201);
         Signup emailAttempt = newSignup(randomNickname());
@@ -295,22 +350,29 @@ class CaregiverSignupIntegrationTests {
                 loginAttempt.email(), loginAttempt.proof(), loginAttempt.proofKey());
         storeProof(duplicateEmail);
         storeProof(duplicateLogin);
+        redis.expire(duplicateEmail.proofKey(), Duration.ofMinutes(2));
+        redis.expire(duplicateLogin.proofKey(), Duration.ofMinutes(2));
 
+        long emailTtl = redis.getExpire(duplicateEmail.proofKey());
+        long loginTtl = redis.getExpire(duplicateLogin.proofKey());
         assertError(send(duplicateEmail), 409, "EMAIL_ALREADY_EXISTS");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM login_credential WHERE login_id = ?",
                 Integer.class, duplicateEmail.loginId())).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_profile WHERE nickname = ?",
                 Integer.class, duplicateEmail.nickname())).isZero();
-        assertThat(redis.hasKey(duplicateEmail.proofKey())).isFalse();
-        assertError(send(duplicateEmail), 400, "EMAIL_VERIFICATION_PROOF_INVALID");
+        assertThat(redis.getExpire(duplicateEmail.proofKey())).isPositive().isLessThanOrEqualTo(emailTtl);
+        assertError(send(duplicateEmail), 409, "EMAIL_ALREADY_EXISTS");
 
         assertError(send(duplicateLogin), 409, "LOGIN_ID_ALREADY_EXISTS");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account WHERE email = ?",
                 Integer.class, duplicateLogin.email())).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_profile WHERE nickname = ?",
                 Integer.class, duplicateLogin.nickname())).isZero();
+        assertThat(redis.getExpire(duplicateLogin.proofKey())).isPositive().isLessThanOrEqualTo(loginTtl);
+        Signup corrected = new Signup(loginAttempt.loginId(), duplicateLogin.nickname(), duplicateLogin.email(),
+                duplicateLogin.proof(), duplicateLogin.proofKey());
+        assertThat(send(corrected).statusCode()).isEqualTo(201);
         assertThat(redis.hasKey(duplicateLogin.proofKey())).isFalse();
-        assertError(send(duplicateLogin), 400, "EMAIL_VERIFICATION_PROOF_INVALID");
         assertThat(readPasswordHash(existing)).startsWith("$argon2id$");
         String logs = output.getAll().toLowerCase(Locale.ROOT);
         assertThat(logs.contains(existing.email()) || logs.contains(existing.loginId().toLowerCase(Locale.ROOT)))
@@ -364,12 +426,75 @@ class CaregiverSignupIntegrationTests {
         redis.opsForValue().set(signup.proofKey(), "CAREGIVER_SIGNUP\n" + new Email(signup.email()).value(), Duration.ofMinutes(10));
     }
 
+    @Test
+    void claimPreservesExpiryAndOnlyItsOwnerCanReleaseOrConsume() throws Exception {
+        Signup signup = issueProof(randomNickname());
+        redis.expire(signup.proofKey(), Duration.ofSeconds(120));
+        var proofs = new SignupEmailProofAdapter(redis);
+        byte[] hash = MessageDigest.getInstance("SHA-256").digest(signup.proof().getBytes(StandardCharsets.US_ASCII));
+        String claimKey = signup.proofKey().replace(":proof:", ":proof-claim:");
+        long originalTtl = redis.getExpire(signup.proofKey(), java.util.concurrent.TimeUnit.MILLISECONDS);
+
+        assertThat(proofs.claim(new Email(signup.email()), hash, "owner-a")).isTrue();
+        assertThat(redis.getExpire(claimKey, java.util.concurrent.TimeUnit.MILLISECONDS))
+                .isPositive().isLessThanOrEqualTo(originalTtl);
+        assertThat(redis.getExpire(signup.proofKey(), java.util.concurrent.TimeUnit.MILLISECONDS))
+                .isPositive().isLessThanOrEqualTo(originalTtl);
+        proofs.release(hash, "owner-b");
+        proofs.consume(new Email(signup.email()), hash, "owner-b");
+        assertThat(redis.opsForValue().get(claimKey)).isEqualTo("owner-a");
+        assertThat(redis.hasKey(signup.proofKey())).isTrue();
+        assertThatThrownBy(() -> proofs.claim(new Email(signup.email()), hash, "owner-b"))
+                .isInstanceOfSatisfying(CaregiverSignupException.class, exception ->
+                        assertThat(exception.error()).isEqualTo(CaregiverSignupException.Error.SERVICE_UNAVAILABLE));
+
+        proofs.release(hash, "owner-a");
+        assertThat(proofs.claim(new Email(signup.email()), hash, "owner-b")).isTrue();
+        assertThat(redis.getExpire(claimKey, java.util.concurrent.TimeUnit.MILLISECONDS))
+                .isPositive().isLessThanOrEqualTo(originalTtl);
+        proofs.revoke(hash);
+        assertThat(redis.opsForValue().get(claimKey)).isEqualTo("owner-b");
+        proofs.consume(new Email(signup.email()), hash, "owner-b");
+        assertThat(redis.hasKey(claimKey)).isFalse();
+        assertThat(redis.hasKey(signup.proofKey())).isFalse();
+    }
+
+    @Test
+    void consumptionOutageRetainsClaimAndPreventsAnotherAttempt() throws Exception {
+        Signup signup = issueProof(randomNickname());
+        byte[] hash = MessageDigest.getInstance("SHA-256").digest(signup.proof().getBytes(StandardCharsets.US_ASCII));
+        var proofs = new SignupEmailProofAdapter(redis);
+        assertThat(proofs.claim(new Email(signup.email()), hash, "owner-a")).isTrue();
+        var unavailableRedis = mock(StringRedisTemplate.class);
+        when(unavailableRedis.execute(ArgumentMatchers.<RedisScript<Long>>any(), anyList(), anyString(), anyString()))
+                .thenThrow(new DataAccessResourceFailureException("Test Redis outage"));
+
+        new SignupEmailProofAdapter(unavailableRedis).consume(new Email(signup.email()), hash, "owner-a");
+
+        assertThat(redis.opsForValue().get(signup.proofKey().replace(":proof:", ":proof-claim:")))
+                .isEqualTo("owner-a");
+        assertThat(redis.hasKey(signup.proofKey())).isTrue();
+        assertError(send(signup), 503, "SERVICE_UNAVAILABLE");
+        assertNoSignupRows(signup);
+    }
+
     private static String randomNickname() {
         return "M" + UUID.randomUUID().toString().substring(0, 8);
     }
 
     private HttpResponse<String> send(Signup signup) throws Exception {
         return http.send(request(signup), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> revoke(Signup signup) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port
+                        + "/api/v1/auth/signup/email/proof/revoke"))
+                .timeout(Duration.ofSeconds(20))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(json.writeValueAsBytes(
+                        Map.of("emailVerificationProof", signup.proof()))))
+                .build();
+        return http.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     private HttpRequest request(Signup signup) {

@@ -1,6 +1,7 @@
 package com.kjh.auth.application.service;
 
 import com.kjh.auth.application.exception.EmailVerificationException;
+import com.kjh.auth.application.exception.CaregiverSignupException;
 import com.kjh.auth.application.exception.EmailVerificationException.Error;
 import com.kjh.auth.application.port.out.SignupEmailProofStore;
 import com.kjh.auth.application.port.out.EmailLookupPort;
@@ -24,6 +25,41 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class SignupEmailVerificationServiceTest {
+
+    @Test
+    void revokesOnlyTheProofHashWithoutLookingUpAccountsOrChangingCodes() {
+        var codes = mock(VerificationCodeStore.class);
+        var proofs = mock(SignupEmailProofStore.class);
+        var sender = mock(VerificationEmailSender.class);
+        var accounts = mock(EmailLookupPort.class);
+        var service = new SignupEmailVerificationService(codes, proofs, sender, accounts,
+                Base64.getEncoder().encodeToString(new byte[32]));
+        String proof = "A".repeat(43);
+
+        service.revokeProof(proof);
+
+        verify(proofs).revoke(eq(SignupEmailProofToken.digest(proof)));
+        verifyNoMoreInteractions(proofs);
+        verifyNoInteractions(codes, sender, accounts);
+    }
+
+    @Test
+    void rejectsMalformedProofBeforeReachingAnyStore() {
+        var codes = mock(VerificationCodeStore.class);
+        var proofs = mock(SignupEmailProofStore.class);
+        var sender = mock(VerificationEmailSender.class);
+        var accounts = mock(EmailLookupPort.class);
+        var service = new SignupEmailVerificationService(codes, proofs, sender, accounts,
+                Base64.getEncoder().encodeToString(new byte[32]));
+
+        for (String proof : new String[]{null, "", "A".repeat(42), "A".repeat(43) + " ", "!".repeat(43)}) {
+            assertThatThrownBy(() -> service.revokeProof(proof))
+                    .isInstanceOfSatisfying(CaregiverSignupException.class, exception ->
+                            assertThat(exception.error()).isEqualTo(
+                                    CaregiverSignupException.Error.EMAIL_VERIFICATION_PROOF_INVALID));
+        }
+        verifyNoInteractions(codes, proofs, sender, accounts);
+    }
 
     @Test
     void reportsProofStoreFailureAndRequiresANewCode() {

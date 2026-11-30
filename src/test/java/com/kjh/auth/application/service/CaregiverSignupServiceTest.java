@@ -11,19 +11,28 @@ import com.kjh.auth.domain.model.Gender;
 import com.kjh.auth.domain.model.LoginId;
 import com.kjh.auth.domain.model.Nickname;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.LocalDate;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.AdditionalMatchers.aryEq;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.times;
 
 class CaregiverSignupServiceTest {
     private static final String PROOF = "A".repeat(43);
@@ -39,9 +48,9 @@ class CaregiverSignupServiceTest {
     private final CaregiverSignupService signup = new CaregiverSignupService(proofs, passwords, accounts);
 
     @Test
-    void consumesEmailBoundProofBeforeHashingAndSaving() throws Exception {
+    void validatesEmailBoundProofAndConsumesOnlyAfterSaving() throws Exception {
         byte[] expectedHash = hashProof();
-        when(proofs.consume(eq(EMAIL), aryEq(expectedHash))).thenReturn(true);
+        when(proofs.claim(eq(EMAIL), aryEq(expectedHash), anyString())).thenReturn(true);
         when(passwords.hash(COMMAND.password())).thenReturn(PASSWORD_HASH);
         var saved = new CaregiverSignupResult("b38578e2-ec43-48e0-bfae-d9c7baab1f32",
                 COMMAND.loginId().value(), COMMAND.nickname().value());
@@ -50,14 +59,16 @@ class CaregiverSignupServiceTest {
         assertThat(signup.signup(COMMAND)).isEqualTo(saved);
 
         var order = inOrder(proofs, passwords, accounts);
-        order.verify(proofs).consume(eq(EMAIL), aryEq(expectedHash));
+        var owner = ArgumentCaptor.forClass(String.class);
+        order.verify(proofs).claim(eq(EMAIL), aryEq(expectedHash), owner.capture());
         order.verify(passwords).hash(COMMAND.password());
         order.verify(accounts).save(COMMAND, PASSWORD_HASH);
+        order.verify(proofs).consume(eq(EMAIL), aryEq(expectedHash), eq(owner.getValue()));
     }
 
     @Test
     void rejectsUnavailableProofWithoutHashingOrSaving() throws Exception {
-        when(proofs.consume(eq(EMAIL), aryEq(hashProof()))).thenReturn(false);
+        when(proofs.claim(eq(EMAIL), aryEq(hashProof()), anyString())).thenReturn(false);
 
         assertThatThrownBy(() -> signup.signup(COMMAND))
                 .isInstanceOfSatisfying(CaregiverSignupException.class, exception ->
@@ -80,27 +91,103 @@ class CaregiverSignupServiceTest {
     }
 
     @Test
-    void rejectsReplayAfterConsumedProofAndStorageFailure() throws Exception {
+    void permitsRetryWithTheSameProofAfterStorageFailure() throws Exception {
         byte[] expectedHash = hashProof();
-        when(proofs.consume(eq(EMAIL), aryEq(expectedHash))).thenReturn(true, false);
+        when(proofs.claim(eq(EMAIL), aryEq(expectedHash), anyString())).thenReturn(true);
         when(passwords.hash(COMMAND.password())).thenReturn(PASSWORD_HASH);
+        var saved = new CaregiverSignupResult("b38578e2-ec43-48e0-bfae-d9c7baab1f32",
+                COMMAND.loginId().value(), COMMAND.nickname().value());
         when(accounts.save(COMMAND, PASSWORD_HASH))
-                .thenThrow(new CaregiverSignupException(CaregiverSignupException.Error.SERVICE_UNAVAILABLE));
+                .thenThrow(new CaregiverSignupException(CaregiverSignupException.Error.SERVICE_UNAVAILABLE))
+                .thenReturn(saved);
 
         assertThatThrownBy(() -> signup.signup(COMMAND))
                 .isInstanceOfSatisfying(CaregiverSignupException.class, exception ->
                         assertThat(exception.error()).isEqualTo(CaregiverSignupException.Error.SERVICE_UNAVAILABLE));
+        verify(proofs, never()).consume(eq(EMAIL), aryEq(expectedHash), anyString());
+        assertThat(signup.signup(COMMAND)).isEqualTo(saved);
+
+        var order = inOrder(proofs, passwords, accounts);
+        order.verify(proofs).claim(eq(EMAIL), aryEq(expectedHash), anyString());
+        order.verify(passwords).hash(COMMAND.password());
+        order.verify(accounts).save(COMMAND, PASSWORD_HASH);
+        order.verify(proofs).release(aryEq(expectedHash), anyString());
+        order.verify(proofs).claim(eq(EMAIL), aryEq(expectedHash), anyString());
+        order.verify(passwords).hash(COMMAND.password());
+        order.verify(accounts).save(COMMAND, PASSWORD_HASH);
+        order.verify(proofs).consume(eq(EMAIL), aryEq(expectedHash), anyString());
+        order.verifyNoMoreInteractions();
+    }
+
+    @Test
+    void doesNotConsumeProofWhenHashingFails() throws Exception {
+        byte[] expectedHash = hashProof();
+        when(proofs.claim(eq(EMAIL), aryEq(expectedHash), anyString())).thenReturn(true);
+        when(passwords.hash(COMMAND.password())).thenThrow(new IllegalStateException("Hashing unavailable"));
+
+        assertThatThrownBy(() -> signup.signup(COMMAND)).isInstanceOf(IllegalStateException.class);
+
+        verify(proofs, never()).consume(eq(EMAIL), aryEq(expectedHash), anyString());
+        verify(proofs).release(aryEq(expectedHash), anyString());
+        verifyNoInteractions(accounts);
+    }
+
+    @Test
+    void simultaneousSubmissionsHashAndSaveOnlyOnce() throws Exception {
+        var claimed = new AtomicBoolean();
+        var hashing = new CountDownLatch(1);
+        var finishHashing = new CountDownLatch(1);
+        when(proofs.claim(eq(EMAIL), aryEq(hashProof()), anyString())).thenAnswer(call -> {
+            if (!claimed.compareAndSet(false, true)) {
+                throw new CaregiverSignupException(CaregiverSignupException.Error.SERVICE_UNAVAILABLE);
+            }
+            return true;
+        });
+        when(passwords.hash(COMMAND.password())).thenAnswer(call -> {
+            hashing.countDown();
+            assertThat(finishHashing.await(5, TimeUnit.SECONDS)).isTrue();
+            return PASSWORD_HASH;
+        });
+        var saved = new CaregiverSignupResult("b38578e2-ec43-48e0-bfae-d9c7baab1f32",
+                COMMAND.loginId().value(), COMMAND.nickname().value());
+        when(accounts.save(COMMAND, PASSWORD_HASH)).thenReturn(saved);
+        var executor = Executors.newSingleThreadExecutor();
+        try {
+            var first = executor.submit(() -> signup.signup(COMMAND));
+            assertThat(hashing.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThatThrownBy(() -> signup.signup(COMMAND))
+                    .isInstanceOfSatisfying(CaregiverSignupException.class, exception ->
+                            assertThat(exception.error()).isEqualTo(CaregiverSignupException.Error.SERVICE_UNAVAILABLE));
+            finishHashing.countDown();
+            assertThat(first.get(5, TimeUnit.SECONDS)).isEqualTo(saved);
+            verify(passwords, times(1)).hash(COMMAND.password());
+            verify(accounts, times(1)).save(COMMAND, PASSWORD_HASH);
+        } finally {
+            finishHashing.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void signupAlreadyValidatedBeforeRevocationCanFinishButLaterSignupIsRejected() throws Exception {
+        byte[] expectedHash = hashProof();
+        var available = new AtomicBoolean(true);
+        when(proofs.claim(eq(EMAIL), aryEq(expectedHash), anyString())).thenAnswer(call -> available.get());
+        when(passwords.hash(COMMAND.password())).thenAnswer(call -> {
+            available.set(false);
+            return PASSWORD_HASH;
+        });
+        var saved = new CaregiverSignupResult("b38578e2-ec43-48e0-bfae-d9c7baab1f32",
+                COMMAND.loginId().value(), COMMAND.nickname().value());
+        when(accounts.save(COMMAND, PASSWORD_HASH)).thenReturn(saved);
+
+        assertThat(signup.signup(COMMAND)).isEqualTo(saved);
         assertThatThrownBy(() -> signup.signup(COMMAND))
                 .isInstanceOfSatisfying(CaregiverSignupException.class, exception ->
                         assertThat(exception.error()).isEqualTo(
                                 CaregiverSignupException.Error.EMAIL_VERIFICATION_PROOF_INVALID));
 
-        var order = inOrder(proofs, passwords, accounts);
-        order.verify(proofs).consume(eq(EMAIL), aryEq(expectedHash));
-        order.verify(passwords).hash(COMMAND.password());
-        order.verify(accounts).save(COMMAND, PASSWORD_HASH);
-        order.verify(proofs).consume(eq(EMAIL), aryEq(expectedHash));
-        order.verifyNoMoreInteractions();
+        verify(accounts).save(COMMAND, PASSWORD_HASH);
     }
 
     private static byte[] hashProof() throws Exception {
