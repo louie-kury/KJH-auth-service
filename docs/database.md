@@ -58,6 +58,7 @@ MySQL 8.4.13을 사용한다. Auth Service는 로그인 정보를 관리하고 U
 ## 로그인 저장 경계 (AUTH-001)
 
 - 로그인 서비스는 자격 증명을 검증하고 Access JWT 서명을 마친 뒤 아래 저장 절차를 시작한다. 서명에 실패하면 자격 증명 커밋과 Refresh Token 저장을 시작하지 않는다.
+- 로그인 조회와 커밋의 활성·미삭제 여부는 DB에서 `status = 'ACTIVE' AND deleted_at IS NULL`로 판정하여 기존 컬럼의 비교 기준을 유지한다.
 - `TransactionTemplate`과 `REQUIRES_NEW`로 독립된 JPA 트랜잭션을 실행한다. 계정과 자격 증명 Repository에 각각 `PESSIMISTIC_WRITE`를 적용하여 두 행을 `FOR UPDATE`로 잠그고 `ACTIVE` 상태, `deleted_at`이 비어 있는지, 계정 UUID와 검증한 비밀번호 해시가 일치하는지 재확인한다. 재확인을 통과하면 필요한 경우에만 새 비밀번호 해시를 저장하고 커밋한다. 재확인 또는 커밋에 실패하면 Refresh Token 생성과 Redis 저장을 진행하지 않는다.
 - MySQL 커밋 후 Refresh Token을 생성한다. 애플리케이션의 저장 포트는 계정 UUID, 토큰 해시, 만료 시각을 받는다. Redis 키는 `auth:login:refresh:<sha256hex>`이며 해시는 소문자 16진수 64자다. 값은 계정 UUID다. `SET NX PXAT`으로 신규 키 작성과 생성 시점부터 7일인 절대 만료 시각 적용을 한 명령으로 처리한다. 만료 시 레코드는 Redis에서 정리된다.
 - Refresh Token 저장은 전용 Lettuce 클라이언트에서 수행한다. 저장할 때마다 새 연결을 열어 `SET NX PXAT`을 한 번 호출한 뒤 연결을 닫는다. 전용 클라이언트는 자동 재연결과 Redis 유지보수 알림을 비활성화하고, 연결이 끊어진 상태에서는 명령을 거부한다. 이후 별도 로그인 요청의 저장은 새 연결을 사용한다. 이메일 인증, 가입 증명, 로그인 요청 제한은 기존 Spring Boot Redis 템플릿을 사용한다.

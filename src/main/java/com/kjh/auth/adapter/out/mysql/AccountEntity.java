@@ -73,15 +73,7 @@ public class AccountEntity {
         termsAgreed = true;
     }
 
-    Long id() {
-        return id;
-    }
-
     String uuid() {
         return uuid;
-    }
-
-    boolean isEligible() {
-        return "ACTIVE".equals(status) && deletedAt == null;
     }
 }

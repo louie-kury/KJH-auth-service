@@ -11,8 +11,14 @@ import java.util.Optional;
 public interface LoginCredentialRepository extends JpaRepository<LoginCredentialEntity, Long> {
     boolean existsByLoginId(String loginId);
 
-    @Query("select credential from LoginCredentialEntity credential join fetch credential.account where credential.loginId = :loginId")
-    Optional<LoginCredentialEntity> findForLogin(@Param("loginId") String loginId);
+    @Query("""
+            select new com.kjh.auth.adapter.out.mysql.LoginCredentialSnapshot(
+                account.id, account.uuid, credential.passwordHash,
+                case when account.status = 'ACTIVE' and account.deletedAt is null then true else false end)
+            from LoginCredentialEntity credential join credential.account account
+            where credential.loginId = :loginId
+            """)
+    Optional<LoginCredentialSnapshot> findForLogin(@Param("loginId") String loginId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select credential from LoginCredentialEntity credential where credential.account.id = :accountId")

@@ -21,11 +21,9 @@ public final class MysqlLoginCredentialLookup implements LoginCredentialLookup {
     @Override
     public Optional<Credential> findByLoginId(LoginId loginId) {
         try {
-            return credentials.findForLogin(loginId.value()).map(credential -> {
-                AccountEntity account = credential.account();
-                return new Credential(account.id(), UUID.fromString(account.uuid()), credential.passwordHash(),
-                        account.isEligible());
-            });
+            return credentials.findForLogin(loginId.value())
+                    .map(credential -> new Credential(credential.accountId(), UUID.fromString(credential.accountUuid()),
+                            credential.passwordHash(), credential.eligible()));
         } catch (DataAccessException exception) {
             LOGGER.warn("Login credential lookup failed ({})", exception.getClass().getSimpleName());
             throw new UnavailableException(exception);

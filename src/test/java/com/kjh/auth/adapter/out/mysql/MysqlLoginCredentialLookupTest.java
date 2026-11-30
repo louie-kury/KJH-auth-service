@@ -15,16 +15,11 @@ import static org.mockito.Mockito.when;
 
 class MysqlLoginCredentialLookupTest {
     @Test
-    void mapsDetachedEntityToCredentialAndPreservesNullableHash() {
+    void mapsSnapshotToCredentialAndPreservesNullableHash() {
         var repository = mock(LoginCredentialRepository.class);
-        var entity = mock(LoginCredentialEntity.class);
-        var account = mock(AccountEntity.class);
         UUID uuid = UUID.randomUUID();
-        when(repository.findForLogin("User123")).thenReturn(Optional.of(entity));
-        when(entity.account()).thenReturn(account);
-        when(account.id()).thenReturn(42L);
-        when(account.uuid()).thenReturn(uuid.toString().toUpperCase(java.util.Locale.ROOT));
-        when(account.isEligible()).thenReturn(false);
+        var snapshot = new LoginCredentialSnapshot(42L, uuid.toString().toUpperCase(java.util.Locale.ROOT), null, false);
+        when(repository.findForLogin("User123")).thenReturn(Optional.of(snapshot));
 
         var credential = new MysqlLoginCredentialLookup(repository).findByLoginId(new LoginId("User123"))
                 .orElseThrow();

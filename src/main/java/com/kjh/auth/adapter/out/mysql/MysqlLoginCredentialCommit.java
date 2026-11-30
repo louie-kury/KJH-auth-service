@@ -29,8 +29,7 @@ public final class MysqlLoginCredentialCommit implements LoginCredentialCommit {
         try {
             Boolean committed = transaction.execute(status -> {
                 AccountEntity account = accounts.findByIdForUpdate(verified.accountId()).orElse(null);
-                if (account == null || !account.isEligible()
-                        || !verified.accountUuid().toString().equalsIgnoreCase(account.uuid())) {
+                if (account == null || !verified.accountUuid().toString().equalsIgnoreCase(account.uuid())) {
                     return false;
                 }
                 LoginCredentialEntity credential = credentials.findByAccountIdForUpdate(verified.accountId())

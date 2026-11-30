@@ -3,21 +3,28 @@ package com.kjh.auth.adapter.out.mysql;
 import com.kjh.auth.domain.model.Email;
 import com.kjh.auth.domain.model.LoginId;
 import com.kjh.auth.domain.model.Nickname;
+import com.kjh.auth.application.service.LoginCredentialVerifier.VerifiedCredentials;
 import org.flywaydb.core.Flyway;
+import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.data.jpa.repository.support.JpaRepositoryFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
+import org.springframework.orm.jpa.JpaTransactionManager;
 import org.springframework.orm.jpa.SharedEntityManagerCreator;
 import org.springframework.orm.jpa.vendor.HibernateJpaVendorAdapter;
 
 import java.util.Locale;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -31,6 +38,8 @@ class JpaLookupIntegrationTests {
     private static LoginIdLookupAdapter loginIds;
     private static NicknameLookupAdapter nicknames;
     private static MysqlLoginCredentialLookup credentials;
+    private static MysqlLoginCredentialCommit credentialCommit;
+    private static final List<String> statements = new ArrayList<>();
 
     private final UUID uuid = UUID.randomUUID();
     private final String suffix = uuid.toString().replace("-", "").substring(0, 8);
@@ -51,7 +60,11 @@ class JpaLookupIntegrationTests {
         factory.setDataSource(dataSource);
         factory.setPackagesToScan("com.kjh.auth.adapter.out.mysql");
         factory.setJpaVendorAdapter(new HibernateJpaVendorAdapter());
-        factory.setJpaPropertyMap(Map.of("hibernate.hbm2ddl.auto", "validate"));
+        factory.setJpaPropertyMap(Map.of("hibernate.hbm2ddl.auto", "validate",
+                "hibernate.session_factory.statement_inspector", (StatementInspector) sql -> {
+                    statements.add(sql);
+                    return sql;
+                }));
         factory.afterPropertiesSet();
         var entityManager = SharedEntityManagerCreator.createSharedEntityManager(factory.getObject());
         var repositories = new JpaRepositoryFactory(entityManager);
@@ -62,6 +75,8 @@ class JpaLookupIntegrationTests {
         loginIds = new LoginIdLookupAdapter(loginCredentials);
         nicknames = new NicknameLookupAdapter(profiles);
         credentials = new MysqlLoginCredentialLookup(loginCredentials);
+        credentialCommit = new MysqlLoginCredentialCommit(accounts, loginCredentials,
+                new JpaTransactionManager(factory.getObject()));
     }
 
     @AfterAll
@@ -105,7 +120,11 @@ class JpaLookupIntegrationTests {
         assertThat(loginIds.exists(new LoginId(loginId.toLowerCase(Locale.ROOT)))).isTrue();
         assertThat(nicknames.exists(new Nickname(nickname.toLowerCase(Locale.ROOT)))).isTrue();
 
+        statements.clear();
         var credential = credentials.findByLoginId(new LoginId(loginId.toLowerCase(Locale.ROOT))).orElseThrow();
+        assertThat(statements).hasSize(1);
+        String sql = statements.get(0).toLowerCase(Locale.ROOT);
+        assertThat(sql.substring(0, sql.indexOf(" from ")).split(",")).hasSize(4);
         assertThat(credential.accountId()).isEqualTo(accountId);
         assertThat(credential.accountUuid()).isEqualTo(uuid);
         assertThat(credential.passwordHash()).isEqualTo("Original-Hash");
@@ -126,5 +145,29 @@ class JpaLookupIntegrationTests {
         var credential = credentials.findByLoginId(new LoginId(loginId)).orElseThrow();
         assertThat(credential.eligible()).isTrue();
         assertThat(credential.passwordHash()).isNull();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"utf8mb4_0900_bin, false", "utf8mb4_0900_ai_ci, true"})
+    void matchesExistingSqlStatusComparisonForTheColumnCollation(String collation, boolean expected) {
+        try {
+            jdbc.execute("ALTER TABLE account MODIFY status VARCHAR(20) CHARACTER SET utf8mb4 COLLATE "
+                    + collation + " NOT NULL");
+            jdbc.update("UPDATE account SET status = 'Active' WHERE id = ?", accountId);
+            Boolean existingSqlResult = jdbc.queryForObject("""
+                    SELECT status = 'ACTIVE' AND deleted_at IS NULL FROM account WHERE id = ?
+                    """, Boolean.class, accountId);
+
+            assertThat(existingSqlResult).isEqualTo(expected);
+            assertThat(credentials.findByLoginId(new LoginId(loginId)).orElseThrow().eligible())
+                    .isEqualTo(existingSqlResult);
+            assertThat(credentialCommit.commit(new VerifiedCredentials(accountId, uuid, "Original-Hash", null)))
+                    .isEqualTo(existingSqlResult);
+        } finally {
+            jdbc.execute("""
+                    ALTER TABLE account MODIFY status VARCHAR(20) CHARACTER SET utf8mb4
+                    COLLATE utf8mb4_0900_bin NOT NULL
+                    """);
+        }
     }
 }
