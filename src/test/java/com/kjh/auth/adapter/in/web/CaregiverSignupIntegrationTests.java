@@ -1,6 +1,9 @@
 package com.kjh.auth.adapter.in.web;
 
 import com.jayway.jsonpath.JsonPath;
+import com.kjh.auth.application.port.out.VerificationEmailSender;
+import com.kjh.auth.domain.model.Email;
+import org.mockito.ArgumentCaptor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -10,6 +13,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.net.URI;
@@ -30,6 +34,9 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @EnabledIfEnvironmentVariable(named = "AUTH005_INTEGRATION_TEST", matches = "true")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
@@ -57,12 +64,15 @@ class CaregiverSignupIntegrationTests {
     @Autowired
     private StringRedisTemplate redis;
 
+    @MockitoBean
+    private VerificationEmailSender mail;
+
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     private final JsonMapper json = JsonMapper.builder().build();
     private final List<Signup> fixtures = new ArrayList<>();
 
     @AfterEach
-    void removeFixtures() {
+    void removeFixtures() throws Exception {
         for (Signup signup : fixtures) {
             jdbc.update("""
                     DELETE p FROM user_profile p JOIN account a ON a.id = p.account_id
@@ -74,7 +84,77 @@ class CaregiverSignupIntegrationTests {
                     """, signup.email());
             jdbc.update("DELETE FROM account WHERE email = ?", signup.email());
             redis.delete(signup.proofKey());
+            String emailId = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(signup.email().getBytes(StandardCharsets.US_ASCII)));
+            for (String prefix : List.of("pending:", "code:", "cooldown:", "send:email:", "verify:email:")) {
+                redis.delete("auth:{signup-email}:" + prefix + emailId);
+            }
         }
+    }
+
+    @Test
+    void rejectsRegisteredAndWithdrawnEmailsBeforeSendingOrIssuingProofs() throws Exception {
+        for (String status : List.of("ACTIVE", "WITHDRAWN")) {
+            Signup signup = issueProof(randomNickname());
+            assertThat(send(signup).statusCode()).isEqualTo(201);
+            if (status.equals("WITHDRAWN")) {
+                jdbc.update("UPDATE account SET status = 'WITHDRAWN', deleted_at = CURRENT_TIMESTAMP WHERE email = ?",
+                        signup.email());
+            }
+            assertError(emailRequest("code", signup.email(), "123456"), 409, "EMAIL_ALREADY_EXISTS");
+            var verified = emailRequest("verify", signup.email(), "123456");
+            assertError(verified, 409, "EMAIL_ALREADY_EXISTS");
+            assertThat(verified.body()).doesNotContain("emailVerificationProof");
+        }
+        verifyNoInteractions(mail);
+    }
+
+    @Test
+    void issuesProofForANewEmailAndPreservesLocalPartCaseComparison() throws Exception {
+        Signup signup = issueProof(randomNickname());
+        assertThat(send(signup).statusCode()).isEqualTo(201);
+        String differentEmail = signup.email().toLowerCase(Locale.ROOT);
+        fixtures.add(new Signup(signup.loginId(), signup.nickname(), differentEmail, signup.proof(), signup.proofKey()));
+        assertThat(emailRequest("code", differentEmail, "123456").statusCode()).isEqualTo(202);
+        var code = ArgumentCaptor.forClass(String.class);
+        verify(mail).send(eq(new Email(differentEmail)), code.capture());
+
+        var verified = emailRequest("verify", differentEmail, code.getValue());
+
+        assertThat(verified.statusCode()).isEqualTo(200);
+        String proof = JsonPath.read(verified.body(), "$.data.emailVerificationProof");
+        String key = "auth:{signup-email}:proof:" + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                .digest(proof.getBytes(StandardCharsets.US_ASCII)));
+        assertThat(redis.opsForValue().get(key)).isEqualTo("CAREGIVER_SIGNUP\n" + differentEmail);
+        redis.delete(key);
+    }
+
+    @Test
+    void rejectsAnEmailRegisteredAfterSendingEvenWithTheCorrectCode() throws Exception {
+        Signup signup = issueProof(randomNickname());
+        assertThat(emailRequest("code", signup.email(), "123456").statusCode()).isEqualTo(202);
+        var code = ArgumentCaptor.forClass(String.class);
+        verify(mail).send(eq(new Email(signup.email())), code.capture());
+        assertThat(send(signup).statusCode()).isEqualTo(201);
+
+        var verified = emailRequest("verify", signup.email(), code.getValue());
+
+        assertError(verified, 409, "EMAIL_ALREADY_EXISTS");
+        assertThat(verified.body()).doesNotContain("emailVerificationProof");
+        String emailId = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                .digest(signup.email().getBytes(StandardCharsets.US_ASCII)));
+        assertThat(redis.hasKey("auth:{signup-email}:code:" + emailId)).isTrue();
+    }
+
+    private HttpResponse<String> emailRequest(String action, String email, String code) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port
+                        + "/api/v1/auth/signup/email/" + action))
+                .timeout(Duration.ofSeconds(20))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(json.writeValueAsBytes(Map.of(
+                        "email", email, "code", code))))
+                .build();
+        return http.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     @Test

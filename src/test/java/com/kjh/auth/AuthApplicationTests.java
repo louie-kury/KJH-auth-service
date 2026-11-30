@@ -10,6 +10,7 @@ import com.kjh.auth.application.port.in.LoginIdAvailabilityUseCase;
 import com.kjh.auth.application.port.in.NicknameAvailabilityUseCase;
 import com.kjh.auth.application.port.in.SignupEmailVerificationUseCase;
 import com.kjh.auth.application.port.out.VerificationEmailSender;
+import com.kjh.auth.application.port.out.EmailLookupPort;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -33,6 +34,9 @@ class AuthApplicationTests {
 
     @MockitoBean
     private VerificationEmailSender sender;
+
+    @MockitoBean
+    private EmailLookupPort emails;
 
     @Autowired
     private RequestMappingHandlerMapping mappings;

@@ -4,6 +4,7 @@ import com.jayway.jsonpath.JsonPath;
 import com.kjh.auth.application.exception.EmailVerificationException;
 import com.kjh.auth.application.exception.EmailVerificationException.Error;
 import com.kjh.auth.application.port.out.VerificationEmailSender;
+import com.kjh.auth.application.port.out.EmailLookupPort;
 import com.kjh.auth.domain.model.Email;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeAll;
@@ -59,6 +60,9 @@ class EmailVerificationIntegrationTests {
 
     @MockitoBean
     private VerificationEmailSender mail;
+
+    @MockitoBean
+    private EmailLookupPort emails;
 
     private final HttpClient http = HttpClient.newHttpClient();
     private final String keyPrefix = "auth006-test:" + UUID.randomUUID() + ":";

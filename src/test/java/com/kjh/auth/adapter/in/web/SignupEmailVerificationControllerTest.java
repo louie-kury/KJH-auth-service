@@ -38,6 +38,31 @@ class SignupEmailVerificationControllerTest {
     }
 
     @Test
+    void returnsDuplicateAndUnavailableErrorsForBothActions() throws Exception {
+        for (Error error : List.of(Error.EMAIL_ALREADY_EXISTS, Error.SERVICE_UNAVAILABLE)) {
+            doThrow(new EmailVerificationException(error)).when(service).sendCode(any(), anyString());
+            doThrow(new EmailVerificationException(error)).when(service).verifyCode(any(), anyString());
+            for (String action : List.of("code", "verify")) {
+                var response = mvc.perform(post("/api/v1/auth/signup/email/" + action)
+                        .contentType("application/json")
+                        .content("{\"email\":\"user@example.com\",\"code\":\"123456\"}"))
+                        .andReturn().getResponse();
+                int status = error == Error.EMAIL_ALREADY_EXISTS ? 409 : 503;
+                assertThat(response.getStatus()).isEqualTo(status);
+                assertThat(JsonPath.<Integer>read(response.getContentAsString(), "$.code")).isEqualTo(status);
+                assertThat(JsonPath.<String>read(response.getContentAsString(), "$.errorCode"))
+                        .isEqualTo(error.name());
+                if (error == Error.EMAIL_ALREADY_EXISTS) {
+                    assertThat(JsonPath.<String>read(response.getContentAsString(), "$.message"))
+                            .isEqualTo("이미 사용 중인 이메일입니다.");
+                }
+                assertThat(response.getContentAsString()).doesNotContain("details");
+                assertThat(response.getHeader("Retry-After")).isNull();
+            }
+        }
+    }
+
+    @Test
     void getRequestsPreserveMethodNotAllowedAndAllowHeader() throws Exception {
         for (String action : List.of("code", "verify")) {
             var response = mvc.perform(get("/api/v1/auth/signup/email/" + action))

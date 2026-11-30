@@ -3,6 +3,7 @@ package com.kjh.auth.application.service;
 import com.kjh.auth.application.exception.EmailVerificationException;
 import com.kjh.auth.application.exception.EmailVerificationException.Error;
 import com.kjh.auth.application.port.out.SignupEmailProofStore;
+import com.kjh.auth.application.port.out.EmailLookupPort;
 import com.kjh.auth.application.port.out.VerificationCodeStore;
 import com.kjh.auth.application.port.out.VerificationEmailSender;
 import com.kjh.auth.domain.model.Email;
@@ -19,6 +20,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class SignupEmailVerificationServiceTest {
@@ -29,7 +31,7 @@ class SignupEmailVerificationServiceTest {
         VerificationCodeStore codes = mock(VerificationCodeStore.class);
         SignupEmailProofStore proofs = mock(SignupEmailProofStore.class);
         VerificationEmailSender sender = mock(VerificationEmailSender.class);
-        var service = new SignupEmailVerificationService(codes, proofs, sender,
+        var service = new SignupEmailVerificationService(codes, proofs, sender, mock(EmailLookupPort.class),
                 Base64.getEncoder().encodeToString(new byte[32]));
         when(codes.verify(eq(email), anyString(), anyString())).thenReturn(0L, -2L);
         doThrow(new EmailVerificationException(Error.SERVICE_UNAVAILABLE)).when(proofs).save(eq(email), any(byte[].class));
@@ -42,5 +44,71 @@ class SignupEmailVerificationServiceTest {
                         assertThat(exception.error()).isEqualTo(Error.CODE_UNAVAILABLE));
         verify(proofs).save(eq(email), any(byte[].class));
         verifyNoMoreInteractions(proofs);
+    }
+
+    @Test
+    void sendsAndIssuesAProofForANewEmail() {
+        Email email = new Email("new@example.test");
+        var codes = mock(VerificationCodeStore.class);
+        var proofs = mock(SignupEmailProofStore.class);
+        var sender = mock(VerificationEmailSender.class);
+        var accounts = mock(EmailLookupPort.class);
+        var service = new SignupEmailVerificationService(codes, proofs, sender, accounts,
+                Base64.getEncoder().encodeToString(new byte[32]));
+        when(codes.activate(eq(email), anyString(), anyString())).thenReturn(true);
+
+        service.sendCode(email, "192.0.2.1");
+        String proof = service.verifyCode(email, "123456");
+
+        verify(sender).send(eq(email), anyString());
+        assertThat(SignupEmailProofToken.isWellFormed(proof)).isTrue();
+        verify(proofs).save(eq(email), eq(SignupEmailProofToken.digest(proof)));
+    }
+
+    @Test
+    void blocksRegisteredEmailsAndLookupFailuresBeforeAnySideEffect() {
+        Email email = new Email("existing@example.test");
+        for (Error error : new Error[]{Error.EMAIL_ALREADY_EXISTS, Error.SERVICE_UNAVAILABLE}) {
+            var codes = mock(VerificationCodeStore.class);
+            var proofs = mock(SignupEmailProofStore.class);
+            var sender = mock(VerificationEmailSender.class);
+            var accounts = mock(EmailLookupPort.class);
+            var service = new SignupEmailVerificationService(codes, proofs, sender, accounts,
+                    Base64.getEncoder().encodeToString(new byte[32]));
+            if (error == Error.EMAIL_ALREADY_EXISTS) {
+                when(accounts.exists(email)).thenReturn(true);
+            } else {
+                when(accounts.exists(email)).thenThrow(new EmailVerificationException(error));
+            }
+
+            assertThatThrownBy(() -> service.sendCode(email, "192.0.2.1"))
+                    .isInstanceOfSatisfying(EmailVerificationException.class,
+                            exception -> assertThat(exception.error()).isEqualTo(error));
+            assertThatThrownBy(() -> service.verifyCode(email, "123456"))
+                    .isInstanceOfSatisfying(EmailVerificationException.class,
+                            exception -> assertThat(exception.error()).isEqualTo(error));
+            verifyNoInteractions(codes, proofs, sender);
+        }
+    }
+
+    @Test
+    void rechecksRegistrationAfterSendingTheCode() {
+        Email email = new Email("new@example.test");
+        var codes = mock(VerificationCodeStore.class);
+        var proofs = mock(SignupEmailProofStore.class);
+        var sender = mock(VerificationEmailSender.class);
+        var accounts = mock(EmailLookupPort.class);
+        var service = new SignupEmailVerificationService(codes, proofs, sender, accounts,
+                Base64.getEncoder().encodeToString(new byte[32]));
+        when(accounts.exists(email)).thenReturn(false, true);
+        when(codes.activate(eq(email), anyString(), anyString())).thenReturn(true);
+
+        service.sendCode(email, "192.0.2.1");
+
+        assertThatThrownBy(() -> service.verifyCode(email, "123456"))
+                .isInstanceOfSatisfying(EmailVerificationException.class,
+                        exception -> assertThat(exception.error()).isEqualTo(Error.EMAIL_ALREADY_EXISTS));
+        verifyNoInteractions(proofs);
+        verify(codes, org.mockito.Mockito.never()).verify(any(), anyString(), anyString());
     }
 }

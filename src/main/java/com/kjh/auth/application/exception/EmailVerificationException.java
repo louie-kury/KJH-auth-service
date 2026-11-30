@@ -3,6 +3,7 @@ package com.kjh.auth.application.exception;
 public final class EmailVerificationException extends RuntimeException {
 
     public enum Error {
+        EMAIL_ALREADY_EXISTS,
         CODE_MISMATCH,
         CODE_UNAVAILABLE,
         EMAIL_RESEND_COOLDOWN,
