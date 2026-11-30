@@ -9,6 +9,8 @@ import com.kjh.auth.application.port.out.CaregiverAccountStore;
 import com.kjh.auth.application.port.out.PasswordHashPort;
 import com.kjh.auth.application.port.out.SignupEmailProofConsumer;
 
+import java.util.UUID;
+
 public final class CaregiverSignupService implements CaregiverSignupUseCase {
     private final SignupEmailProofConsumer proofs;
     private final PasswordHashPort passwords;
@@ -28,11 +30,18 @@ public final class CaregiverSignupService implements CaregiverSignupUseCase {
             throw new CaregiverSignupException(Error.EMAIL_VERIFICATION_PROOF_INVALID);
         }
         byte[] proofHash = SignupEmailProofToken.digest(token);
-        if (!proofs.isValid(command.email(), proofHash)) {
+        String owner = UUID.randomUUID().toString();
+        if (!proofs.claim(command.email(), proofHash, owner)) {
             throw new CaregiverSignupException(Error.EMAIL_VERIFICATION_PROOF_INVALID);
         }
-        CaregiverSignupResult result = accounts.save(command, passwords.hash(command.password()));
-        proofs.consume(command.email(), proofHash);
+        CaregiverSignupResult result;
+        try {
+            result = accounts.save(command, passwords.hash(command.password()));
+        } catch (RuntimeException exception) {
+            proofs.release(proofHash, owner);
+            throw exception;
+        }
+        proofs.consume(command.email(), proofHash, owner);
         return result;
     }
 }

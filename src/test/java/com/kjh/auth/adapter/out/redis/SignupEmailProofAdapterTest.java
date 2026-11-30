@@ -26,28 +26,42 @@ class SignupEmailProofAdapterTest {
 
     @Test
     void validationOutagePreventsSignup() {
-        when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(), anyList(), anyString(), anyString()))
+        when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(), anyList(), anyString(), anyString(), anyString()))
                 .thenThrow(new DataAccessResourceFailureException("Test Redis outage"));
 
-        assertUnavailable(() -> proofs.isValid(EMAIL, HASH));
+        assertUnavailable(() -> proofs.claim(EMAIL, HASH, "owner"));
     }
 
     @Test
     void missingValidationResultPreventsSignup() {
-        assertUnavailable(() -> proofs.isValid(EMAIL, HASH));
+        assertUnavailable(() -> proofs.claim(EMAIL, HASH, "owner"));
     }
 
     @Test
     void consumptionOutageDoesNotFailCommittedSignup() {
-        when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(), anyList(), anyString()))
+        when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(), anyList(), anyString(), anyString()))
                 .thenThrow(new DataAccessResourceFailureException("Test Redis outage"));
 
-        assertThatCode(() -> proofs.consume(EMAIL, HASH)).doesNotThrowAnyException();
+        assertThatCode(() -> proofs.consume(EMAIL, HASH, "owner")).doesNotThrowAnyException();
     }
 
     @Test
     void missingConsumptionResultDoesNotFailCommittedSignup() {
-        assertThatCode(() -> proofs.consume(EMAIL, HASH)).doesNotThrowAnyException();
+        assertThatCode(() -> proofs.consume(EMAIL, HASH, "owner")).doesNotThrowAnyException();
+    }
+
+    @Test
+    void busyClaimPreventsSignup() {
+        when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(), anyList(), anyString(), anyString(), anyString()))
+                .thenReturn(-2L);
+        assertUnavailable(() -> proofs.claim(EMAIL, HASH, "owner"));
+    }
+
+    @Test
+    void releaseOutageDoesNotReplaceTheOriginalSignupFailure() {
+        when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(), anyList(), anyString()))
+                .thenThrow(new DataAccessResourceFailureException("Test Redis outage"));
+        assertThatCode(() -> proofs.release(HASH, "owner")).doesNotThrowAnyException();
     }
 
     @Test

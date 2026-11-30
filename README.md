@@ -42,7 +42,9 @@ AUTH-006을 로컬 또는 배포 환경에서 사용하려면 MySQL 8.4.13, Redi
 
 Brevo HTTP API는 HTTPS로 연결한다. 운영 발송 전에 발신 주소를 등록하고 발신 도메인의 Brevo 코드·DKIM·DMARC를 설정한다. API 키와 HMAC 키는 배포 환경의 비밀 설정으로 주입한다. [Brevo HTTP API 가이드](https://developers.brevo.com/reference/send-transac-email) · [Brevo 도메인 인증 가이드](https://help.brevo.com/hc/en-us/articles/12163873383186-Authenticate-your-domain-with-Brevo-Brevo-code-DKIM-DMARC)
 
-가입 증명값은 Redis TTL 10분으로 자동 삭제된다. 증명값 유실이나 소비 후 가입 저장 실패 시 다시 인증한다.
+가입 증명값은 Redis TTL 10분으로 자동 삭제된다. 아이디·닉네임 중복으로 가입이 실패하면 값을 수정한 뒤 남은 유효기간 안에 같은 증명값으로 재시도할 수 있으며 유효기간은 연장하지 않는다. 증명값이 만료·유실·폐기되면 다시 인증한다.
+
+같은 증명을 처리 중인 요청이 있으면 다른 요청은 `503`으로 거부한다. 해싱·저장 실패 시 처리권을 해제하지만 서버 종료·처리권 획득 응답 유실·해제 장애로 처리권이 남으면 원래 TTL까지 재시도가 `503`으로 거부될 수 있으므로 Redis 복구 후 다시 인증한다. 가입 성공 후 증명·처리권 삭제 장애는 성공을 바꾸지 않으며 이후 재시도가 `503`으로 거부될 수 있다.
 
 ### 로그인 (AUTH-001)
 

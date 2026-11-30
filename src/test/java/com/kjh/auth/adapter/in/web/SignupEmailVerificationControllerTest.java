@@ -70,19 +70,28 @@ class SignupEmailVerificationControllerTest {
     }
 
     @Test
-    void revocationPreservesMalformedProofAndUnavailableErrorContracts() throws Exception {
-        for (var error : List.of(CaregiverSignupException.Error.EMAIL_VERIFICATION_PROOF_INVALID,
-                CaregiverSignupException.Error.SERVICE_UNAVAILABLE)) {
-            doThrow(new CaregiverSignupException(error)).when(service).revokeProof(PROOF);
-            var response = mvc.perform(post(REVOKE_PATH).contentType("application/json")
-                    .content("{\"emailVerificationProof\":\"" + PROOF + "\"}"))
-                    .andReturn().getResponse();
-            assertThat(response.getStatus()).isEqualTo(
-                    error == CaregiverSignupException.Error.SERVICE_UNAVAILABLE ? 503 : 400);
-            assertThat(JsonPath.<String>read(response.getContentAsString(), "$.errorCode"))
-                    .isEqualTo(error.name());
-            assertThat(response.getContentAsString()).doesNotContain(PROOF, "details");
-        }
+    void revocationPreservesMalformedProofErrorContract() throws Exception {
+        doThrow(new CaregiverSignupException(CaregiverSignupException.Error.EMAIL_VERIFICATION_PROOF_INVALID))
+                .when(service).revokeProof(PROOF);
+        var response = mvc.perform(post(REVOKE_PATH).contentType("application/json")
+                .content("{\"emailVerificationProof\":\"" + PROOF + "\"}"))
+                .andReturn().getResponse();
+        assertThat(response.getStatus()).isEqualTo(400);
+        assertThat(JsonPath.<String>read(response.getContentAsString(), "$.errorCode"))
+                .isEqualTo("EMAIL_VERIFICATION_PROOF_INVALID");
+        assertThat(response.getContentAsString()).doesNotContain(PROOF, "details");
+    }
+
+    @Test
+    void revocationReportsTheActualRedisUnavailableExceptionAs503() throws Exception {
+        doThrow(new EmailVerificationException(Error.SERVICE_UNAVAILABLE)).when(service).revokeProof(PROOF);
+        var response = mvc.perform(post(REVOKE_PATH).contentType("application/json")
+                .content("{\"emailVerificationProof\":\"" + PROOF + "\"}"))
+                .andReturn().getResponse();
+        assertThat(response.getStatus()).isEqualTo(503);
+        assertThat(JsonPath.<String>read(response.getContentAsString(), "$.errorCode"))
+                .isEqualTo("SERVICE_UNAVAILABLE");
+        assertThat(response.getContentAsString()).doesNotContain(PROOF, "details");
     }
 
     @Test
