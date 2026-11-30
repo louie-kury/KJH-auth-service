@@ -3,6 +3,7 @@ package com.kjh.auth.application.service;
 import com.kjh.auth.application.port.in.SignupEmailVerificationUseCase;
 import com.kjh.auth.application.exception.EmailVerificationException;
 import com.kjh.auth.application.exception.EmailVerificationException.Error;
+import com.kjh.auth.application.port.out.EmailLookupPort;
 import com.kjh.auth.application.port.out.SignupEmailProofStore;
 import com.kjh.auth.application.port.out.VerificationCodeStore;
 import com.kjh.auth.application.port.out.VerificationEmailSender;
@@ -25,15 +26,17 @@ public final class SignupEmailVerificationService implements SignupEmailVerifica
     private final VerificationCodeStore codes;
     private final SignupEmailProofStore proofs;
     private final VerificationEmailSender sender;
+    private final EmailLookupPort emails;
     private final SecureRandom random = new SecureRandom();
     private final SecretKeySpec hmacKey;
 
     public SignupEmailVerificationService(
             VerificationCodeStore codes, SignupEmailProofStore proofs,
-            VerificationEmailSender sender, String encodedHmacKey) {
+            VerificationEmailSender sender, EmailLookupPort emails, String encodedHmacKey) {
         this.codes = codes;
         this.proofs = proofs;
         this.sender = sender;
+        this.emails = emails;
         try {
             byte[] key = Base64.getDecoder().decode(encodedHmacKey);
             if (key.length < 32) {
@@ -46,6 +49,7 @@ public final class SignupEmailVerificationService implements SignupEmailVerifica
     }
 
     public void sendCode(Email email, String clientIp) {
+        requireUnregisteredEmail(email);
         String issuanceId = UUID.randomUUID().toString();
         String code;
         String digest;
@@ -77,6 +81,7 @@ public final class SignupEmailVerificationService implements SignupEmailVerifica
     }
 
     public String verifyCode(Email email, String code) {
+        requireUnregisteredEmail(email);
         long result = codes.verify(email, UUID.randomUUID().toString(), codeDigest(email, code));
         requireWithinLimit(result);
         if (result < 0) {
@@ -87,6 +92,12 @@ public final class SignupEmailVerificationService implements SignupEmailVerifica
         String proof = Base64.getUrlEncoder().withoutPadding().encodeToString(proofBytes);
         proofs.save(email, SignupEmailProofToken.digest(proof));
         return proof;
+    }
+
+    private void requireUnregisteredEmail(Email email) {
+        if (emails.exists(email)) {
+            throw new EmailVerificationException(Error.EMAIL_ALREADY_EXISTS);
+        }
     }
 
     private static void requireWithinLimit(long retryAfterSeconds) {

@@ -6,7 +6,7 @@
 
 ## 로컬 실행
 
-JDK 17이 설치된 환경에서 저장소 루트에서 실행한다. Gradle Wrapper는 `gradle-8.14.3-bin.zip`을 사용한다. Gradle 배포 파일과 의존성 캐시가 없으면 최초 실행 시 인터넷 연결이 필요하다. 이메일 인증 실행에는 Redis 연결 설정과 Brevo 발송 설정이 필요하다.
+JDK 17이 설치된 환경에서 저장소 루트에서 실행한다. Gradle Wrapper는 `gradle-8.14.3-bin.zip`을 사용한다. Gradle 배포 파일과 의존성 캐시가 없으면 최초 실행 시 인터넷 연결이 필요하다. 이메일 인증 실행에는 MySQL·Redis 연결 설정과 Brevo 발송 설정이 필요하며, 아래 MySQL 스키마 준비 조건을 충족해야 한다.
 
 ```powershell
 .\gradlew.bat bootRun
@@ -26,7 +26,9 @@ macOS와 Linux에서는 `sh ./gradlew bootRun`을 실행한다. 빌드와 테스
 
 발신 주소는 `BREVO_SENDER_EMAIL`, 인증번호 HMAC 키는 `VERIFICATION_CODE_HMAC_KEY`로 매핑한다. Brevo HTTP API 인증에는 `BREVO_API_KEY`를 사용한다.
 
-AUTH-006을 로컬 또는 배포 환경에서 사용하려면 Redis 8.2.11과 Brevo HTTP API 키를 준비한다. 인증번호와 가입 증명값은 Redis에 저장하며 MySQL 테이블 생성은 필요하지 않다. 현재 Flyway는 비활성화돼 있다. API 상태 코드와 Gateway 헤더는 [이메일 인증 계약](docs/api.md#보호자-가입-이메일-인증-auth-006)을 참고한다.
+AUTH-006을 로컬 또는 배포 환경에서 사용하려면 MySQL 8.4.13, Redis 8.2.11과 Brevo HTTP API 키를 준비한다. 인증번호와 가입 증명값은 Redis에 저장하지만, 기존·탈퇴 계정의 이메일 차단을 위해 MySQL의 `svc_identity.account`를 조회한다. 실행 전에 해당 테이블을 생성하고 애플리케이션 계정에 `SELECT` 권한을 부여해야 한다. Flyway는 기본 비활성화 상태를 유지한다.
+
+스키마는 [V1](src/main/resources/db/migration/V1__create_signup_tables.sql), [V2](src/main/resources/db/migration/V2__make_account_email_case_insensitive.sql) 순서로 준비한다. 배포 스키마의 `account.email`이 `VARCHAR(254) NOT NULL`, `utf8mb4_0900_ai_ci`이며 `uk_account_email` 고유 제약으로 대소문자를 구분하지 않는 이메일 비교 기준을 적용하는지 사전에 확인한다. 별도 초기화 SQL을 사용했다면 최종 정의와의 동등성을 확인한다. 기존 데이터 충돌과 적용 실패 시 확인 사항은 [마이그레이션 안내](docs/database.md#이메일-비교-기준-마이그레이션)를 따른다. API 상태 코드와 Gateway 헤더는 [이메일 인증 계약](docs/api.md#보호자-가입-이메일-인증-auth-006)을 참고한다.
 
 | 환경 변수 | 값 |
 | --- | --- |

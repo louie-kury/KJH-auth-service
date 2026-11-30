@@ -24,6 +24,6 @@ public record Email(String value) {
         if (!LOCAL.matcher(local).matches() || !DOMAIN.matcher(domain).matches()) {
             throw new IllegalArgumentException("Invalid email format");
         }
-        value = local + "@" + domain.toLowerCase(Locale.ROOT);
+        value = trimmed.toLowerCase(Locale.ROOT);
     }
 }

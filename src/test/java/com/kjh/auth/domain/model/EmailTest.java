@@ -10,9 +10,11 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 class EmailTest {
 
     @Test
-    void trimsAddressAndNormalizesOnlyDomain() {
+    void trimsAddressAndNormalizesTheWholeAddress() {
         assertThat(new Email(" User.Name+Tag@Example.TEST ").value())
-                .isEqualTo("User.Name+Tag@example.test");
+                .isEqualTo("user.name+tag@example.test");
+        assertThat(new Email(" User.Name+Tag@Example.TEST "))
+                .isEqualTo(new Email("user.name+tag@example.test"));
     }
 
     @ParameterizedTest

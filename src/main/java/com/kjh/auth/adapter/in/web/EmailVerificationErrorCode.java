@@ -5,6 +5,7 @@ import com.kjh.auth.application.exception.EmailVerificationException;
 import org.springframework.http.HttpStatus;
 
 public enum EmailVerificationErrorCode {
+    EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 사용 중인 이메일입니다."),
     VALIDATION_FAILED(HttpStatus.BAD_REQUEST, "요청값이 올바르지 않습니다."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Content-Type은 application/json이어야 합니다."),
     REQUEST_SOURCE_UNTRUSTED(HttpStatus.FORBIDDEN, "요청 출처를 확인할 수 없습니다."),
@@ -40,6 +41,7 @@ public enum EmailVerificationErrorCode {
 
     public static EmailVerificationErrorCode from(EmailVerificationException.Error error) {
         return switch (error) {
+            case EMAIL_ALREADY_EXISTS -> EMAIL_ALREADY_EXISTS;
             case CODE_MISMATCH -> VERIFICATION_CODE_MISMATCH;
             case CODE_UNAVAILABLE -> VERIFICATION_CODE_UNAVAILABLE;
             case EMAIL_RESEND_COOLDOWN -> EMAIL_RESEND_COOLDOWN;
