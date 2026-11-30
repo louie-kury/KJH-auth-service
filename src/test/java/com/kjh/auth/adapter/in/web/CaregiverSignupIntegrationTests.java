@@ -7,9 +7,12 @@ import org.mockito.ArgumentCaptor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
@@ -40,6 +43,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 @EnabledIfEnvironmentVariable(named = "AUTH005_INTEGRATION_TEST", matches = "true")
+@ExtendWith(OutputCaptureExtension.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "server.address=127.0.0.1",
         "spring.config.import=optional:file:./missing-auth005-test-config.properties",
@@ -190,6 +194,17 @@ class CaregiverSignupIntegrationTests {
         assertThat(UUID.fromString(uuid).toString()).isEqualTo(uuid);
         assertThat(jdbc.queryForObject("SELECT uuid FROM account WHERE email = ?", String.class, signup.email()))
                 .isEqualTo(uuid);
+        assertThat(jdbc.queryForObject("""
+                SELECT a.created_at = a.updated_at AND l.created_at = l.updated_at
+                       AND p.created_at = p.updated_at
+                       AND a.created_at BETWEEN CURRENT_TIMESTAMP - INTERVAL 1 MINUTE AND CURRENT_TIMESTAMP
+                       AND l.created_at BETWEEN CURRENT_TIMESTAMP - INTERVAL 1 MINUTE AND CURRENT_TIMESTAMP
+                       AND p.created_at BETWEEN CURRENT_TIMESTAMP - INTERVAL 1 MINUTE AND CURRENT_TIMESTAMP
+                FROM account a
+                JOIN login_credential l ON l.account_id = a.id
+                JOIN user_profile p ON p.account_id = a.id
+                WHERE a.email = ?
+                """, Boolean.class, signup.email())).isTrue();
         assertThat(JsonPath.<String>read(created.body(), "$.data.loginId")).isEqualTo(signup.loginId());
         assertThat(JsonPath.<String>read(created.body(), "$.data.nickname")).isEqualTo(signup.nickname());
         assertError(a.statusCode() == 400 ? a : b, 400, "EMAIL_VERIFICATION_PROOF_INVALID");
@@ -208,7 +223,7 @@ class CaregiverSignupIntegrationTests {
     }
 
     @Test
-    void rollsBackTheAccountAndCredentialWhenConcurrentNicknameInsertConflicts() throws Exception {
+    void rollsBackTheAccountAndCredentialWhenConcurrentNicknameInsertConflicts(CapturedOutput output) throws Exception {
         String nickname = randomNickname();
         Signup first = issueProof(nickname);
         Signup second = issueProof("m" + nickname.substring(1));
@@ -230,6 +245,8 @@ class CaregiverSignupIntegrationTests {
                 Integer.class, nickname)).isEqualTo(1);
         assertThat(redis.hasKey(loser.proofKey())).isFalse();
         assertError(send(loser), 400, "EMAIL_VERIFICATION_PROOF_INVALID");
+        assertThat(output.getAll().toLowerCase(Locale.ROOT).contains(nickname.toLowerCase(Locale.ROOT)))
+                .as("Duplicate nickname must not appear in application logs").isFalse();
     }
 
     @Test
@@ -267,7 +284,7 @@ class CaregiverSignupIntegrationTests {
     }
 
     @Test
-    void rejectsDuplicateEmailAndCaseInsensitiveLoginIdAndConsumesBothProofs() throws Exception {
+    void rejectsDuplicateEmailAndCaseInsensitiveLoginIdAndConsumesBothProofs(CapturedOutput output) throws Exception {
         Signup existing = issueProof(randomNickname());
         assertThat(send(existing).statusCode()).isEqualTo(201);
         Signup emailAttempt = newSignup(randomNickname());
@@ -295,6 +312,9 @@ class CaregiverSignupIntegrationTests {
         assertThat(redis.hasKey(duplicateLogin.proofKey())).isFalse();
         assertError(send(duplicateLogin), 400, "EMAIL_VERIFICATION_PROOF_INVALID");
         assertThat(readPasswordHash(existing)).startsWith("$argon2id$");
+        String logs = output.getAll().toLowerCase(Locale.ROOT);
+        assertThat(logs.contains(existing.email()) || logs.contains(existing.loginId().toLowerCase(Locale.ROOT)))
+                .as("Duplicate email and login ID must not appear in application logs").isFalse();
     }
 
     private void assertNoSignupRows(Signup signup) {

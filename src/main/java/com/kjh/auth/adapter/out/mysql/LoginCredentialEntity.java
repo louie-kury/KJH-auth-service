@@ -9,6 +9,10 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.Generated;
+import org.hibernate.generator.EventType;
+
+import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "login_credential")
@@ -27,7 +31,21 @@ public class LoginCredentialEntity {
     @Column(name = "password_hash", length = 255)
     private String passwordHash;
 
+    @Generated(event = EventType.INSERT, sql = "CURRENT_TIMESTAMP")
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private LocalDateTime createdAt;
+
+    @Generated(event = {EventType.INSERT, EventType.UPDATE}, sql = "CURRENT_TIMESTAMP")
+    @Column(name = "updated_at", nullable = false)
+    private LocalDateTime updatedAt;
+
     protected LoginCredentialEntity() {
+    }
+
+    LoginCredentialEntity(AccountEntity account, String loginId, String passwordHash) {
+        this.account = account;
+        this.loginId = loginId;
+        this.passwordHash = passwordHash;
     }
 
     AccountEntity account() {
@@ -36,5 +54,9 @@ public class LoginCredentialEntity {
 
     String passwordHash() {
         return passwordHash;
+    }
+
+    void updatePasswordHash(String passwordHash) {
+        this.passwordHash = passwordHash;
     }
 }

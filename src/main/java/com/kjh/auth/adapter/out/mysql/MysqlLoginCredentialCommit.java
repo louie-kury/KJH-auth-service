@@ -5,7 +5,6 @@ import com.kjh.auth.application.service.LoginCredentialVerifier.VerifiedCredenti
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionException;
@@ -13,24 +12,34 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 public final class MysqlLoginCredentialCommit implements LoginCredentialCommit {
     private static final Logger LOGGER = LoggerFactory.getLogger(MysqlLoginCredentialCommit.class);
-    private final JdbcClient jdbc;
+    private final AccountRepository accounts;
+    private final LoginCredentialRepository credentials;
     private final TransactionTemplate transaction;
 
-    public MysqlLoginCredentialCommit(JdbcClient jdbc, PlatformTransactionManager transactionManager) {
-        this.jdbc = jdbc;
-        this.transaction = new TransactionTemplate(transactionManager);
-        this.transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    public MysqlLoginCredentialCommit(AccountRepository accounts, LoginCredentialRepository credentials,
+            PlatformTransactionManager transactionManager) {
+        this.accounts = accounts;
+        this.credentials = credentials;
+        transaction = new TransactionTemplate(transactionManager);
+        transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     @Override
-    public boolean commit(VerifiedCredentials credentials) {
+    public boolean commit(VerifiedCredentials verified) {
         try {
             Boolean committed = transaction.execute(status -> {
-                if (!lockAndMatch(credentials)) {
+                AccountEntity account = accounts.findByIdForUpdate(verified.accountId()).orElse(null);
+                if (account == null || !account.isEligible()
+                        || !verified.accountUuid().toString().equalsIgnoreCase(account.uuid())) {
                     return false;
                 }
-                if (credentials.replacementPasswordHash() != null) {
-                    updateHash(credentials);
+                LoginCredentialEntity credential = credentials.findByAccountIdForUpdate(verified.accountId())
+                        .orElse(null);
+                if (credential == null || !verified.verifiedPasswordHash().equals(credential.passwordHash())) {
+                    return false;
+                }
+                if (verified.replacementPasswordHash() != null) {
+                    credential.updatePasswordHash(verified.replacementPasswordHash());
                 }
                 return true;
             });
@@ -38,35 +47,6 @@ public final class MysqlLoginCredentialCommit implements LoginCredentialCommit {
         } catch (DataAccessException | TransactionException exception) {
             LOGGER.warn("Login credential commit failed ({})", exception.getClass().getSimpleName());
             throw new UnavailableException(exception);
-        }
-    }
-
-    private boolean lockAndMatch(VerifiedCredentials credentials) {
-        return jdbc.sql("""
-                SELECT a.uuid, c.password_hash
-                FROM account a
-                JOIN login_credential c ON c.account_id = a.id
-                WHERE a.id = :accountId AND a.status = 'ACTIVE' AND a.deleted_at IS NULL
-                FOR UPDATE
-                """)
-                .param("accountId", credentials.accountId())
-                .query((row, rowNumber) -> credentials.accountUuid().toString().equalsIgnoreCase(row.getString("uuid"))
-                        && credentials.verifiedPasswordHash().equals(row.getString("password_hash")))
-                .optional()
-                .orElse(false);
-    }
-
-    private void updateHash(VerifiedCredentials credentials) {
-        int updated = jdbc.sql("""
-                UPDATE login_credential
-                SET password_hash = :replacementHash, updated_at = CURRENT_TIMESTAMP
-                WHERE account_id = :accountId
-                """)
-                .param("accountId", credentials.accountId())
-                .param("replacementHash", credentials.replacementPasswordHash())
-                .update();
-        if (updated != 1) {
-            throw new UnavailableException(new IllegalStateException("Login rehash did not update exactly one row"));
         }
     }
 }

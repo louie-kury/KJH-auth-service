@@ -3,18 +3,23 @@ package com.kjh.auth.adapter.out.mysql;
 import com.kjh.auth.application.port.out.LoginCredentialCommit;
 import com.kjh.auth.application.service.LoginCredentialVerifier.VerifiedCredentials;
 import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.data.jpa.repository.support.JpaRepositoryFactory;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.orm.jpa.JpaTransactionManager;
+import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
+import org.springframework.orm.jpa.SharedEntityManagerCreator;
+import org.springframework.orm.jpa.vendor.HibernateJpaVendorAdapter;
 
 import java.sql.Connection;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -31,6 +36,7 @@ class MysqlLoginCredentialCommitIntegrationTests {
     private static DriverManagerDataSource dataSource;
     private static JdbcTemplate jdbc;
     private static MysqlLoginCredentialCommit credentialCommit;
+    private static LocalContainerEntityManagerFactoryBean factory;
 
     private final UUID uuid = UUID.randomUUID();
     private Long accountId;
@@ -43,8 +49,23 @@ class MysqlLoginCredentialCommitIntegrationTests {
                 "auth001", "auth001_test_password");
         Flyway.configure().dataSource(dataSource).load().migrate();
         jdbc = new JdbcTemplate(dataSource);
-        credentialCommit = new MysqlLoginCredentialCommit(
-                JdbcClient.create(dataSource), new DataSourceTransactionManager(dataSource));
+        factory = new LocalContainerEntityManagerFactoryBean();
+        factory.setDataSource(dataSource);
+        factory.setPackagesToScan("com.kjh.auth.adapter.out.mysql");
+        factory.setJpaVendorAdapter(new HibernateJpaVendorAdapter());
+        factory.setJpaPropertyMap(Map.of("hibernate.hbm2ddl.auto", "validate"));
+        factory.afterPropertiesSet();
+        var entityManager = SharedEntityManagerCreator.createSharedEntityManager(factory.getObject());
+        var repositories = new JpaRepositoryFactory(entityManager);
+        credentialCommit = new MysqlLoginCredentialCommit(repositories.getRepository(AccountRepository.class),
+                repositories.getRepository(LoginCredentialRepository.class), new JpaTransactionManager(factory.getObject()));
+    }
+
+    @AfterAll
+    static void closeJpa() {
+        if (factory != null) {
+            factory.destroy();
+        }
     }
 
     @BeforeEach
@@ -83,9 +104,26 @@ class MysqlLoginCredentialCommitIntegrationTests {
         assertThat(passwordHash()).isEqualTo(ORIGINAL);
 
         jdbc.update("UPDATE account SET deleted_at = NULL WHERE id = ?", accountId);
+        jdbc.update("UPDATE login_credential SET updated_at = '2000-01-01 00:00:00' WHERE account_id = ?", accountId);
         assertThat(credentialCommit.commit(snapshot(ORIGINAL, REPLACEMENT))).isTrue();
         assertThat(credentialCommit.commit(snapshot(ORIGINAL, null))).isFalse();
         assertThat(passwordHash()).isEqualTo(REPLACEMENT);
+        assertThat(jdbc.queryForObject("""
+                SELECT updated_at BETWEEN CURRENT_TIMESTAMP - INTERVAL 1 MINUTE AND CURRENT_TIMESTAMP
+                FROM login_credential WHERE account_id = ?
+                """, Boolean.class, accountId)).isTrue();
+    }
+
+    @Test
+    void preservesHashAndUpdateTimestampWhenNoRehashIsNeeded() {
+        jdbc.update("UPDATE login_credential SET updated_at = '2000-01-01 00:00:00' WHERE account_id = ?", accountId);
+
+        assertThat(credentialCommit.commit(snapshot(ORIGINAL, null))).isTrue();
+
+        assertThat(passwordHash()).isEqualTo(ORIGINAL);
+        assertThat(jdbc.queryForObject("""
+                SELECT updated_at = '2000-01-01 00:00:00' FROM login_credential WHERE account_id = ?
+                """, Boolean.class, accountId)).isTrue();
     }
 
     @Test
@@ -156,6 +194,31 @@ class MysqlLoginCredentialCommitIntegrationTests {
 
             assertThat(commit.get(10, TimeUnit.SECONDS)).isFalse();
             assertThat(passwordHash()).isEqualTo("concurrent-password-change");
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void waitsForAnAccountStatusChangeAndRejectsTheNewlySuspendedAccount() throws Exception {
+        var executor = Executors.newSingleThreadExecutor();
+        try (Connection writer = dataSource.getConnection()) {
+            writer.setAutoCommit(false);
+            try (var update = writer.prepareStatement("UPDATE account SET status = 'SUSPENDED' WHERE id = ?")) {
+                update.setLong(1, accountId);
+                assertThat(update.executeUpdate()).isEqualTo(1);
+            }
+            var started = new CountDownLatch(1);
+            var commit = executor.submit(() -> {
+                started.countDown();
+                return credentialCommit.commit(snapshot(ORIGINAL, REPLACEMENT));
+            });
+            assertThat(started.await(3, TimeUnit.SECONDS)).isTrue();
+            assertThatExceptionOfType(TimeoutException.class).isThrownBy(() -> commit.get(250, TimeUnit.MILLISECONDS));
+            writer.commit();
+
+            assertThat(commit.get(10, TimeUnit.SECONDS)).isFalse();
+            assertThat(passwordHash()).isEqualTo(ORIGINAL);
         } finally {
             executor.shutdownNow();
         }
