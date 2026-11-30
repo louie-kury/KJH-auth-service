@@ -43,6 +43,7 @@
 | --- | --- |
 | 기본 애플리케이션 설정 | `application.yml`의 `spring.flyway.enabled=false`를 따른다. |
 | 보호자 가입 통합 테스트(AUTH-005) | 테스트 설정의 `spring.flyway.enabled=true`로 임시 MySQL에 V1, V2 마이그레이션을 순서대로 적용한다. |
+| JPA 조회·로그인 커밋 통합 테스트 | `AUTH001_TEST_MYSQL_PORT`의 격리된 MySQL에 Flyway로 V1, V2를 적용하고 JPA 매핑을 검증한다. |
 | 저장소 접속 테스트 | Flyway와 SQL 초기화를 비활성화하고 연결·배포 이메일 스키마를 읽기 전용으로 확인한다. |
 
 기본 설정의 비활성화는 운영 배포의 마이그레이션 절차를 정한 것이 아니다. 운영에서는 승인된 배포 절차와 실행 환경 설정을 따른다.
@@ -150,3 +151,24 @@ Git Bash에서 실행한다.
 ```
 
 기능 범위는 [요구사항](requirements.md), 정상·거부 조건은 [보안](security.md)과 [API 계약](api.md)을 기준으로 확정한다.
+
+### JPA 조회·로그인 통합 테스트 (AUTH-001)
+
+위와 같은 임시 MySQL 8.4.13 환경을 사용하되, 빈 `svc_identity` DB와 테스트 계정 `auth001` / `auth001_test_password`를 준비한다. `AUTH001_TEST_MYSQL_PORT`는 해당 MySQL의 로컬 포트다. 아래 테스트는 Flyway로 V1, V2를 적용하고 테스트 데이터를 추가·삭제하므로 배포 DB에 연결하지 않는다.
+
+- `JpaLookupIntegrationTests`는 실제 JPA 조회로 이메일·아이디·닉네임의 비교 기준과 로그인 자격 증명·상태 조회를 검증한다.
+- `MysqlLoginCredentialCommitIntegrationTests`는 JPA 커밋·재검증, 갱신 실패 시 롤백과 잠금 해제, 동시 재해싱과 계정·자격 증명 변경 경합을 검증한다. 실패 주입용 트리거를 생성하므로 테스트 계정에 `TRIGGER` 권한이 필요하다. 바이너리 로그가 활성화된 전용 테스트 MySQL은 시작 시 `--log-bin-trust-function-creators=1`을 지정한다. 운영 설정에 적용하지 않는다.
+- `LoginIntegrationTests`는 MySQL과 Redis를 사용해 로그인 HTTP 계약과 토큰 저장을 검증한다. Redis 8.2.11 전용 인스턴스의 로컬 포트를 `AUTH001_TEST_REDIS_PORT`에 설정한다. 서명 키는 테스트에서 생성·정리한다.
+
+Windows PowerShell에서 준비한 MySQL 포트를 설정한 뒤 저장소 테스트를 실행한다.
+
+```powershell
+$env:AUTH001_TEST_MYSQL_PORT = '33306'
+try {
+    .\gradlew.bat test --tests com.kjh.auth.adapter.out.mysql.JpaLookupIntegrationTests --tests com.kjh.auth.adapter.out.mysql.MysqlLoginCredentialCommitIntegrationTests
+} finally {
+    Remove-Item Env:AUTH001_TEST_MYSQL_PORT
+}
+```
+
+로그인 HTTP 통합 테스트는 위 환경 변수와 `AUTH001_TEST_REDIS_PORT`를 함께 설정한 뒤 `.\gradlew.bat test --tests com.kjh.auth.adapter.in.web.LoginIntegrationTests`로 실행한다. Git Bash에서도 같은 환경 변수를 설정하고 `./gradlew`를 사용한다. 테스트 후 환경 변수와 임시 컨테이너를 정리한다.

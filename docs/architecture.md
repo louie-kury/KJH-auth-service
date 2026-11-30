@@ -5,6 +5,7 @@
 ## 확정된 구성
 
 - MSA에서 Auth Service와 User Service를 별도로 둔다. Auth Service의 내부 구조에는 헥사고날 아키텍처를 적용한다. 패키지 배치는 아래 헥사고날 패키지 구조를 따른다.
+- MySQL 영속성 구현과 이후 개발에는 Spring Data JPA를 사용한다. 엔티티와 Repository는 `adapter/out/mysql` 안에 두고 기존 애플리케이션 포트를 통해 접근하며, 도메인과 포트에 JPA 타입을 노출하지 않는다. 테스트 데이터 준비·정리와 DB 결과 검증에는 JDBC를 사용할 수 있다. 결정 배경은 [JPA 전환 ADR](adr/0002-use-jpa-for-mysql.md)을 따른다.
 - Auth Service는 로그인 정보를 관리한다. svc_identity의 user_profile은 닉네임과 사용자 유형을 관리하며, User Service가 관리하는 자체 프로필과 별개다.
 - 웹 클라이언트는 로그인에 성공하면 Auth Service에서 JWT를 받는다. 보호 요청의 JWT는 API Gateway가 검증하고 사용자 ID를 추출해 대상 서비스에 전달한다. 대상 서비스는 전달받은 ID로 요청 주체를 식별하고 리소스 접근 권한을 판단한다.
 
@@ -15,6 +16,8 @@
 아래 트리는 User Service 커밋 `1ea4ccb`을 참고해 정한 인증 서비스의 배치 기준이다. `<base-package>`는 Java 기본 패키지 `com.kjh.auth`에 대응한다. 패키지는 해당 책임의 코드를 구현할 때 만들며, 테스트 경로는 운영 패키지와 대응하는 배치 예시다.
 
 파일명은 보호자 가입 기능을 중심으로 각 패키지의 책임과 배치를 보여 주는 예시다.
+
+현재 MySQL 구현은 작은 영속성 구성에 맞춰 엔티티와 Repository를 `adapter/out/mysql`에 직접 배치하며, 아래 예시의 하위 패키지를 모두 만들지는 않는다.
 
 ```text
 src/
@@ -116,7 +119,7 @@ src/
 ### 보호자 가입의 트랜잭션 경계
 
 - `CaregiverSignupService`는 Redis 가입 증명값 소비, 비밀번호 해싱, 가입 저장 순서를 조율한다.
-- `CaregiverAccountStoreAdapter`는 `TransactionTemplate`과 `REQUIRES_NEW`로 `account`, `login_credential`, `user_profile` 저장을 하나의 독립된 MySQL 트랜잭션으로 처리한다. 저장 포트의 정상 반환은 MySQL 커밋 완료를 의미한다.
+- `CaregiverAccountStoreAdapter`는 JPA Repository로 `account`, `login_credential`, `user_profile`을 저장하며, `TransactionTemplate`과 `REQUIRES_NEW`로 하나의 독립된 MySQL 트랜잭션을 처리한다. `JpaTransactionManager`의 커밋까지 마친 뒤 저장 포트가 정상 반환하며, 실행·커밋 실패는 어댑터에서 기존 오류로 변환한다.
 - Redis 증명값 소비는 MySQL 트랜잭션에 포함되지 않는다. 소비 후 저장 실패 시에는 [보호자 가입 트랜잭션](database.md#보호자-가입-트랜잭션-auth-005)의 정책에 따라 재인증한다.
 
 이 경계는 현재 보호자 가입 구현을 설명한다. 다른 유스케이스의 트랜잭션 실행 위치와 전파 방식은 해당 작업의 원자성 요구에 따라 검토한다.

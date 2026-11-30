@@ -26,7 +26,7 @@ macOS와 Linux에서는 `sh ./gradlew bootRun`을 실행한다. 빌드와 테스
 
 발신 주소는 `BREVO_SENDER_EMAIL`, 인증번호 HMAC 키는 `VERIFICATION_CODE_HMAC_KEY`로 매핑한다. Brevo HTTP API 인증에는 `BREVO_API_KEY`를 사용한다.
 
-AUTH-006을 로컬 또는 배포 환경에서 사용하려면 MySQL 8.4.13, Redis 8.2.11과 Brevo HTTP API 키를 준비한다. 인증번호와 가입 증명값은 Redis에 저장하지만, 기존·탈퇴 계정의 이메일 차단을 위해 MySQL의 `svc_identity.account`를 조회한다. 실행 전에 해당 테이블을 생성하고 애플리케이션 계정에 `SELECT` 권한을 부여해야 한다. Flyway는 기본 비활성화 상태를 유지한다.
+AUTH-006을 로컬 또는 배포 환경에서 사용하려면 MySQL 8.4.13, Redis 8.2.11과 Brevo HTTP API 키를 준비한다. 인증번호와 가입 증명값은 Redis에 저장하지만, 기존·탈퇴 계정의 이메일 차단을 위해 MySQL의 `svc_identity.account`를 조회한다. MySQL 접근에는 Spring Data JPA를 사용한다. 애플리케이션 시작 시 `ddl-auto=validate`로 전체 엔티티를 검증하므로 이메일 인증만 사용하더라도 `account`, `login_credential`, `user_profile` 세 테이블을 모두 준비해야 한다. 이메일 조회에는 애플리케이션 계정의 `SELECT` 권한이 필요하며 가입·로그인에는 해당 저장·갱신 권한도 필요하다. Hibernate는 스키마를 자동 변경하지 않으며 Flyway는 기본 비활성화 상태를 유지한다.
 
 스키마는 [V1](src/main/resources/db/migration/V1__create_signup_tables.sql), [V2](src/main/resources/db/migration/V2__make_account_email_case_insensitive.sql) 순서로 준비한다. 배포 스키마의 `account.email`이 `VARCHAR(254) NOT NULL`, `utf8mb4_0900_ai_ci`이며 `uk_account_email` 고유 제약으로 대소문자를 구분하지 않는 이메일 비교 기준을 적용하는지 사전에 확인한다. 별도 초기화 SQL을 사용했다면 최종 정의와의 동등성을 확인한다. 기존 데이터 충돌과 적용 실패 시 확인 사항은 [마이그레이션 안내](docs/database.md#이메일-비교-기준-마이그레이션)를 따른다. API 상태 코드와 Gateway 헤더는 [이메일 인증 계약](docs/api.md#보호자-가입-이메일-인증-auth-006)을 참고한다.
 
