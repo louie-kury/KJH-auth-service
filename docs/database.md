@@ -16,6 +16,13 @@ MySQL 8.4.13을 사용한다. Auth Service는 로그인 정보를 관리하고 U
 - 공통 사용자 유형 값은 `CAREGIVER`, `VETERINARIAN`이다. 보호자 가입 시 `CAREGIVER`를 부여한다.
 - 계정 상태 값은 `PENDING`, `ACTIVE`, `WITHDRAWN`, `SUSPENDED`다. 성별 값은 `MALE`, `FEMALE`, `UNKNOWN`이다.
 - svc_identity.account의 이메일 고유 제약을 적용한다. 탈퇴한 계정의 이메일은 재가입에 사용할 수 없다. 탈퇴 후 아이디 재사용 허용 여부는 미결정이다.
+- 이메일 전체의 대소문자를 구분하지 않는다. 애플리케이션은 ASCII 이메일 전체를 소문자로 정규화하며, `account.email`은 `VARCHAR(254) NOT NULL`, `utf8mb4_0900_ai_ci`와 `uk_account_email` 고유 제약을 사용한다.
+
+### 이메일 비교 기준 마이그레이션
+
+- 기존 V1은 수정하지 않고 V1 이후 V2를 적용한다. V2는 이메일 컬럼의 비교 기준을 `utf8mb4_0900_ai_ci`로 변경하며 기존 이메일 문자열 자체를 소문자로 갱신하지 않는다.
+- 적용 전에 새 비교 기준에서 충돌하는 기존 이메일을 확인한다. 충돌 데이터를 임의로 삭제하거나 병합하지 않으며, 사용자 승인 후 조정한다.
+- MySQL DDL 적용 실패 시에는 실제 컬럼·고유 제약 상태와 Flyway 이력을 확인한 뒤 재시도 절차를 결정한다. 부분 반영 여부를 확인하지 않고 반복 실행하지 않는다. 애플리케이션의 Flyway 기본 비활성화 설정은 유지한다.
 
 ## ERD 테이블과 적용 범위
 
@@ -56,4 +63,4 @@ MySQL 8.4.13을 사용한다. Auth Service는 로그인 정보를 관리하고 U
 
 ## Flyway 운영
 
-MySQL 스키마 변경은 Flyway로 관리한다. V1 마이그레이션은 `svc_identity`에 보호자 가입용 `account`, `login_credential`, `user_profile` 테이블을 생성한다. 가입 API를 사용하기 전에 기존 스키마와 권한을 확인하고 V1을 적용한다. 애플리케이션 실행 시 Flyway는 기본 설정에서 비활성화되어 있다.
+MySQL 스키마 변경은 Flyway로 관리한다. V1 마이그레이션은 `svc_identity`에 보호자 가입용 `account`, `login_credential`, `user_profile` 테이블을 생성하고, V2는 이메일 비교 기준을 변경한다. 가입 API를 사용하기 전에 기존 스키마와 권한을 확인하고 V1, V2 순서로 적용한다. 애플리케이션 실행 시 Flyway는 기본 설정에서 비활성화되어 있다.

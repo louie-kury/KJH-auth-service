@@ -36,6 +36,43 @@ class DeployedStorageConnectionTests {
     }
 
     @Test
+    void deployedEmailColumnMatchesSignupComparisonContract() throws Exception {
+        try (var connection = dataSource.getConnection();
+                var statement = connection.createStatement();
+                var result = statement.executeQuery("""
+                        SELECT COLUMN_TYPE, COLLATION_NAME, IS_NULLABLE
+                        FROM information_schema.COLUMNS
+                        WHERE TABLE_SCHEMA = 'svc_identity'
+                          AND TABLE_NAME = 'account' AND COLUMN_NAME = 'email'
+                        """)) {
+            assertThat(result.next()).isTrue();
+            assertThat(result.getString("COLUMN_TYPE")).isEqualTo("varchar(254)");
+            assertThat(result.getString("COLLATION_NAME")).isEqualTo("utf8mb4_0900_ai_ci");
+            assertThat(result.getString("IS_NULLABLE")).isEqualTo("NO");
+            assertThat(result.next()).isFalse();
+        }
+    }
+
+    @Test
+    void deployedEmailUniqueConstraintCoversOnlyTheCompleteEmailColumn() throws Exception {
+        try (var connection = dataSource.getConnection();
+                var statement = connection.createStatement();
+                var result = statement.executeQuery("""
+                        SELECT COLUMN_NAME, NON_UNIQUE, SEQ_IN_INDEX, SUB_PART
+                        FROM information_schema.STATISTICS
+                        WHERE TABLE_SCHEMA = 'svc_identity'
+                          AND TABLE_NAME = 'account' AND INDEX_NAME = 'uk_account_email'
+                        """)) {
+            assertThat(result.next()).isTrue();
+            assertThat(result.getString("COLUMN_NAME")).isEqualTo("email");
+            assertThat(result.getInt("NON_UNIQUE")).isZero();
+            assertThat(result.getInt("SEQ_IN_INDEX")).isEqualTo(1);
+            assertThat(result.getObject("SUB_PART")).isNull();
+            assertThat(result.next()).isFalse();
+        }
+    }
+
+    @Test
     void connectsToRedisUsingApplicationConfiguration() {
         try (var connection = redisConnections.getConnection()) {
             assertThat(connection.ping()).isEqualTo("PONG");

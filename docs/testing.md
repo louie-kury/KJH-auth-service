@@ -42,17 +42,18 @@
 | 환경 | 실행 기준 |
 | --- | --- |
 | 기본 애플리케이션 설정 | `application.yml`의 `spring.flyway.enabled=false`를 따른다. |
-| 보호자 가입 통합 테스트(AUTH-005) | 테스트 설정의 `spring.flyway.enabled=true`로 임시 MySQL에 V1 마이그레이션을 적용한다. |
-| 저장소 접속 테스트 | Flyway를 비활성화하고 연결 확인만 수행한다. |
+| 보호자 가입 통합 테스트(AUTH-005) | 테스트 설정의 `spring.flyway.enabled=true`로 임시 MySQL에 V1, V2 마이그레이션을 순서대로 적용한다. |
+| 저장소 접속 테스트 | Flyway와 SQL 초기화를 비활성화하고 연결·배포 이메일 스키마를 읽기 전용으로 확인한다. |
 
 기본 설정의 비활성화는 운영 배포의 마이그레이션 절차를 정한 것이 아니다. 운영에서는 승인된 배포 절차와 실행 환경 설정을 따른다.
 
-기본 테스트는 다음 외부 저장소 테스트를 건너뛴다. 저장소 루트의 `.env`에 MySQL과 Redis 연결 정보를 설정하고, 테스트 전용 환경을 사용한다. 인증번호 통합 테스트는 Brevo 호출을 모의 처리하며 실행마다 고유 접두어의 Redis 테스트 키를 생성한다. 키는 최대 1시간 뒤 만료된다. 접속 테스트는 Flyway를 비활성화하고 MySQL `SELECT`, Redis `PING`·`INFO`만 수행한다.
+기본 테스트는 다음 외부 저장소 테스트를 건너뛴다. 저장소 루트의 `.env`에 MySQL과 Redis 연결 정보를 설정하고, 테스트 전용 환경을 사용한다. 인증번호 통합 테스트는 Brevo 호출을 모의 처리하며 실행마다 고유 접두어의 Redis 테스트 키를 생성한다. 키는 최대 1시간 뒤 만료된다. 접속 테스트는 MySQL 연결·버전과 `information_schema`의 이메일 컬럼·고유 인덱스를 `SELECT`로 확인하고 Redis `PING`·`INFO`를 수행한다. `account.email`의 `varchar(254)`, `NOT NULL`, `utf8mb4_0900_ai_ci`와 전체 이메일 컬럼만 포함한 `uk_account_email` 고유 인덱스를 확인하며 DDL이나 데이터 변경은 수행하지 않는다.
 
 가입 이메일 차단(이슈 #11)은 다음 경계를 구분해 검증한다.
 
 - `EmailVerificationIntegrationTests`는 실제 Redis와 HTTP 경로를 사용하지만 이메일 조회 포트와 Brevo 발송은 모의 처리한다. 이 결과만으로 실제 MySQL 이메일 조회를 검증했다고 보고하지 않는다.
 - `CaregiverSignupIntegrationTests`는 아래 임시 MySQL·Redis 환경에서 실제 이메일 조회와 가입 고유 제약을 검증하며, Brevo 발송은 모의 처리한다. 신규 이메일의 정상 발송·증명 발급, 기존·탈퇴 이메일의 발송·증명 발급 거부, 발송 후 가입된 이메일의 올바른 코드 검증 거부와 증명 미발급을 확인한다.
+- 이메일 로컬 파트와 도메인의 대소문자 변형을 같은 주소로 조회·인증·가입 처리하는지 확인한다. `+tag`와 점은 보존하며, V2 적용 후 실제 DB 조회·고유 제약도 같은 비교 기준인지 검증한다.
 
 Windows PowerShell에서 각각 실행한다.
 
@@ -79,7 +80,7 @@ AUTH_STORAGE_CONNECTION_TEST=true ./gradlew test --tests com.kjh.auth.DeployedSt
 
 ### 보호자 회원가입 통합 테스트 (AUTH-005)
 
-저장소 루트에서 Docker와 JDK 17을 사용해 실행한다. 임시 MySQL 8.4.13 컨테이너가 빈 `svc_identity` 스키마를 만들고, 테스트 시작 시 Flyway가 V1을 적용한다. Redis 8.2.11도 전용 컨테이너로 실행한다. 아래 명령은 로컬 포트 `33306`과 `36379`를 사용하고 종료 시 컨테이너를 정리한다.
+저장소 루트에서 Docker와 JDK 17을 사용해 실행한다. 임시 MySQL 8.4.13 컨테이너가 빈 `svc_identity` 스키마를 만들고, 테스트 시작 시 Flyway가 V1, V2를 순서대로 적용한다. Redis 8.2.11도 전용 컨테이너로 실행한다. 아래 명령은 로컬 포트 `33306`과 `36379`를 사용하고 종료 시 컨테이너를 정리한다.
 
 Windows PowerShell에서 실행한다.
 

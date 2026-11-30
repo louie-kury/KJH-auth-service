@@ -83,7 +83,7 @@ class EmailVerificationIntegrationTests {
     @Test
     void normalizesEmailAndEmitsOnlyOneProofForConcurrentVerification() throws Exception {
         String localPart = "User.Name+" + UUID.randomUUID();
-        String canonical = localPart + "@example.test";
+        String canonical = new Email(localPart + "@example.test").value();
         String ip = "192.0.2.10";
         HttpResponse<String> accepted = send("code", emailBody(" " + localPart + "@EXAMPLE.TEST "), ip);
 
@@ -92,7 +92,7 @@ class EmailVerificationIntegrationTests {
         assertThat(JsonPath.<Object>read(accepted.body(), "$.data")).isNull();
         String code = deliveredCode(canonical);
 
-        HttpRequest request = request("verify", verificationBody(canonical, code), ip);
+        HttpRequest request = request("verify", verificationBody(canonical.toUpperCase(java.util.Locale.ROOT), code), ip);
         var first = http.sendAsync(request, HttpResponse.BodyHandlers.ofString());
         var second = http.sendAsync(request, HttpResponse.BodyHandlers.ofString());
         HttpResponse<String> a = first.join();
@@ -141,7 +141,7 @@ class EmailVerificationIntegrationTests {
     void limitsImmediateResendAcrossClientAddresses() throws Exception {
         String email = freshEmail();
         assertThat(send("code", emailBody(email), "192.0.2.30").statusCode()).isEqualTo(202);
-        HttpResponse<String> denied = send("code", emailBody(email), "192.0.2.31");
+        HttpResponse<String> denied = send("code", emailBody(email.toUpperCase(java.util.Locale.ROOT)), "192.0.2.31");
 
         assertError(denied, 429, "EMAIL_RESEND_COOLDOWN");
         assertThat(denied.headers().firstValue("Retry-After").orElseThrow()).matches("[1-9]\\d*");

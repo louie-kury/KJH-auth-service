@@ -34,6 +34,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -85,7 +86,7 @@ class CaregiverSignupIntegrationTests {
             jdbc.update("DELETE FROM account WHERE email = ?", signup.email());
             redis.delete(signup.proofKey());
             String emailId = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                    .digest(signup.email().getBytes(StandardCharsets.US_ASCII)));
+                    .digest(new Email(signup.email()).value().getBytes(StandardCharsets.US_ASCII)));
             for (String prefix : List.of("pending:", "code:", "cooldown:", "send:email:", "verify:email:")) {
                 redis.delete("auth:{signup-email}:" + prefix + emailId);
             }
@@ -97,11 +98,13 @@ class CaregiverSignupIntegrationTests {
         for (String status : List.of("ACTIVE", "WITHDRAWN")) {
             Signup signup = issueProof(randomNickname());
             assertThat(send(signup).statusCode()).isEqualTo(201);
+            jdbc.update("UPDATE account SET email = ? WHERE email = ?",
+                    signup.email().toUpperCase(Locale.ROOT), signup.email());
             if (status.equals("WITHDRAWN")) {
                 jdbc.update("UPDATE account SET status = 'WITHDRAWN', deleted_at = CURRENT_TIMESTAMP WHERE email = ?",
                         signup.email());
             }
-            assertError(emailRequest("code", signup.email(), "123456"), 409, "EMAIL_ALREADY_EXISTS");
+            assertError(emailRequest("code", signup.email().toUpperCase(Locale.ROOT), "123456"), 409, "EMAIL_ALREADY_EXISTS");
             var verified = emailRequest("verify", signup.email(), "123456");
             assertError(verified, 409, "EMAIL_ALREADY_EXISTS");
             assertThat(verified.body()).doesNotContain("emailVerificationProof");
@@ -110,23 +113,38 @@ class CaregiverSignupIntegrationTests {
     }
 
     @Test
-    void issuesProofForANewEmailAndPreservesLocalPartCaseComparison() throws Exception {
-        Signup signup = issueProof(randomNickname());
-        assertThat(send(signup).statusCode()).isEqualTo(201);
-        String differentEmail = signup.email().toLowerCase(Locale.ROOT);
-        fixtures.add(new Signup(signup.loginId(), signup.nickname(), differentEmail, signup.proof(), signup.proofKey()));
-        assertThat(emailRequest("code", differentEmail, "123456").statusCode()).isEqualTo(202);
-        var code = ArgumentCaptor.forClass(String.class);
-        verify(mail).send(eq(new Email(differentEmail)), code.capture());
+    void databaseUniqueConstraintRejectsCaseVariantsWithoutApplicationNormalization() throws Exception {
+        Signup first = issueProof(randomNickname());
+        Signup second = issueProof(randomNickname());
+        assertThat(send(first).statusCode()).isEqualTo(201);
+        assertThat(send(second).statusCode()).isEqualTo(201);
 
-        var verified = emailRequest("verify", differentEmail, code.getValue());
+        assertThatThrownBy(() -> jdbc.update("UPDATE account SET email = ? WHERE email = ?",
+                first.email().toUpperCase(Locale.ROOT), second.email()))
+                .isInstanceOf(org.springframework.dao.DuplicateKeyException.class);
+        assertThat(jdbc.queryForObject("SELECT email FROM account WHERE email = ?", String.class, second.email()))
+                .isEqualTo(second.email());
+    }
+
+    @Test
+    void sendsVerifiesAndConsumesSignupProofAcrossEmailCaseVariants() throws Exception {
+        Signup signup = newSignup(randomNickname());
+        assertThat(emailRequest("code", signup.email().toUpperCase(Locale.ROOT), "123456").statusCode()).isEqualTo(202);
+        var code = ArgumentCaptor.forClass(String.class);
+        verify(mail).send(eq(new Email(signup.email())), code.capture());
+
+        var verified = emailRequest("verify", signup.email(), code.getValue());
 
         assertThat(verified.statusCode()).isEqualTo(200);
         String proof = JsonPath.read(verified.body(), "$.data.emailVerificationProof");
         String key = "auth:{signup-email}:proof:" + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                 .digest(proof.getBytes(StandardCharsets.US_ASCII)));
-        assertThat(redis.opsForValue().get(key)).isEqualTo("CAREGIVER_SIGNUP\n" + differentEmail);
-        redis.delete(key);
+        assertThat(redis.opsForValue().get(key)).isEqualTo("CAREGIVER_SIGNUP\n" + signup.email());
+        Signup mixedCase = new Signup(signup.loginId(), signup.nickname(), signup.email().toUpperCase(Locale.ROOT), proof, key);
+        fixtures.add(mixedCase);
+        assertThat(send(mixedCase).statusCode()).isEqualTo(201);
+        assertThat(redis.hasKey(key)).isFalse();
+        assertError(emailRequest("code", signup.email(), "123456"), 409, "EMAIL_ALREADY_EXISTS");
     }
 
     @Test
@@ -254,7 +272,7 @@ class CaregiverSignupIntegrationTests {
         assertThat(send(existing).statusCode()).isEqualTo(201);
         Signup emailAttempt = newSignup(randomNickname());
         Signup duplicateEmail = new Signup(emailAttempt.loginId(), emailAttempt.nickname(),
-                existing.email(), emailAttempt.proof(), emailAttempt.proofKey());
+                existing.email().toUpperCase(Locale.ROOT), emailAttempt.proof(), emailAttempt.proofKey());
         Signup loginAttempt = newSignup(randomNickname());
         Signup duplicateLogin = new Signup(existing.loginId().toLowerCase(Locale.ROOT), loginAttempt.nickname(),
                 loginAttempt.email(), loginAttempt.proof(), loginAttempt.proofKey());
@@ -311,7 +329,7 @@ class CaregiverSignupIntegrationTests {
 
     private Signup newSignup(String nickname) throws Exception {
         String suffix = UUID.randomUUID().toString().replace("-", "");
-        String email = "Keeper" + suffix + "@example.test";
+        String email = "keeper" + suffix + "@example.test";
         var digest = MessageDigest.getInstance("SHA-256");
         String proof = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(digest.digest(suffix.getBytes(StandardCharsets.US_ASCII)));
@@ -323,7 +341,7 @@ class CaregiverSignupIntegrationTests {
     }
 
     private void storeProof(Signup signup) {
-        redis.opsForValue().set(signup.proofKey(), "CAREGIVER_SIGNUP\n" + signup.email(), Duration.ofMinutes(10));
+        redis.opsForValue().set(signup.proofKey(), "CAREGIVER_SIGNUP\n" + new Email(signup.email()).value(), Duration.ofMinutes(10));
     }
 
     private static String randomNickname() {
