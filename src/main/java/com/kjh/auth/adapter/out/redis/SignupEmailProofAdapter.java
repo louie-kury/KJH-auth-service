@@ -23,7 +23,7 @@ public final class SignupEmailProofAdapter implements SignupEmailProofStore, Sig
     private static final String KEY_PREFIX = "auth:{signup-email}:proof:";
     private static final String VALUE_PREFIX = "CAREGIVER_SIGNUP\n";
     private static final Duration LIFETIME = Duration.ofMinutes(10);
-    private static final RedisScript<Long> CONSUME = RedisScript.of("""
+    private static final RedisScript<Long> VERIFY = RedisScript.of("""
             if redis.call('TYPE', KEYS[1]).ok ~= 'string' then
                 return 0
             end
@@ -32,7 +32,7 @@ public final class SignupEmailProofAdapter implements SignupEmailProofStore, Sig
                 return 0
             end
             if stored == ARGV[1] then
-                return redis.call('DEL', KEYS[1])
+                return 1
             end
             local prefix = ARGV[2]
             if string.sub(stored, 1, #prefix) ~= prefix then
@@ -43,6 +43,12 @@ public final class SignupEmailProofAdapter implements SignupEmailProofStore, Sig
                 return 0
             end
             return -1
+            """, Long.class);
+    private static final RedisScript<Long> CONSUME = RedisScript.of("""
+            if redis.call('TYPE', KEYS[1]).ok == 'string' and redis.call('GET', KEYS[1]) == ARGV[1] then
+                return redis.call('DEL', KEYS[1])
+            end
+            return 0
             """, Long.class);
 
     private final StringRedisTemplate redis;
@@ -62,9 +68,9 @@ public final class SignupEmailProofAdapter implements SignupEmailProofStore, Sig
     }
 
     @Override
-    public boolean consume(Email email, byte[] proofHash) {
+    public boolean isValid(Email email, byte[] proofHash) {
         try {
-            Long result = redis.execute(CONSUME, List.of(key(proofHash)), value(email), VALUE_PREFIX);
+            Long result = redis.execute(VERIFY, List.of(key(proofHash)), value(email), VALUE_PREFIX);
             if (result == null) {
                 throw new CaregiverSignupException(CaregiverSignupException.Error.SERVICE_UNAVAILABLE);
             }
@@ -73,8 +79,21 @@ public final class SignupEmailProofAdapter implements SignupEmailProofStore, Sig
             }
             return result == 1;
         } catch (DataAccessException exception) {
-            LOGGER.warn("Signup email proof Redis consumption failed ({})", exception.getClass().getSimpleName());
+            LOGGER.warn("Signup email proof Redis verification failed ({})", exception.getClass().getSimpleName());
             throw new CaregiverSignupException(CaregiverSignupException.Error.SERVICE_UNAVAILABLE);
+        }
+    }
+
+    @Override
+    public void consume(Email email, byte[] proofHash) {
+        try {
+            Long result = redis.execute(CONSUME, List.of(key(proofHash)), value(email));
+            if (result == null) {
+                LOGGER.warn("Signup email proof Redis consumption result unavailable");
+            }
+        } catch (DataAccessException exception) {
+            // 가입은 이미 커밋됐으므로 삭제 장애가 성공 응답을 바꾸지 않는다.
+            LOGGER.warn("Signup email proof Redis consumption failed ({})", exception.getClass().getSimpleName());
         }
     }
 

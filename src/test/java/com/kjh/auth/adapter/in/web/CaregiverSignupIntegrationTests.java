@@ -187,7 +187,9 @@ class CaregiverSignupIntegrationTests {
         var a = first.join();
         var b = second.join();
 
-        assertThat(new int[]{a.statusCode(), b.statusCode()}).containsExactlyInAnyOrder(201, 400);
+        assertThat(new int[]{a.statusCode(), b.statusCode()}).contains(201);
+        var rejected = a.statusCode() == 201 ? b : a;
+        assertThat(rejected.statusCode()).isIn(400, 409);
         var created = a.statusCode() == 201 ? a : b;
         assertThat(JsonPath.<Integer>read(created.body(), "$.code")).isEqualTo(201);
         String uuid = JsonPath.read(created.body(), "$.data.uuid");
@@ -207,7 +209,8 @@ class CaregiverSignupIntegrationTests {
                 """, Boolean.class, signup.email())).isTrue();
         assertThat(JsonPath.<String>read(created.body(), "$.data.loginId")).isEqualTo(signup.loginId());
         assertThat(JsonPath.<String>read(created.body(), "$.data.nickname")).isEqualTo(signup.nickname());
-        assertError(a.statusCode() == 400 ? a : b, 400, "EMAIL_VERIFICATION_PROOF_INVALID");
+        assertError(rejected, rejected.statusCode(), rejected.statusCode() == 400
+                ? "EMAIL_VERIFICATION_PROOF_INVALID" : "EMAIL_ALREADY_EXISTS");
         assertThat(redis.hasKey(signup.proofKey())).isFalse();
         String firstHash = readPasswordHash(signup);
 
@@ -243,8 +246,10 @@ class CaregiverSignupIntegrationTests {
                 Integer.class, loser.loginId())).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_profile WHERE nickname = ?",
                 Integer.class, nickname)).isEqualTo(1);
+        assertThat(redis.hasKey(loser.proofKey())).isTrue();
+        Signup corrected = new Signup(loser.loginId(), randomNickname(), loser.email(), loser.proof(), loser.proofKey());
+        assertThat(send(corrected).statusCode()).isEqualTo(201);
         assertThat(redis.hasKey(loser.proofKey())).isFalse();
-        assertError(send(loser), 400, "EMAIL_VERIFICATION_PROOF_INVALID");
         assertThat(output.getAll().toLowerCase(Locale.ROOT).contains(nickname.toLowerCase(Locale.ROOT)))
                 .as("Duplicate nickname must not appear in application logs").isFalse();
     }
@@ -284,7 +289,7 @@ class CaregiverSignupIntegrationTests {
     }
 
     @Test
-    void rejectsDuplicateEmailAndCaseInsensitiveLoginIdAndConsumesBothProofs(CapturedOutput output) throws Exception {
+    void preservesProofsAfterDuplicateEmailAndLoginIdAndAllowsCorrectedLoginId(CapturedOutput output) throws Exception {
         Signup existing = issueProof(randomNickname());
         assertThat(send(existing).statusCode()).isEqualTo(201);
         Signup emailAttempt = newSignup(randomNickname());
@@ -295,22 +300,29 @@ class CaregiverSignupIntegrationTests {
                 loginAttempt.email(), loginAttempt.proof(), loginAttempt.proofKey());
         storeProof(duplicateEmail);
         storeProof(duplicateLogin);
+        redis.expire(duplicateEmail.proofKey(), Duration.ofMinutes(2));
+        redis.expire(duplicateLogin.proofKey(), Duration.ofMinutes(2));
 
+        long emailTtl = redis.getExpire(duplicateEmail.proofKey());
+        long loginTtl = redis.getExpire(duplicateLogin.proofKey());
         assertError(send(duplicateEmail), 409, "EMAIL_ALREADY_EXISTS");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM login_credential WHERE login_id = ?",
                 Integer.class, duplicateEmail.loginId())).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_profile WHERE nickname = ?",
                 Integer.class, duplicateEmail.nickname())).isZero();
-        assertThat(redis.hasKey(duplicateEmail.proofKey())).isFalse();
-        assertError(send(duplicateEmail), 400, "EMAIL_VERIFICATION_PROOF_INVALID");
+        assertThat(redis.getExpire(duplicateEmail.proofKey())).isPositive().isLessThanOrEqualTo(emailTtl);
+        assertError(send(duplicateEmail), 409, "EMAIL_ALREADY_EXISTS");
 
         assertError(send(duplicateLogin), 409, "LOGIN_ID_ALREADY_EXISTS");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account WHERE email = ?",
                 Integer.class, duplicateLogin.email())).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_profile WHERE nickname = ?",
                 Integer.class, duplicateLogin.nickname())).isZero();
+        assertThat(redis.getExpire(duplicateLogin.proofKey())).isPositive().isLessThanOrEqualTo(loginTtl);
+        Signup corrected = new Signup(loginAttempt.loginId(), duplicateLogin.nickname(), duplicateLogin.email(),
+                duplicateLogin.proof(), duplicateLogin.proofKey());
+        assertThat(send(corrected).statusCode()).isEqualTo(201);
         assertThat(redis.hasKey(duplicateLogin.proofKey())).isFalse();
-        assertError(send(duplicateLogin), 400, "EMAIL_VERIFICATION_PROOF_INVALID");
         assertThat(readPasswordHash(existing)).startsWith("$argon2id$");
         String logs = output.getAll().toLowerCase(Locale.ROOT);
         assertThat(logs.contains(existing.email()) || logs.contains(existing.loginId().toLowerCase(Locale.ROOT)))

@@ -24,10 +24,15 @@ public final class CaregiverSignupService implements CaregiverSignupUseCase {
     @Override
     public CaregiverSignupResult signup(CaregiverSignupCommand command) {
         String token = command.emailVerificationProof();
-        if (!SignupEmailProofToken.isWellFormed(token)
-                || !proofs.consume(command.email(), SignupEmailProofToken.digest(token))) {
+        if (!SignupEmailProofToken.isWellFormed(token)) {
             throw new CaregiverSignupException(Error.EMAIL_VERIFICATION_PROOF_INVALID);
         }
-        return accounts.save(command, passwords.hash(command.password()));
+        byte[] proofHash = SignupEmailProofToken.digest(token);
+        if (!proofs.isValid(command.email(), proofHash)) {
+            throw new CaregiverSignupException(Error.EMAIL_VERIFICATION_PROOF_INVALID);
+        }
+        CaregiverSignupResult result = accounts.save(command, passwords.hash(command.password()));
+        proofs.consume(command.email(), proofHash);
+        return result;
     }
 }
