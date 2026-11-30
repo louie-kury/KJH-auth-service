@@ -3,6 +3,7 @@ package com.kjh.auth.config;
 import com.kjh.auth.adapter.out.crypto.Argon2PasswordHashAdapter;
 import com.kjh.auth.adapter.out.mysql.MysqlLoginCredentialCommit;
 import com.kjh.auth.adapter.out.mysql.MysqlLoginCredentialLookup;
+import com.kjh.auth.adapter.out.mysql.LoginCredentialRepository;
 import com.kjh.auth.adapter.out.redis.RedisLoginRateLimiter;
 import com.kjh.auth.adapter.out.redis.RedisRefreshTokenStore;
 import com.kjh.auth.application.port.in.LoginUseCase;
@@ -27,9 +28,11 @@ import java.time.Clock;
 class LoginConfig {
     @Bean
     LoginUseCase loginUseCase(StringRedisTemplate redis, JdbcClient jdbc, PlatformTransactionManager transactions,
-            AccessTokenIssuer accessTokens, @Qualifier("refreshTokenRedisClient") RedisClient refreshRedis) {
+            LoginCredentialRepository loginCredentials, AccessTokenIssuer accessTokens,
+            @Qualifier("refreshTokenRedisClient") RedisClient refreshRedis) {
         var passwordHash = new Argon2PasswordHashAdapter();
-        var credentials = new LoginCredentialVerifier(new MysqlLoginCredentialLookup(jdbc), passwordHash, passwordHash);
+        var credentials = new LoginCredentialVerifier(new MysqlLoginCredentialLookup(loginCredentials), passwordHash,
+                passwordHash);
         var finalization = new LoginFinalization(new MysqlLoginCredentialCommit(jdbc, transactions),
                 new RefreshTokenGenerator(Clock.systemUTC()), new RedisRefreshTokenStore(refreshRedis));
         return new LoginService(new RedisLoginRateLimiter(redis), credentials, accessTokens, finalization);
