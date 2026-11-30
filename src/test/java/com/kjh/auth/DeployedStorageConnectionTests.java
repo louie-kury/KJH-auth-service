@@ -27,11 +27,16 @@ class DeployedStorageConnectionTests {
     @Test
     void connectsToMysqlUsingApplicationConfiguration() throws Exception {
         try (var connection = dataSource.getConnection();
-                var statement = connection.createStatement();
-                var result = statement.executeQuery("SELECT 1, VERSION()")) {
-            assertThat(result.next()).isTrue();
-            assertThat(result.getInt(1)).isEqualTo(1);
-            assertThat(result.getString(2)).isEqualTo("8.4.13");
+                var statement = connection.createStatement()) {
+            try (var result = statement.executeQuery("SELECT 1, VERSION(), DATABASE()")) {
+                assertThat(result.next()).isTrue();
+                assertThat(result.getInt(1)).isEqualTo(1);
+                assertThat(result.getString(2)).isEqualTo("8.4.13");
+                assertThat(result.getString(3)).isEqualTo("svc_identity");
+            }
+            try (var result = statement.executeQuery("SELECT email FROM account LIMIT 0")) {
+                assertThat(result.next()).isFalse();
+            }
         }
     }
 
