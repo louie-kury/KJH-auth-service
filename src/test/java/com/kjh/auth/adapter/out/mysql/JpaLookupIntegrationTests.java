@@ -7,7 +7,7 @@ import com.kjh.auth.adapter.out.mysql.repository.UserProfileRepository;
 import com.kjh.auth.domain.model.Email;
 import com.kjh.auth.domain.model.LoginId;
 import com.kjh.auth.domain.model.Nickname;
-import com.kjh.auth.application.service.command.LoginCredentialVerifier.VerifiedCredentials;
+import com.kjh.auth.application.port.out.LoginCredentialCommit.CommitRequest;
 import org.flywaydb.core.Flyway;
 import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.AfterAll;
@@ -128,7 +128,7 @@ class JpaLookupIntegrationTests {
         var credential = credentials.findByLoginId(new LoginId(loginId.toLowerCase(Locale.ROOT))).orElseThrow();
         assertThat(statements).hasSize(1);
         String sql = statements.get(0).toLowerCase(Locale.ROOT);
-        assertThat(sql.substring(0, sql.indexOf(" from ")).split(",")).hasSize(4);
+        assertThat(sql.substring(0, sql.indexOf(" from ")).split(",")).hasSize(5);
         assertThat(credential.accountId()).isEqualTo(accountId);
         assertThat(credential.accountUuid()).isEqualTo(uuid);
         assertThat(credential.passwordHash()).isEqualTo("Original-Hash");
@@ -165,7 +165,7 @@ class JpaLookupIntegrationTests {
             assertThat(existingSqlResult).isEqualTo(expected);
             assertThat(credentials.findByLoginId(new LoginId(loginId)).orElseThrow().eligible())
                     .isEqualTo(existingSqlResult);
-            assertThat(credentialCommit.commit(new VerifiedCredentials(accountId, uuid, "Original-Hash", null)))
+            assertThat(credentialCommit.commit(new CommitRequest(accountId, uuid, "Original-Hash", null)))
                     .isEqualTo(existingSqlResult);
         } finally {
             jdbc.execute("""

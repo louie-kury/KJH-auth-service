@@ -1,6 +1,7 @@
 package com.kjh.auth.application.service.command;
 
 import com.kjh.auth.application.port.out.LoginCredentialCommit;
+import com.kjh.auth.application.port.out.LoginCredentialCommit.CommitRequest;
 import com.kjh.auth.application.port.out.RefreshTokenStore;
 import com.kjh.auth.application.service.command.LoginCredentialVerifier.VerifiedCredentials;
 import com.kjh.auth.application.service.command.RefreshTokenGenerator.IssuedToken;
@@ -18,7 +19,8 @@ public final class LoginFinalization {
 
     public IssuedToken complete(VerifiedCredentials verified) {
         try {
-            if (!credentials.commit(verified)) {
+            if (!credentials.commit(new CommitRequest(verified.accountId(), verified.accountUuid(),
+                    verified.verifiedPasswordHash(), verified.replacementPasswordHash()))) {
                 throw new RejectedException();
             }
             IssuedToken token = tokens.generate();

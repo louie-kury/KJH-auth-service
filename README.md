@@ -32,7 +32,7 @@ macOS와 Linux에서는 `sh ./gradlew bootRun`을 실행한다. 빌드와 테스
 
 AUTH-006을 로컬 또는 배포 환경에서 사용하려면 MySQL 8.4.13, Redis 8.2.11과 Brevo HTTP API 키를 준비한다. 인증번호와 가입 증명값은 Redis에 저장하지만, 기존·탈퇴 계정의 이메일 차단을 위해 MySQL의 `svc_identity.account`를 조회한다. MySQL 접근에는 Spring Data JPA를 사용한다. 애플리케이션 시작 시 `ddl-auto=validate`로 전체 엔티티를 검증하므로 이메일 인증만 사용하더라도 `account`, `login_credential`, `user_profile` 세 테이블을 모두 준비해야 한다. 이메일 조회에는 애플리케이션 계정의 `SELECT` 권한이 필요하며 가입·로그인에는 해당 저장·갱신 권한도 필요하다. Hibernate는 스키마를 자동 변경하지 않으며 Flyway는 기본 비활성화 상태를 유지한다.
 
-스키마는 [V1](src/main/resources/db/migration/V1__create_signup_tables.sql), [V2](src/main/resources/db/migration/V2__make_account_email_case_insensitive.sql) 순서로 준비한다. 배포 스키마의 `account.email`이 `VARCHAR(254) NOT NULL`, `utf8mb4_0900_ai_ci`이며 `uk_account_email` 고유 제약으로 대소문자를 구분하지 않는 이메일 비교 기준을 적용하는지 사전에 확인한다. 별도 초기화 SQL을 사용했다면 최종 정의와의 동등성을 확인한다. 기존 데이터 충돌과 적용 실패 시 확인 사항은 [마이그레이션 안내](docs/database.md#이메일-비교-기준-마이그레이션)를 따른다. API 상태 코드와 Gateway 헤더는 [이메일 인증 계약](docs/api.md#보호자-가입-이메일-인증-auth-006)을 참고한다.
+스키마는 [V1](src/main/resources/db/migration/V1__create_signup_tables.sql), [V2](src/main/resources/db/migration/V2__make_account_email_case_insensitive.sql) 순서로 준비한다. 적용 전 최종 컬럼·인덱스와 기존 데이터는 [마이그레이션 안내](docs/database.md#이메일-비교-기준-마이그레이션)에 따라 확인한다. 별도 초기화 SQL을 사용했다면 최종 정의와 동등한지 확인한다. 상태 코드와 Gateway 헤더는 [이메일 인증 계약](docs/api.md#보호자-가입-이메일-인증-auth-006)을 참고한다.
 
 | 환경 변수 | 값 |
 | --- | --- |
@@ -46,24 +46,22 @@ AUTH-006을 로컬 또는 배포 환경에서 사용하려면 MySQL 8.4.13, Redi
 
 Brevo HTTP API는 HTTPS로 연결한다. 운영 발송 전에 발신 주소를 등록하고 발신 도메인의 Brevo 코드·DKIM·DMARC를 설정한다. API 키와 HMAC 키는 배포 환경의 비밀 설정으로 주입한다. [Brevo HTTP API 가이드](https://developers.brevo.com/reference/send-transac-email) · [Brevo 도메인 인증 가이드](https://help.brevo.com/hc/en-us/articles/12163873383186-Authenticate-your-domain-with-Brevo-Brevo-code-DKIM-DMARC)
 
-가입 증명값은 Redis TTL 10분으로 자동 삭제된다. 아이디·닉네임 중복으로 가입이 실패하면 값을 수정한 뒤 남은 유효기간 안에 같은 증명값으로 재시도할 수 있으며 유효기간은 연장하지 않는다. 증명값이 만료·유실·폐기되면 다시 인증한다.
-
-같은 증명을 처리 중인 요청이 있으면 다른 요청은 `503`으로 거부한다. 해싱·저장 실패 시 처리권을 해제하지만 서버 종료·처리권 획득 응답 유실·해제 장애로 처리권이 남으면 원래 TTL까지 재시도가 `503`으로 거부될 수 있으므로 Redis 복구 후 다시 인증한다. 가입 성공 후 증명·처리권 삭제 장애는 성공을 바꾸지 않으며 이후 재시도가 `503`으로 거부될 수 있다.
+가입 증명값의 유효기간, 동시 요청과 오류 후 재시도는 [가입 API 계약](docs/api.md#저장과-재시도)을 따른다.
 
 ### 로그인 (AUTH-001)
 
 로그인과 JWKS 조회는 기본 실행에서 비활성화돼 있다. 사용하려면 `svc_identity`에 Flyway V1 마이그레이션을 적용하고 MySQL·Redis 연결을 구성한다. 배포 환경에서 `AUTH_LOGIN_JWT_ENABLED=true`와 신뢰할 BFF 소켓 피어, JWT 발급자·대상, 서명 키 파일을 설정한다. 개인키 파일은 비밀 저장소에서 읽기 전용으로 주입한다. [로그인 설정](docs/security.md#로그인-jwt-설정과-키-교체) · [호출 계약](docs/api.md#로그인-auth-001)
 
-## 인증 서비스 초기화 요청 예시
+## 문서 안내
 
-> 현재 저장소에 `AGENTS.md`와 `docs/`를 기준으로 인증 서비스의 기본 프로젝트 구조와 빌드 설정을 만들어줘.
-> 초기 빌드와 기본 테스트까지 확인해줘.
+작업마다 읽을 문서는 [작업별 문서](AGENTS.md#작업별-문서)에서 찾는다.
 
-| 문서 | 채울 내용 |
+| 문서 | 내용 |
 | --- | --- |
 | [AGENTS.md](AGENTS.md) | 프로젝트 목적, 기술 스택, 실행 안내 위치 |
 | [아키텍처](docs/architecture.md) | 실제 구조, 책임, 의존성과 상태 변경 경계 |
-| [코드 컨벤션](docs/conventions.md) | 네이밍, 포매터, 테스트, Git 규칙 |
+| [코드 컨벤션](docs/conventions.md) | 네이밍, 포매터, 테스트 |
+| [Git 및 GitHub 규칙](docs/git.md) | 브랜치, 커밋, 이슈, PR |
 | [요구사항](docs/requirements.md) | 요구사항 ID, 관찰 가능한 동작, 계약과 오류 조건 |
 | [보안](docs/security.md) | 인증·인가, 민감 데이터, 운영 설정의 출처 |
 | [워크플로](docs/workflow.md) | 계획 위치, 승인 절차, 검증 명령 |

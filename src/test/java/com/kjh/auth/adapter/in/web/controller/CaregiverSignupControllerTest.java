@@ -7,6 +7,7 @@ import com.kjh.auth.application.exception.CaregiverSignupException;
 import com.kjh.auth.application.port.in.command.CaregiverSignupUseCase;
 import com.kjh.auth.application.port.in.dto.CaregiverSignupCommand;
 import com.kjh.auth.application.port.in.dto.CaregiverSignupResult;
+import com.kjh.auth.domain.exception.InvalidBirthDateException;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,7 +25,7 @@ import tools.jackson.databind.json.JsonMapper;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -42,7 +43,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class CaregiverSignupControllerTest {
     private static final String PATH = "/api/auth/signup/caregiver";
     private static final String PROOF = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-    private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-11-29T12:00:00Z"), ZoneOffset.UTC);
+    private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-11-29T15:30:00Z"), ZoneId.of("Asia/Seoul"));
+    private static final LocalDate TODAY_IN_SEOUL = LocalDate.of(2026, 11, 30);
     private static final String ACCOUNT_UUID = "b38578e2-ec43-48e0-bfae-d9c7baab1f32";
     private static final CaregiverSignupResult SIGNUP_RESULT = new CaregiverSignupResult(ACCOUNT_UUID,
             "PawKeeper", "모모A");
@@ -60,10 +62,11 @@ class CaregiverSignupControllerTest {
     }
 
     @Test
-    void mapsValidInputsAndReturnsTheCreatedAccount() throws Exception {
+    void mapsValidInputsIncludingSeoulTodayAndReturnsTheCreatedAccount() throws Exception {
         Map<String, Object> body = validBody();
         body.put("name", " \u00a0\u0085홍길동\u0085\u00a0 ");
         body.put("password", "Paws e\u0301 걷기 🐶 Longer");
+        body.put("birthDate", TODAY_IN_SEOUL.toString());
 
         when(signup.signup(any())).thenReturn(SIGNUP_RESULT);
 
@@ -80,8 +83,17 @@ class CaregiverSignupControllerTest {
         assertThat(command.getValue().nickname().value()).isEqualTo("모모A");
         assertThat(command.getValue().name()).isEqualTo("홍길동");
         assertThat(command.getValue().password()).isEqualTo("Paws é 걷기 🐶 Longer");
-        assertThat(command.getValue().birthDate()).isEqualTo(LocalDate.of(2000, 2, 29));
+        assertThat(command.getValue().birthDate()).isEqualTo(TODAY_IN_SEOUL);
         assertThat(command.getValue().emailVerificationProof()).isEqualTo(PROOF);
+    }
+
+    @Test
+    void rejectsFutureBirthDateWithTheExistingFieldError() throws Exception {
+        Map<String, Object> body = validBody();
+        body.put("birthDate", TODAY_IN_SEOUL.plusDays(1).toString());
+
+        assertBirthDateError(submit(body));
+        verifyNoInteractions(signup);
     }
 
     @ParameterizedTest
@@ -113,7 +125,6 @@ class CaregiverSignupControllerTest {
                 Arguments.of("phoneNumber", "010-1234-5678"),
                 Arguments.of("gender", "male"),
                 Arguments.of("birthDate", "2025-02-29"),
-                Arguments.of("birthDate", "2099-01-01"),
                 Arguments.of("birthDate", "2000-2-29"),
                 Arguments.of("email", "invalid-email"),
                 Arguments.of("address", "   "),
@@ -183,6 +194,13 @@ class CaregiverSignupControllerTest {
         verifyNoInteractions(signup);
     }
 
+    @Test
+    void mapsBirthDateRejectionFromTheUseCaseToTheSameFieldError() throws Exception {
+        when(signup.signup(any())).thenThrow(new InvalidBirthDateException());
+
+        assertBirthDateError(submit(validBody()));
+    }
+
     @ParameterizedTest
     @MethodSource("signupFailures")
     void mapsSignupFailuresToTheirPublicErrors(CaregiverSignupException.Error error, int httpStatus) throws Exception {
@@ -202,6 +220,16 @@ class CaregiverSignupControllerTest {
                 Arguments.of(CaregiverSignupException.Error.NICKNAME_ALREADY_EXISTS, 409),
                 Arguments.of(CaregiverSignupException.Error.EMAIL_ALREADY_EXISTS, 409),
                 Arguments.of(CaregiverSignupException.Error.SERVICE_UNAVAILABLE, 503));
+    }
+
+    private static void assertBirthDateError(ResultActions response) throws Exception {
+        response.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(400))
+                .andExpect(jsonPath("$.errorCode").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.details.length()").value(1))
+                .andExpect(jsonPath("$.details[0].field").value("birthDate"))
+                .andExpect(jsonPath("$.details[0].message").value("생일은 YYYY-MM-DD 형식의 유효한 날짜로 입력해 주세요."))
+                .andExpect(jsonPath("$.details[0].rejectedValue").doesNotHaveJsonPath());
     }
 
     private ResultActions submit(Map<String, Object> body) throws Exception {

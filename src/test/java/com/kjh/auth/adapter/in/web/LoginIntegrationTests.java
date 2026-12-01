@@ -1,5 +1,6 @@
 package com.kjh.auth.adapter.in.web;
 
+import com.kjh.auth.application.port.out.VerificationEmailSender;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.crypto.RSASSAVerifier;
 import com.nimbusds.jose.jwk.JWKSet;
@@ -17,6 +18,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.net.URI;
@@ -42,6 +44,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @EnabledIfEnvironmentVariable(named = "AUTH001_TEST_MYSQL_PORT", matches = "[0-9]+")
 @EnabledIfEnvironmentVariable(named = "AUTH001_TEST_REDIS_PORT", matches = "[0-9]+")
+@MockitoBean(types = VerificationEmailSender.class, enforceOverride = true)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "server.address=127.0.0.1",
         "spring.config.import=optional:file:./missing-auth001-test-config.properties",
@@ -50,7 +53,6 @@ import static org.assertj.core.api.Assertions.assertThat;
         "spring.flyway.enabled=true",
         "spring.data.redis.host=127.0.0.1",
         "spring.data.redis.password=",
-        "auth.signup.email.from=auth@example.test",
         "auth.signup.email.hmac-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
         "auth.login.jwt.enabled=true",
         "auth.login.jwt.issuer=https://auth.example.test",

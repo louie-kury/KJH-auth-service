@@ -4,7 +4,7 @@ import com.kjh.auth.adapter.out.mysql.repository.AccountRepository;
 import com.kjh.auth.adapter.out.mysql.repository.LoginCredentialRepository;
 
 import com.kjh.auth.application.port.out.LoginCredentialCommit;
-import com.kjh.auth.application.service.command.LoginCredentialVerifier.VerifiedCredentials;
+import com.kjh.auth.application.port.out.LoginCredentialCommit.CommitRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -31,7 +31,7 @@ class MysqlLoginCredentialCommitTest {
         doThrow(failure).when(transactions).commit(status);
         var commit = new MysqlLoginCredentialCommit(accounts, credentials, transactions);
 
-        assertThatThrownBy(() -> commit.commit(new VerifiedCredentials(42L, UUID.randomUUID(), "test-hash", null)))
+        assertThatThrownBy(() -> commit.commit(new CommitRequest(42L, UUID.randomUUID(), "test-hash", null)))
                 .isInstanceOf(LoginCredentialCommit.UnavailableException.class)
                 .hasCause(failure);
     }

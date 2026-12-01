@@ -1,12 +1,13 @@
 package com.kjh.auth.adapter.out.mysql.entity;
 
-import com.kjh.auth.application.port.in.dto.CaregiverSignupCommand;
+import com.kjh.auth.domain.model.Account;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.Formula;
 import org.hibernate.annotations.Generated;
 import org.hibernate.generator.EventType;
 
@@ -28,6 +29,10 @@ public class AccountEntity {
 
     @Column(nullable = false, length = 20)
     private String status;
+
+    // Let MySQL apply the status column's collation in both login queries.
+    @Formula("case when status = '" + Account.ACTIVE_STATUS + "' then true else false end")
+    private boolean matchesActiveStatus;
 
     @Column(nullable = false, length = 100)
     private String name;
@@ -61,19 +66,28 @@ public class AccountEntity {
     protected AccountEntity() {
     }
 
-    public AccountEntity(CaregiverSignupCommand command, String uuid) {
+    public AccountEntity(String uuid, String email, String status, String name, String phoneNumber, String gender,
+            LocalDate birthDate, String address, boolean termsAgreed) {
         this.uuid = uuid;
-        email = command.email().value();
-        status = "ACTIVE";
-        name = command.name();
-        phoneNumber = command.phoneNumber();
-        gender = command.gender().name();
-        birthDate = command.birthDate();
-        address = command.address();
-        termsAgreed = true;
+        this.email = email;
+        this.status = status;
+        this.name = name;
+        this.phoneNumber = phoneNumber;
+        this.gender = gender;
+        this.birthDate = birthDate;
+        this.address = address;
+        this.termsAgreed = termsAgreed;
     }
 
     public String uuid() {
         return uuid;
+    }
+
+    public boolean matchesActiveStatus() {
+        return matchesActiveStatus;
+    }
+
+    public LocalDateTime deletedAt() {
+        return deletedAt;
     }
 }

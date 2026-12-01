@@ -6,7 +6,8 @@ import com.kjh.auth.adapter.out.mysql.repository.AccountRepository;
 import com.kjh.auth.adapter.out.mysql.repository.LoginCredentialRepository;
 
 import com.kjh.auth.application.port.out.LoginCredentialCommit;
-import com.kjh.auth.application.service.command.LoginCredentialVerifier.VerifiedCredentials;
+import com.kjh.auth.application.port.out.LoginCredentialCommit.CommitRequest;
+import com.kjh.auth.domain.model.Account;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
@@ -30,11 +31,12 @@ public final class MysqlLoginCredentialCommit implements LoginCredentialCommit {
     }
 
     @Override
-    public boolean commit(VerifiedCredentials verified) {
+    public boolean commit(CommitRequest verified) {
         try {
             Boolean committed = transaction.execute(status -> {
                 AccountEntity account = accounts.findByIdForUpdate(verified.accountId()).orElse(null);
-                if (account == null || !verified.accountUuid().toString().equalsIgnoreCase(account.uuid())) {
+                if (account == null || !Account.canLogin(account.matchesActiveStatus(), account.deletedAt())
+                        || !verified.accountUuid().toString().equalsIgnoreCase(account.uuid())) {
                     return false;
                 }
                 LoginCredentialEntity credential = credentials.findByAccountIdForUpdate(verified.accountId())

@@ -9,9 +9,11 @@ import com.kjh.auth.adapter.out.mysql.repository.UserProfileRepository;
 
 import com.kjh.auth.application.exception.CaregiverSignupException;
 import com.kjh.auth.application.exception.CaregiverSignupException.Error;
-import com.kjh.auth.application.port.in.dto.CaregiverSignupCommand;
 import com.kjh.auth.application.port.in.dto.CaregiverSignupResult;
 import com.kjh.auth.application.port.out.CaregiverAccountStore;
+import com.kjh.auth.domain.model.Account;
+import com.kjh.auth.domain.model.LoginId;
+import com.kjh.auth.domain.model.Nickname;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,7 +25,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.SQLException;
 import java.util.Map;
-import java.util.UUID;
 import java.util.regex.Pattern;
 
 public final class CaregiverAccountStoreAdapter implements CaregiverAccountStore {
@@ -50,14 +51,16 @@ public final class CaregiverAccountStoreAdapter implements CaregiverAccountStore
     }
 
     @Override
-    public CaregiverSignupResult save(CaregiverSignupCommand command, String passwordHash) {
+    public CaregiverSignupResult save(Account account, LoginId loginId, Nickname nickname, String passwordHash) {
         try {
             return transaction.execute(status -> {
-                String uuid = UUID.randomUUID().toString();
-                AccountEntity account = accounts.save(new AccountEntity(command, uuid));
-                credentials.save(new LoginCredentialEntity(account, command.loginId().value(), passwordHash));
-                profiles.save(new UserProfileEntity(account, command.nickname().value()));
-                return new CaregiverSignupResult(uuid, command.loginId().value(), command.nickname().value());
+                String uuid = account.uuid().toString();
+                AccountEntity saved = accounts.save(new AccountEntity(uuid, account.email().value(), account.status(),
+                        account.name(), account.phoneNumber(), account.gender().name(), account.birthDate(),
+                        account.address(), account.termsAgreed()));
+                credentials.save(new LoginCredentialEntity(saved, loginId.value(), passwordHash));
+                profiles.save(new UserProfileEntity(saved, nickname.value(), account.userType()));
+                return new CaregiverSignupResult(uuid, loginId.value(), nickname.value());
             });
         } catch (DataAccessException | TransactionException exception) {
             Error duplicate = duplicateError(exception);

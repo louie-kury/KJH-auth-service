@@ -1,5 +1,6 @@
 package com.kjh.auth.adapter.in.web.exception;
 
+import com.kjh.auth.adapter.in.web.mapper.CaregiverSignupWebMapper;
 import com.kjh.auth.adapter.in.web.vo.ErrorResponseVo;
 import com.kjh.auth.adapter.in.web.vo.FieldErrorResponseVo;
 import com.kjh.auth.application.exception.CaregiverSignupException;
@@ -7,6 +8,7 @@ import com.kjh.auth.application.exception.EmailVerificationException;
 import com.kjh.auth.application.exception.LoginException;
 import com.kjh.auth.application.exception.LoginIdLookupUnavailableException;
 import com.kjh.auth.application.exception.NicknameLookupUnavailableException;
+import com.kjh.auth.domain.exception.InvalidBirthDateException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -23,6 +25,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ValidationException.class)
     public ResponseEntity<ErrorResponseVo> invalidInput(ValidationException exception) {
         return error(EmailVerificationErrorCode.VALIDATION_FAILED, exception.details, 0);
+    }
+
+    @ExceptionHandler(InvalidBirthDateException.class)
+    public ResponseEntity<ErrorResponseVo> invalidBirthDate() {
+        return error(EmailVerificationErrorCode.VALIDATION_FAILED,
+                List.of(new FieldErrorResponseVo("birthDate", CaregiverSignupWebMapper.BIRTH_DATE_MESSAGE)), 0);
     }
 
     @ExceptionHandler(UnsupportedBodyException.class)

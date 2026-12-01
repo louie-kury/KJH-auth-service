@@ -390,12 +390,14 @@ class CaregiverSignupIntegrationTests {
 
     private String readPasswordHash(Signup signup) {
         return jdbc.queryForObject("""
-                SELECT l.login_id,l.password_hash,p.nickname,p.user_type
+                SELECT a.status,a.terms_agreed,l.login_id,l.password_hash,p.nickname,p.user_type
                 FROM account a
                 JOIN login_credential l ON l.account_id=a.id
                 JOIN user_profile p ON p.account_id=a.id
                 WHERE a.email=?
                 """, (row, index) -> {
+                    assertThat(row.getString("status")).isEqualTo("ACTIVE");
+                    assertThat(row.getBoolean("terms_agreed")).isTrue();
                     assertThat(row.getString("login_id")).isEqualTo(signup.loginId());
                     assertThat(row.getString("nickname")).isEqualTo(signup.nickname());
                     assertThat(row.getString("user_type")).isEqualTo("CAREGIVER");

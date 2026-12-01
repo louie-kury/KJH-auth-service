@@ -8,6 +8,8 @@ import com.kjh.auth.domain.model.LoginId;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessResourceFailureException;
 
+import java.time.LocalDateTime;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -21,7 +23,8 @@ class MysqlLoginCredentialLookupTest {
     void mapsSnapshotToCredentialAndPreservesNullableHash() {
         var repository = mock(LoginCredentialRepository.class);
         UUID uuid = UUID.randomUUID();
-        var snapshot = new LoginCredentialSnapshot(42L, uuid.toString().toUpperCase(java.util.Locale.ROOT), null, false);
+        var snapshot = new LoginCredentialSnapshot(42L, uuid.toString().toUpperCase(Locale.ROOT), null, true,
+                LocalDateTime.of(2026, 1, 1, 0, 0));
         when(repository.findForLogin("User123")).thenReturn(Optional.of(snapshot));
 
         var credential = new MysqlLoginCredentialLookup(repository).findByLoginId(new LoginId("User123"))

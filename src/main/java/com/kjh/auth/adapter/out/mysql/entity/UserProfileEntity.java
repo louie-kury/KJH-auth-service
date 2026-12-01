@@ -42,9 +42,9 @@ public class UserProfileEntity {
     protected UserProfileEntity() {
     }
 
-    public UserProfileEntity(AccountEntity account, String nickname) {
+    public UserProfileEntity(AccountEntity account, String nickname, String userType) {
         this.account = account;
         this.nickname = nickname;
-        userType = "CAREGIVER";
+        this.userType = userType;
     }
 }
