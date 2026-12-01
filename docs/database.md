@@ -24,7 +24,7 @@ MySQL 8.4.13을 사용한다. Auth Service는 로그인 정보를 관리하고 U
 - 공통 사용자 유형 값은 `CAREGIVER`, `VETERINARIAN`이다. 보호자 가입 시 `CAREGIVER`를 부여한다.
 - 계정 상태 값은 `PENDING`, `ACTIVE`, `WITHDRAWN`, `SUSPENDED`다. 성별 값은 `MALE`, `FEMALE`, `UNKNOWN`이다.
 - svc_identity.account의 이메일 고유 제약을 적용한다. 탈퇴한 계정의 이메일은 재가입에 사용할 수 없다. 탈퇴 후 아이디 재사용 허용 여부는 미결정이다.
-- 이메일 전체의 대소문자를 구분하지 않는다. 애플리케이션은 ASCII 이메일 전체를 소문자로 정규화하며, `account.email`은 `VARCHAR(254) NOT NULL`, `utf8mb4_0900_ai_ci`와 `uk_account_email` 고유 제약을 사용한다.
+- 애플리케이션은 [이메일 정규화 기준](security.md#보호자-가입용-이메일-인증)을 따른다. `account.email`은 `VARCHAR(254) NOT NULL`, `utf8mb4_0900_ai_ci`와 `uk_account_email` 고유 제약을 사용한다.
 
 ### 이메일 비교 기준 마이그레이션
 
@@ -56,7 +56,7 @@ MySQL 8.4.13을 사용한다. Auth Service는 로그인 정보를 관리하고 U
 - `svc_identity`의 `account`, `login_credential`, `user_profile`을 하나의 MySQL 트랜잭션으로 저장한다. 커밋 완료가 가입 성공 기준이며 User Service의 프로필 저장은 별도 트랜잭션이다.
 - 최종 가입은 `account.email`, `login_credential.login_id`, `user_profile.nickname`의 고유 제약으로 보호한다. 사전 중복 확인 결과와 관계없이 저장 시 충돌한 요청은 중복 오류로 처리한다.
 - AUTH-005는 입력 검증 후 Redis에서 증명 해시·이메일·목적·만료를 확인하고, 비밀번호 해싱 후 MySQL 가입 트랜잭션을 커밋한다. 검증 중 Redis 장애는 가입을 중단하며, 중복 오류나 저장 실패 시 증명을 보존하고 TTL을 연장하지 않는다.
-- MySQL 커밋 후 Redis에서 이메일·목적이 일치하는 증명을 원자적으로 삭제한다. MySQL과 Redis는 하나의 트랜잭션으로 묶지 않으며, 삭제 장애에도 가입 성공을 유지한다. 같은 증명의 재요청은 유효한 증명과 처리권이 남으면 `503`, 증명이 소비·삭제됐으면 `400 EMAIL_VERIFICATION_PROOF_INVALID`로 거부한다. 유효한 증명으로 처리권을 획득해 MySQL 저장에 도달한 요청이 `uk_account_email`과 충돌할 때만 `409 EMAIL_ALREADY_EXISTS`를 반환한다. 남은 증명은 기존 TTL에 정리된다. 가입 후 User Service 연동 방식은 별도로 정한다.
+- 커밋 후 이메일·목적이 일치하는 증명을 원자적으로 소비한다. MySQL과 Redis는 한 트랜잭션으로 묶지 않는다. 소비 장애에도 가입 성공을 유지하며, 재요청의 상태 코드는 [가입 API 계약](api.md#저장과-재시도)에 따른다. 가입 후 User Service 연동 방식은 별도로 정한다.
 - 증명 검증과 `auth:{signup-email}:proof-claim:<SHA-256 hex>` 처리권 생성을 하나의 Redis 스크립트로 실행한다. 값은 요청별 UUID이며 `SET NX PX`에 증명의 잔여 TTL을 적용한다. 같은 증명의 처리권이 있으면 `503`으로 거부하고 해싱·DB 저장을 시작하지 않는다. 원래 증명의 값과 TTL은 변경하지 않는다.
 - 해싱·저장 실패 시 UUID가 일치하는 처리권만 삭제하며 원래 실패를 반환한다. 커밋 후에는 UUID와 증명 값이 일치할 때 증명·처리권을 함께 삭제한다. 증명이 이미 폐기·만료돼 없으면 해당 소유자의 처리권을 삭제한다. 성공 후 소비 장애 시 처리권을 따로 해제하지 않는다.
 - 서버 종료·처리권 획득 응답 유실·해제 장애 또는 성공 후 소비 장애로 처리권이 남으면 원래 TTL까지 재시도가 `503`으로 거부될 수 있다. 원래 증명 TTL은 연장하지 않으며 Redis 복구 후 재인증한다. 폐기는 증명만 삭제하므로 이미 처리권을 획득한 가입은 완료될 수 있다.
