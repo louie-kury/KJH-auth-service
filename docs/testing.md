@@ -173,4 +173,4 @@ try {
 }
 ```
 
-로그인 HTTP 통합 테스트는 위 환경 변수와 `AUTH001_TEST_REDIS_PORT`를 함께 설정한 뒤 `.\gradlew.bat test --tests com.kjh.auth.adapter.in.web.LoginIntegrationTests`로 실행한다. Git Bash에서도 같은 환경 변수를 설정하고 `./gradlew`를 사용한다. 테스트 후 환경 변수와 임시 컨테이너를 정리한다.
+로그인 HTTP 통합 테스트는 위 환경 변수와 `AUTH001_TEST_REDIS_PORT`를 함께 설정한 뒤 `.\gradlew.bat test --rerun --tests com.kjh.auth.adapter.in.web.LoginIntegrationTests`로 실행한다. Git Bash에서도 같은 환경 변수를 설정하고 `./gradlew test --rerun --tests com.kjh.auth.adapter.in.web.LoginIntegrationTests`로 실행한다. 환경 변수만 변경하면 Gradle이 `UP-TO-DATE`로 판단해 이전의 건너뛴 결과가 남을 수 있으므로 `--rerun`으로 테스트를 다시 실행한다. 테스트 후 환경 변수와 임시 컨테이너를 정리한다.
