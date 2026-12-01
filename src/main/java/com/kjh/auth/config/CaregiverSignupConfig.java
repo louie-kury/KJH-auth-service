@@ -27,8 +27,8 @@ class CaregiverSignupConfig {
     @Bean
     CaregiverSignupUseCase caregiverSignupUseCase(StringRedisTemplate redis, AccountRepository accounts,
             LoginCredentialRepository credentials, UserProfileRepository profiles,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager, Clock caregiverSignupClock) {
         return new CaregiverSignupService(new SignupEmailProofAdapter(redis), new Argon2PasswordHashAdapter(),
-                new CaregiverAccountStoreAdapter(accounts, credentials, profiles, transactionManager));
+                new CaregiverAccountStoreAdapter(accounts, credentials, profiles, transactionManager), caregiverSignupClock);
     }
 }

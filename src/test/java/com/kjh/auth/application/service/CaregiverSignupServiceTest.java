@@ -6,6 +6,8 @@ import com.kjh.auth.application.port.in.dto.CaregiverSignupResult;
 import com.kjh.auth.application.port.out.CaregiverAccountStore;
 import com.kjh.auth.application.port.out.PasswordHashPort;
 import com.kjh.auth.application.port.out.SignupEmailProofConsumer;
+import com.kjh.auth.domain.exception.InvalidBirthDateException;
+import com.kjh.auth.domain.model.Account;
 import com.kjh.auth.domain.model.Email;
 import com.kjh.auth.domain.model.Gender;
 import com.kjh.auth.domain.model.LoginId;
@@ -15,7 +17,10 @@ import org.mockito.ArgumentCaptor;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -24,8 +29,9 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.AdditionalMatchers.aryEq;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -35,26 +41,29 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.times;
 
 class CaregiverSignupServiceTest {
+    private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-11-29T15:30:00Z"), ZoneId.of("Asia/Seoul"));
+    private static final LocalDate TODAY_IN_SEOUL = LocalDate.of(2026, 11, 30);
     private static final String PROOF = "A".repeat(43);
     private static final String PASSWORD_HASH = "hashed-password";
     private static final Email EMAIL = new Email("Keeper@example.test");
     private static final CaregiverSignupCommand COMMAND = new CaregiverSignupCommand(
             new LoginId("PawKeeper"), "홍길동", new Nickname("모모A"), "Paws Lead 324 Walks",
-            "01012345678", Gender.FEMALE, LocalDate.of(2000, 2, 29), "서울시 테스트길 10", EMAIL, PROOF);
+            "01012345678", Gender.FEMALE, TODAY_IN_SEOUL, "서울시 테스트길 10", EMAIL, PROOF);
 
     private final SignupEmailProofConsumer proofs = mock(SignupEmailProofConsumer.class);
     private final PasswordHashPort passwords = mock(PasswordHashPort.class);
     private final CaregiverAccountStore accounts = mock(CaregiverAccountStore.class);
-    private final CaregiverSignupService signup = new CaregiverSignupService(proofs, passwords, accounts);
+    private final CaregiverSignupService signup = new CaregiverSignupService(proofs, passwords, accounts, CLOCK);
 
     @Test
-    void validatesEmailBoundProofAndConsumesOnlyAfterSaving() throws Exception {
+    void acceptsSeoulTodayAndConsumesEmailBoundProofOnlyAfterSaving() throws Exception {
         byte[] expectedHash = hashProof();
         when(proofs.claim(eq(EMAIL), aryEq(expectedHash), anyString())).thenReturn(true);
         when(passwords.hash(COMMAND.password())).thenReturn(PASSWORD_HASH);
         var saved = new CaregiverSignupResult("b38578e2-ec43-48e0-bfae-d9c7baab1f32",
                 COMMAND.loginId().value(), COMMAND.nickname().value());
-        when(accounts.save(COMMAND, PASSWORD_HASH)).thenReturn(saved);
+        when(accounts.save(any(Account.class), eq(COMMAND.loginId()), eq(COMMAND.nickname()), eq(PASSWORD_HASH)))
+                .thenReturn(saved);
 
         assertThat(signup.signup(COMMAND)).isEqualTo(saved);
 
@@ -62,8 +71,27 @@ class CaregiverSignupServiceTest {
         var owner = ArgumentCaptor.forClass(String.class);
         order.verify(proofs).claim(eq(EMAIL), aryEq(expectedHash), owner.capture());
         order.verify(passwords).hash(COMMAND.password());
-        order.verify(accounts).save(COMMAND, PASSWORD_HASH);
+        var account = ArgumentCaptor.forClass(Account.class);
+        order.verify(accounts).save(account.capture(), eq(COMMAND.loginId()), eq(COMMAND.nickname()), eq(PASSWORD_HASH));
         order.verify(proofs).consume(eq(EMAIL), aryEq(expectedHash), eq(owner.getValue()));
+        assertThat(account.getValue()).satisfies(created -> {
+            assertThat(created.uuid()).isNotNull();
+            assertThat(created.email()).isEqualTo(EMAIL);
+            assertThat(created.birthDate()).isEqualTo(TODAY_IN_SEOUL);
+            assertThat(created.status()).isEqualTo("ACTIVE");
+            assertThat(created.termsAgreed()).isTrue();
+            assertThat(created.userType()).isEqualTo("CAREGIVER");
+        });
+    }
+
+    @Test
+    void rejectsFutureBirthDateBeforeClaimingProof() {
+        var tomorrow = new CaregiverSignupCommand(
+                COMMAND.loginId(), COMMAND.name(), COMMAND.nickname(), COMMAND.password(), COMMAND.phoneNumber(),
+                COMMAND.gender(), TODAY_IN_SEOUL.plusDays(1), COMMAND.address(), COMMAND.email(), PROOF);
+
+        assertThatThrownBy(() -> signup.signup(tomorrow)).isInstanceOf(InvalidBirthDateException.class);
+        verifyNoInteractions(proofs, passwords, accounts);
     }
 
     @Test
@@ -97,7 +125,7 @@ class CaregiverSignupServiceTest {
         when(passwords.hash(COMMAND.password())).thenReturn(PASSWORD_HASH);
         var saved = new CaregiverSignupResult("b38578e2-ec43-48e0-bfae-d9c7baab1f32",
                 COMMAND.loginId().value(), COMMAND.nickname().value());
-        when(accounts.save(COMMAND, PASSWORD_HASH))
+        when(accounts.save(any(Account.class), eq(COMMAND.loginId()), eq(COMMAND.nickname()), eq(PASSWORD_HASH)))
                 .thenThrow(new CaregiverSignupException(CaregiverSignupException.Error.SERVICE_UNAVAILABLE))
                 .thenReturn(saved);
 
@@ -110,11 +138,11 @@ class CaregiverSignupServiceTest {
         var order = inOrder(proofs, passwords, accounts);
         order.verify(proofs).claim(eq(EMAIL), aryEq(expectedHash), anyString());
         order.verify(passwords).hash(COMMAND.password());
-        order.verify(accounts).save(COMMAND, PASSWORD_HASH);
+        order.verify(accounts).save(any(Account.class), eq(COMMAND.loginId()), eq(COMMAND.nickname()), eq(PASSWORD_HASH));
         order.verify(proofs).release(aryEq(expectedHash), anyString());
         order.verify(proofs).claim(eq(EMAIL), aryEq(expectedHash), anyString());
         order.verify(passwords).hash(COMMAND.password());
-        order.verify(accounts).save(COMMAND, PASSWORD_HASH);
+        order.verify(accounts).save(any(Account.class), eq(COMMAND.loginId()), eq(COMMAND.nickname()), eq(PASSWORD_HASH));
         order.verify(proofs).consume(eq(EMAIL), aryEq(expectedHash), anyString());
         order.verifyNoMoreInteractions();
     }
@@ -150,7 +178,8 @@ class CaregiverSignupServiceTest {
         });
         var saved = new CaregiverSignupResult("b38578e2-ec43-48e0-bfae-d9c7baab1f32",
                 COMMAND.loginId().value(), COMMAND.nickname().value());
-        when(accounts.save(COMMAND, PASSWORD_HASH)).thenReturn(saved);
+        when(accounts.save(any(Account.class), eq(COMMAND.loginId()), eq(COMMAND.nickname()), eq(PASSWORD_HASH)))
+                .thenReturn(saved);
         var executor = Executors.newSingleThreadExecutor();
         try {
             var first = executor.submit(() -> signup.signup(COMMAND));
@@ -161,7 +190,8 @@ class CaregiverSignupServiceTest {
             finishHashing.countDown();
             assertThat(first.get(5, TimeUnit.SECONDS)).isEqualTo(saved);
             verify(passwords, times(1)).hash(COMMAND.password());
-            verify(accounts, times(1)).save(COMMAND, PASSWORD_HASH);
+            verify(accounts, times(1)).save(any(Account.class), eq(COMMAND.loginId()),
+                    eq(COMMAND.nickname()), eq(PASSWORD_HASH));
         } finally {
             finishHashing.countDown();
             executor.shutdownNow();
@@ -179,7 +209,8 @@ class CaregiverSignupServiceTest {
         });
         var saved = new CaregiverSignupResult("b38578e2-ec43-48e0-bfae-d9c7baab1f32",
                 COMMAND.loginId().value(), COMMAND.nickname().value());
-        when(accounts.save(COMMAND, PASSWORD_HASH)).thenReturn(saved);
+        when(accounts.save(any(Account.class), eq(COMMAND.loginId()), eq(COMMAND.nickname()), eq(PASSWORD_HASH)))
+                .thenReturn(saved);
 
         assertThat(signup.signup(COMMAND)).isEqualTo(saved);
         assertThatThrownBy(() -> signup.signup(COMMAND))
@@ -187,7 +218,7 @@ class CaregiverSignupServiceTest {
                         assertThat(exception.error()).isEqualTo(
                                 CaregiverSignupException.Error.EMAIL_VERIFICATION_PROOF_INVALID));
 
-        verify(accounts).save(COMMAND, PASSWORD_HASH);
+        verify(accounts).save(any(Account.class), eq(COMMAND.loginId()), eq(COMMAND.nickname()), eq(PASSWORD_HASH));
     }
 
     private static byte[] hashProof() throws Exception {

@@ -1,5 +1,7 @@
 package com.kjh.auth.domain.model;
 
+import com.kjh.auth.domain.exception.InvalidBirthDateException;
+
 import java.text.Normalizer;
 import java.time.LocalDate;
 import java.util.regex.Pattern;
@@ -54,9 +56,16 @@ public final class CaregiverSignupFields {
 
     public static LocalDate birthDate(LocalDate value) {
         if (value.isBefore(MIN_BIRTH_DATE)) {
-            throw new IllegalArgumentException("Invalid caregiver birth date");
+            throw new InvalidBirthDateException();
         }
         return value;
+    }
+
+    public static LocalDate birthDate(LocalDate value, LocalDate today) {
+        if (value.isAfter(today)) {
+            throw new InvalidBirthDateException();
+        }
+        return birthDate(value);
     }
 
     public static String address(String value) {

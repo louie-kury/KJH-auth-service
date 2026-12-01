@@ -11,116 +11,65 @@
 
 ## 헥사고날 패키지 구조
 
-헥사고날 아키텍처는 애플리케이션이 정의한 포트를 통해 외부와 상호작용하고, 어댑터가 그 포트와 웹·데이터베이스 같은 외부 기술을 연결하는 구조다.
-
-아래 트리는 User Service 커밋 `1ea4ccb`을 참고해 정한 인증 서비스의 배치 기준이다. `<base-package>`는 Java 기본 패키지 `com.kjh.auth`에 대응한다. 패키지는 해당 책임의 코드를 구현할 때 만들며, 테스트 경로는 운영 패키지와 대응하는 배치 예시다.
-
-파일명은 보호자 가입 기능을 중심으로 각 패키지의 책임과 배치를 보여 주는 예시다.
-
-현재 MySQL 구현은 작은 영속성 구성에 맞춰 엔티티와 Repository를 `adapter/out/mysql`에 직접 배치하며, 아래 예시의 하위 패키지를 모두 만들지는 않는다.
+아래 구조는 신규 Java 파일 생성과 기존 파일 이동 시 따르는 배치 기준이다. 클래스명은 역할을 보여 주는 예시다. 필요한 패키지만 만들고, 테스트는 검증 대상의 운영 패키지에 맞춰 배치한다. 다른 배치가 필요하면 이유와 영향, 대상 경로를 제시해 승인받은 뒤 이 기준을 갱신한다.
 
 ```text
-src/
-├── main/
-│   ├── java/<base-package>/
-│   │   ├── AuthApplication.java
-│   │   ├── domain/
-│   │   │   ├── model/
-│   │   │   │   ├── Account.java
-│   │   │   │   └── Email.java
-│   │   │   └── exception/
-│   │   │       └── InvalidEmailException.java
-│   │   ├── application/
-│   │   │   ├── exception/
-│   │   │   │   └── EmailVerificationRequiredException.java
-│   │   │   ├── port/
-│   │   │   │   ├── in/
-│   │   │   │   │   ├── SignupUseCase.java
-│   │   │   │   │   └── dto/
-│   │   │   │   │       ├── SignupCommand.java
-│   │   │   │   │       └── SignupResult.java
-│   │   │   │   └── out/
-│   │   │   │       └── AccountRepositoryPort.java
-│   │   │   └── service/
-│   │   │       └── SignupService.java
-│   │   ├── adapter/
-│   │   │   ├── in/web/
-│   │   │   │   ├── SignupController.java
-│   │   │   │   ├── config/
-│   │   │   │   │   └── SecurityConfig.java
-│   │   │   │   ├── dto/
-│   │   │   │   │   ├── SignupRequest.java
-│   │   │   │   │   └── SignupResponse.java
-│   │   │   │   ├── exception/
-│   │   │   │   │   └── GlobalExceptionHandler.java
-│   │   │   │   └── mapper/
-│   │   │   │       └── SignupWebMapper.java
-│   │   │   └── out/
-│   │   │       ├── mysql/
-│   │   │       │   ├── AccountRepositoryAdapter.java
-│   │   │       │   ├── config/
-│   │   │       │   │   └── JpaConfig.java
-│   │   │       │   ├── entity/
-│   │   │       │   │   └── AccountEntity.java
-│   │   │       │   ├── mapper/
-│   │   │       │   │   └── AccountEntityMapper.java
-│   │   │       │   └── repository/
-│   │   │       │       └── AccountJpaRepository.java
-│   │   │       ├── redis/
-│   │   │       │   ├── EmailVerificationCodeAdapter.java
-│   │   │       │   └── config/
-│   │   │       │       └── RedisConfig.java
-│   │   │       ├── security/
-│   │   │       │   └── PasswordHashAdapter.java
-│   │   │       └── email/
-│   │   │           └── VerificationEmailSenderAdapter.java
-│   │   └── config/
-│   │       └── SignupConfig.java
-│   └── resources/
-│       └── application.yml
-└── test/
-    ├── java/<base-package>/
-    │   ├── domain/model/
-    │   │   └── EmailTest.java
-    │   ├── application/service/
-    │   │   └── SignupServiceTest.java
-    │   └── adapter/
-    │       ├── in/web/
-    │       │   └── SignupControllerTest.java
-    │       └── out/mysql/
-    │           └── AccountRepositoryAdapterTest.java
-    └── resources/
-        └── application-test.yml
+com.kjh.auth
+├── AuthApplication.java
+├── domain
+│   ├── model
+│   └── exception
+├── application
+│   ├── exception
+│   ├── port
+│   │   ├── in
+│   │   │   └── dto
+│   │   └── out
+│   └── service
+├── adapter
+│   ├── in
+│   │   └── web
+│   │       ├── dto
+│   │       ├── mapper
+│   │       └── exception
+│   └── out
+│       ├── mysql
+│       ├── redis
+│       │   └── config
+│       ├── crypto
+│       │   └── config
+│       └── email
+└── config
 ```
+
+- 컨트롤러와 HTTP 처리 보조 클래스(`ClientIp`, `LoginClientIp`, `JsonObjectBodyReader`)는 `adapter/in/web`에 직접 둔다. 웹 DTO·매퍼·예외와 HTTP 오류 매핑은 각각 `dto`, `mapper`, `exception`에 둔다.
+- JPA 엔티티·리포지토리·MySQL 전용 조회 타입(`LoginCredentialSnapshot`)은 `adapter/out/mysql`에 직접 둔다. 출력 포트가 계약에 사용하는 전용 타입은 애플리케이션이 소유한다.
+- 유스케이스 구현과 내부 협력 클래스(`SignupEmailProofToken` 등)는 `application/service`에 둔다. 도메인 불변식 위반은 `domain/exception`, 유스케이스 전제조건·처리 실패는 `application/exception`에서 정의한다.
+- 여러 계층의 Bean 조립은 최상위 `config`에 둔다. Redis 클라이언트·JWT 서명처럼 단일 어댑터 전용 설정은 해당 어댑터의 `config`에 둔다.
+
+이 트리는 채택한 배치 기준이다. 기존 웹 매퍼·예외와 어댑터 전용 설정의 이동은 후속 소스 변경에서 적용한다.
 
 | 패키지 | 책임 |
 | --- | --- |
-| `domain` | 도메인 모델, 규칙과 도메인 예외를 정의한다. |
-| `application` | 로그인이나 회원가입 같은 유스케이스의 처리 순서를 조율한다. |
-| `application/port` | 애플리케이션 경계의 인터페이스를 정의한다. 입력 포트는 외부에서 실행할 수 있는 유스케이스를, 출력 포트는 애플리케이션이 외부에서 필요로 하는 기능을 정의한다. |
-| `application/port/in` | 입력 포트 인터페이스와 유스케이스 입출력 DTO를 정의한다. |
-| `application/port/out` | 저장소, 비밀번호 검증, 토큰 발급 등 외부 기능의 계약을 정의한다. |
-| `application/exception` | 유스케이스 실행 전제조건 위반과 처리 과정에서 발생하는 애플리케이션 예외를 정의한다. |
-| `application/service` | 입력 포트를 구현하며 유스케이스의 전제조건과 처리 순서를 관리하고, 원자적 처리가 필요한 작업을 출력 포트에 요청한다. |
-| `adapter/in/web` | HTTP 요청을 검증하고, 웹 요청 DTO를 유스케이스 입력 DTO로 변환해 입력 포트를 호출한다. 유스케이스 결과 DTO는 웹 응답 DTO로 변환한다. |
-| `adapter/out` | 출력 포트를 구현한다. MySQL은 영속성, Redis는 인증 임시 상태와 요청 제한, 보안 어댑터는 해싱·토큰, 이메일 어댑터는 발송 연동을 담당한다. |
-| `config` | 여러 계층의 Bean 구성과 서비스 전역 설정을 담당한다. 어댑터 전용 설정은 해당 어댑터의 `config`에 둔다. |
-
-요청은 컨트롤러에서 입력 포트의 구현인 애플리케이션 서비스로 이어진다. 서비스는 출력 포트를 통해 외부 기능을 호출하고, 출력 어댑터가 해당 계약을 구현한다.
+| `domain` | 도메인 모델과 불변식을 관리한다. |
+| `application/port/in`, `application/port/out` | 입력 포트는 유스케이스와 입출력 DTO를, 출력 포트는 저장소·해싱·토큰 등 외부 기능 계약을 정의한다. |
+| `application/service` | 입력 포트를 구현하고 전제조건과 순서를 조율한다. 원자적 작업은 출력 포트에 요청한다. |
+| `adapter/in/web` | HTTP 검증·변환을 맡고 입력 포트를 호출한다. |
+| `adapter/out` | 출력 포트를 구현한다. MySQL은 영속성, Redis는 임시 상태와 요청 제한, crypto는 해싱·토큰, email은 발송을 맡는다. |
 
 소스 코드 의존성은 바깥에서 안쪽으로 향한다.
 
-- 도메인은 `application`, `adapter`, 설정 패키지에 의존하지 않는다.
-- 애플리케이션은 구체 어댑터에 의존하지 않는다.
+- 도메인은 JDK와 기술 독립적인 도메인 타입만 사용한다. `application`, `adapter`, 설정, Spring·JPA·Jackson·외부 SDK에 의존하지 않는다.
+- 애플리케이션은 JDK·도메인·내부 모델·포트를 사용하며 구체 어댑터나 웹·영속성 구현 타입에 의존하지 않는다.
 - 입력 어댑터는 출력 어댑터를 직접 참조하지 않는다.
 
 클래스명과 변환 기준은 [코드 컨벤션](conventions.md)을 따른다.
 
 ### 보호자 가입의 트랜잭션 경계
 
-- `CaregiverSignupService`는 Redis 가입 증명값 소비, 비밀번호 해싱, 가입 저장 순서를 조율한다.
+- `CaregiverSignupService`는 Redis에서 가입 증명 처리권을 확보한 뒤 `Account`를 생성한다. 새 계정은 `ACTIVE`, `CAREGIVER`, 약관 동의 상태로 시작한다. 서비스는 저장 포트에 계정과 저장에 필요한 값, 비밀번호 해시를 전달한다.
 - `CaregiverAccountStoreAdapter`는 JPA Repository로 `account`, `login_credential`, `user_profile`을 저장하며, `TransactionTemplate`과 `REQUIRES_NEW`로 하나의 독립된 MySQL 트랜잭션을 처리한다. `JpaTransactionManager`의 커밋까지 마친 뒤 저장 포트가 정상 반환하며, 실행·커밋 실패는 어댑터에서 기존 오류로 변환한다.
-- Redis 증명값 소비는 MySQL 트랜잭션에 포함되지 않는다. 소비 후 저장 실패 시에는 [보호자 가입 트랜잭션](database.md#보호자-가입-트랜잭션-auth-005)의 정책에 따라 재인증한다.
+- 해싱·저장 실패 시 처리권을 해제한다. Redis 증명값은 MySQL 커밋 후 소비한다. 재시도와 소비 장애는 [보호자 가입 트랜잭션](database.md#보호자-가입-트랜잭션-auth-005)을 따른다.
 
 이 경계는 현재 보호자 가입 구현을 설명한다. 다른 유스케이스의 트랜잭션 실행 위치와 전파 방식은 해당 작업의 원자성 요구에 따라 검토한다.
 

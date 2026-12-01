@@ -1,7 +1,7 @@
 package com.kjh.auth.adapter.out.mysql;
 
 import com.kjh.auth.application.port.out.LoginCredentialCommit;
-import com.kjh.auth.application.service.LoginCredentialVerifier.VerifiedCredentials;
+import com.kjh.auth.application.port.out.LoginCredentialCommit.CommitRequest;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -93,7 +93,7 @@ class MysqlLoginCredentialCommitIntegrationTests {
 
     @Test
     void commitsRehashAndRejectsMismatchedSnapshotOrIneligibleAccount() {
-        assertThat(credentialCommit.commit(new VerifiedCredentials(accountId, UUID.randomUUID(), ORIGINAL, REPLACEMENT)))
+        assertThat(credentialCommit.commit(new CommitRequest(accountId, UUID.randomUUID(), ORIGINAL, REPLACEMENT)))
                 .isFalse();
         assertThat(credentialCommit.commit(snapshot(ORIGINAL.toLowerCase(Locale.ROOT), REPLACEMENT))).isFalse();
 
@@ -224,8 +224,8 @@ class MysqlLoginCredentialCommitIntegrationTests {
         }
     }
 
-    private VerifiedCredentials snapshot(String verifiedHash, String replacement) {
-        return new VerifiedCredentials(accountId, uuid, verifiedHash, replacement);
+    private CommitRequest snapshot(String verifiedHash, String replacement) {
+        return new CommitRequest(accountId, uuid, verifiedHash, replacement);
     }
 
     private String passwordHash() {

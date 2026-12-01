@@ -14,7 +14,7 @@ public interface LoginCredentialRepository extends JpaRepository<LoginCredential
     @Query("""
             select new com.kjh.auth.adapter.out.mysql.LoginCredentialSnapshot(
                 account.id, account.uuid, credential.passwordHash,
-                case when account.status = 'ACTIVE' and account.deletedAt is null then true else false end)
+                account.matchesActiveStatus, account.deletedAt)
             from LoginCredentialEntity credential join credential.account account
             where credential.loginId = :loginId
             """)

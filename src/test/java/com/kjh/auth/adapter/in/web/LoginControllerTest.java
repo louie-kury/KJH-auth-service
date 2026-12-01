@@ -1,7 +1,9 @@
 package com.kjh.auth.adapter.in.web;
 
+import com.kjh.auth.adapter.in.web.dto.LoginResponse;
 import com.kjh.auth.adapter.out.crypto.Argon2PasswordHashAdapter;
 import com.kjh.auth.application.port.in.LoginUseCase;
+import com.kjh.auth.application.port.in.dto.LoginResult;
 import com.kjh.auth.application.port.out.AccessTokenIssuer;
 import com.kjh.auth.application.port.out.LoginCredentialLookup;
 import com.kjh.auth.application.port.out.LoginRateLimiter;
@@ -15,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -34,6 +37,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -105,11 +109,25 @@ class LoginControllerTest {
         var loginMvc = withCredentialLookup(lookup, passwords);
 
         loginMvc.perform(request(MediaType.APPLICATION_JSON, loginBody("  A cafe\\u0301 \\uD83D\\uDC36  ")))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data.accessToken").value("test-access-token"))
+                .andExpect(jsonPath("$.data.refreshToken").value("test-refresh-token"));
         loginMvc.perform(request(MediaType.APPLICATION_JSON, loginBody("  a cafe\\u0301 \\uD83D\\uDC36  ")))
                 .andExpect(status().isUnauthorized());
         loginMvc.perform(request(MediaType.APPLICATION_JSON, loginBody("A cafe\\u0301 \\uD83D\\uDC36")))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void mapsResultToWebResponseWithoutExposingTokensInItsStringRepresentation() {
+        LoginResponse response = LoginWebMapper.toResponse(new LoginResult("test-access-token", "test-refresh-token"));
+
+        assertThat(response.accessToken()).isEqualTo("test-access-token");
+        assertThat(response.refreshToken()).isEqualTo("test-refresh-token");
+        assertThat(response.toString()).doesNotContain("test-access-token", "test-refresh-token");
     }
 
     @Test

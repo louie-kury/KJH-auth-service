@@ -1,6 +1,7 @@
 package com.kjh.auth.application.service;
 
 import com.kjh.auth.application.port.out.LoginCredentialCommit;
+import com.kjh.auth.application.port.out.LoginCredentialCommit.CommitRequest;
 import com.kjh.auth.application.port.out.RefreshTokenStore;
 import com.kjh.auth.application.service.LoginCredentialVerifier.VerifiedCredentials;
 import com.kjh.auth.application.service.RefreshTokenGenerator.IssuedToken;
@@ -21,6 +22,8 @@ class LoginFinalizationTest {
     private static final UUID ACCOUNT_UUID = UUID.fromString("12c23385-4df6-4beb-bef5-3985e245f4e4");
     private static final VerifiedCredentials CREDENTIALS =
             new VerifiedCredentials(12, ACCOUNT_UUID, "verified-test-hash", "replacement-test-hash");
+    private static final CommitRequest REQUEST =
+            new CommitRequest(12, ACCOUNT_UUID, "verified-test-hash", "replacement-test-hash");
     private static final IssuedToken TOKEN =
             new IssuedToken("test-refresh-value", "test-refresh-hash", Instant.parse("2026-12-06T00:00:00Z"));
 
@@ -30,20 +33,27 @@ class LoginFinalizationTest {
     private final LoginFinalization finalization = new LoginFinalization(credentials, generator, store);
 
     @Test
+    void masksBothHashesInCommitRequestString() {
+        assertThat(REQUEST.toString()).doesNotContain("verified-test-hash", "replacement-test-hash");
+        assertThat(new CommitRequest(12, ACCOUNT_UUID, "verified-test-hash", null).toString())
+                .doesNotContain("verified-test-hash");
+    }
+
+    @Test
     void returnsTokenOnlyAfterTheCredentialCommitAndHashStorage() {
-        when(credentials.commit(CREDENTIALS)).thenReturn(true);
+        when(credentials.commit(REQUEST)).thenReturn(true);
         when(generator.generate()).thenReturn(TOKEN);
 
         assertThat(finalization.complete(CREDENTIALS)).isEqualTo(TOKEN);
         var order = inOrder(credentials, generator, store);
-        order.verify(credentials).commit(CREDENTIALS);
+        order.verify(credentials).commit(REQUEST);
         order.verify(generator).generate();
         order.verify(store).save(ACCOUNT_UUID, TOKEN.hash(), TOKEN.expiresAt());
     }
 
     @Test
     void rejectsChangedCredentialsBeforeGeneratingOrStoringAToken() {
-        when(credentials.commit(CREDENTIALS)).thenReturn(false);
+        when(credentials.commit(REQUEST)).thenReturn(false);
 
         assertThatExceptionOfType(LoginFinalization.RejectedException.class)
                 .isThrownBy(() -> finalization.complete(CREDENTIALS));
@@ -52,7 +62,7 @@ class LoginFinalizationTest {
 
     @Test
     void reportsCredentialCommitFailureWithoutGeneratingOrStoringAToken() {
-        when(credentials.commit(CREDENTIALS)).thenThrow(new LoginCredentialCommit.UnavailableException(
+        when(credentials.commit(REQUEST)).thenThrow(new LoginCredentialCommit.UnavailableException(
                 new IllegalStateException("test credential commit outage")));
 
         assertThatExceptionOfType(LoginFinalization.UnavailableException.class)
@@ -62,7 +72,7 @@ class LoginFinalizationTest {
 
     @Test
     void reportsRedisTimeoutAfterTheCredentialCommitWithoutReturningAToken() {
-        when(credentials.commit(CREDENTIALS)).thenReturn(true);
+        when(credentials.commit(REQUEST)).thenReturn(true);
         when(generator.generate()).thenReturn(TOKEN);
         doThrow(new RefreshTokenStore.UnavailableException(new IllegalStateException("test Redis timeout")))
                 .when(store).save(ACCOUNT_UUID, TOKEN.hash(), TOKEN.expiresAt());
@@ -70,7 +80,7 @@ class LoginFinalizationTest {
         assertThatExceptionOfType(LoginFinalization.UnavailableException.class)
                 .isThrownBy(() -> finalization.complete(CREDENTIALS));
         var order = inOrder(credentials, generator, store);
-        order.verify(credentials).commit(CREDENTIALS);
+        order.verify(credentials).commit(REQUEST);
         order.verify(generator).generate();
         order.verify(store).save(ACCOUNT_UUID, TOKEN.hash(), TOKEN.expiresAt());
         order.verifyNoMoreInteractions();

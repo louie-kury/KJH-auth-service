@@ -24,7 +24,7 @@ MySQL 8.4.13을 사용한다. Auth Service는 로그인 정보를 관리하고 U
 - 공통 사용자 유형 값은 `CAREGIVER`, `VETERINARIAN`이다. 보호자 가입 시 `CAREGIVER`를 부여한다.
 - 계정 상태 값은 `PENDING`, `ACTIVE`, `WITHDRAWN`, `SUSPENDED`다. 성별 값은 `MALE`, `FEMALE`, `UNKNOWN`이다.
 - svc_identity.account의 이메일 고유 제약을 적용한다. 탈퇴한 계정의 이메일은 재가입에 사용할 수 없다. 탈퇴 후 아이디 재사용 허용 여부는 미결정이다.
-- 이메일 전체의 대소문자를 구분하지 않는다. 애플리케이션은 ASCII 이메일 전체를 소문자로 정규화하며, `account.email`은 `VARCHAR(254) NOT NULL`, `utf8mb4_0900_ai_ci`와 `uk_account_email` 고유 제약을 사용한다.
+- 애플리케이션은 [이메일 정규화 기준](security.md#보호자-가입용-이메일-인증)을 따른다. `account.email`은 `VARCHAR(254) NOT NULL`, `utf8mb4_0900_ai_ci`와 `uk_account_email` 고유 제약을 사용한다.
 
 ### 이메일 비교 기준 마이그레이션
 
@@ -56,7 +56,7 @@ MySQL 8.4.13을 사용한다. Auth Service는 로그인 정보를 관리하고 U
 - `svc_identity`의 `account`, `login_credential`, `user_profile`을 하나의 MySQL 트랜잭션으로 저장한다. 커밋 완료가 가입 성공 기준이며 User Service의 프로필 저장은 별도 트랜잭션이다.
 - 최종 가입은 `account.email`, `login_credential.login_id`, `user_profile.nickname`의 고유 제약으로 보호한다. 사전 중복 확인 결과와 관계없이 저장 시 충돌한 요청은 중복 오류로 처리한다.
 - AUTH-005는 입력 검증 후 Redis에서 증명 해시·이메일·목적·만료를 확인하고, 비밀번호 해싱 후 MySQL 가입 트랜잭션을 커밋한다. 검증 중 Redis 장애는 가입을 중단하며, 중복 오류나 저장 실패 시 증명을 보존하고 TTL을 연장하지 않는다.
-- MySQL 커밋 후 Redis에서 이메일·목적이 일치하는 증명을 원자적으로 삭제한다. MySQL과 Redis는 하나의 트랜잭션으로 묶지 않으며, 삭제 장애에도 가입 성공을 유지한다. 같은 증명의 재요청은 유효한 증명과 처리권이 남으면 `503`, 증명이 소비·삭제됐으면 `400 EMAIL_VERIFICATION_PROOF_INVALID`로 거부한다. 유효한 증명으로 처리권을 획득해 MySQL 저장에 도달한 요청이 `uk_account_email`과 충돌할 때만 `409 EMAIL_ALREADY_EXISTS`를 반환한다. 남은 증명은 기존 TTL에 정리된다. 가입 후 User Service 연동 방식은 별도로 정한다.
+- 커밋 후 이메일·목적이 일치하는 증명을 원자적으로 소비한다. MySQL과 Redis는 한 트랜잭션으로 묶지 않는다. 소비 장애에도 가입 성공을 유지하며, 재요청의 상태 코드는 [가입 API 계약](api.md#저장과-재시도)에 따른다. 가입 후 User Service 연동 방식은 별도로 정한다.
 - 증명 검증과 `auth:{signup-email}:proof-claim:<SHA-256 hex>` 처리권 생성을 하나의 Redis 스크립트로 실행한다. 값은 요청별 UUID이며 `SET NX PX`에 증명의 잔여 TTL을 적용한다. 같은 증명의 처리권이 있으면 `503`으로 거부하고 해싱·DB 저장을 시작하지 않는다. 원래 증명의 값과 TTL은 변경하지 않는다.
 - 해싱·저장 실패 시 UUID가 일치하는 처리권만 삭제하며 원래 실패를 반환한다. 커밋 후에는 UUID와 증명 값이 일치할 때 증명·처리권을 함께 삭제한다. 증명이 이미 폐기·만료돼 없으면 해당 소유자의 처리권을 삭제한다. 성공 후 소비 장애 시 처리권을 따로 해제하지 않는다.
 - 서버 종료·처리권 획득 응답 유실·해제 장애 또는 성공 후 소비 장애로 처리권이 남으면 원래 TTL까지 재시도가 `503`으로 거부될 수 있다. 원래 증명 TTL은 연장하지 않으며 Redis 복구 후 재인증한다. 폐기는 증명만 삭제하므로 이미 처리권을 획득한 가입은 완료될 수 있다.
@@ -64,8 +64,8 @@ MySQL 8.4.13을 사용한다. Auth Service는 로그인 정보를 관리하고 U
 ## 로그인 저장 경계 (AUTH-001)
 
 - 로그인 서비스는 자격 증명을 검증하고 Access JWT 서명을 마친 뒤 아래 저장 절차를 시작한다. 서명에 실패하면 자격 증명 커밋과 Refresh Token 저장을 시작하지 않는다.
-- 로그인 조회와 커밋의 활성·미삭제 여부는 DB에서 `status = 'ACTIVE' AND deleted_at IS NULL`로 판정하여 기존 컬럼의 비교 기준을 유지한다.
-- `TransactionTemplate`과 `REQUIRES_NEW`로 독립된 JPA 트랜잭션을 실행한다. 계정과 자격 증명 Repository에 각각 `PESSIMISTIC_WRITE`를 적용하여 두 행을 `FOR UPDATE`로 잠그고 `ACTIVE` 상태, `deleted_at`이 비어 있는지, 계정 UUID와 검증한 비밀번호 해시가 일치하는지 재확인한다. 재확인을 통과하면 필요한 경우에만 새 비밀번호 해시를 저장하고 커밋한다. 재확인 또는 커밋에 실패하면 Refresh Token 생성과 Redis 저장을 진행하지 않는다.
+- 로그인 최초 조회는 계정 ID·UUID, 비밀번호 해시, `status = 'ACTIVE'` 비교 결과와 `deleted_at`을 단일 SELECT로 읽는다. 최종 확인에서도 같은 상태 비교를 MySQL에서 수행해 `account.status`의 기존 콜레이션을 따른다. 두 경로 모두 `Account.canLogin`에서 활성으로 비교되고 삭제 시각이 없을 때 로그인을 허용한다.
+- `TransactionTemplate`과 `REQUIRES_NEW`로 독립된 JPA 트랜잭션을 실행한다. 계정 행을 ID로 조회해 `PESSIMISTIC_WRITE` (`FOR UPDATE`)로 잠그고, 로그인 가능 여부를 확인하고 계정 UUID를 검증한 값과 비교한다. 통과하면 자격 증명 행도 같은 방식으로 잠그고 검증한 비밀번호 해시와 비교한다. 해시가 일치하면 필요한 경우에만 교체한 뒤 커밋한다. 재확인 또는 커밋에 실패하면 Refresh Token 생성과 Redis 저장을 진행하지 않는다.
 - MySQL 커밋 후 Refresh Token을 생성한다. 애플리케이션의 저장 포트는 계정 UUID, 토큰 해시, 만료 시각을 받는다. Redis 키는 `auth:login:refresh:<sha256hex>`이며 해시는 소문자 16진수 64자다. 값은 계정 UUID다. `SET NX PXAT`으로 신규 키 작성과 생성 시점부터 7일인 절대 만료 시각 적용을 한 명령으로 처리한다. 만료 시 레코드는 Redis에서 정리된다.
 - Refresh Token 저장은 전용 Lettuce 클라이언트에서 수행한다. 저장할 때마다 새 연결을 열어 `SET NX PXAT`을 한 번 호출한 뒤 연결을 닫는다. 전용 클라이언트는 자동 재연결과 Redis 유지보수 알림을 비활성화하고, 연결이 끊어진 상태에서는 명령을 거부한다. 이후 별도 로그인 요청의 저장은 새 연결을 사용한다. 이메일 인증, 가입 증명, 로그인 요청 제한은 기존 Spring Boot Redis 템플릿을 사용한다.
 - Redis가 저장 성공을 확인한 경우에만 로그인 응답에 토큰을 포함한다. 동일 키가 이미 있으면 기존 계정 매핑과 만료 시각을 보존한다. 충돌, 연결 단절, 시간 초과 등 저장을 확인하지 못한 경우 명령 재전송이나 보상 삭제 없이 503을 반환한다. MySQL에서 먼저 커밋한 재해싱 결과는 유지한다. 연결 단절이나 시간 초과 전에 Redis가 저장을 마쳤다면 레코드는 본래 만료 시각에 정리된다.

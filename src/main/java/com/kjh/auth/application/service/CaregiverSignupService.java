@@ -8,23 +8,30 @@ import com.kjh.auth.application.port.in.dto.CaregiverSignupResult;
 import com.kjh.auth.application.port.out.CaregiverAccountStore;
 import com.kjh.auth.application.port.out.PasswordHashPort;
 import com.kjh.auth.application.port.out.SignupEmailProofConsumer;
+import com.kjh.auth.domain.model.Account;
+import com.kjh.auth.domain.model.CaregiverSignupFields;
 
+import java.time.Clock;
+import java.time.LocalDate;
 import java.util.UUID;
 
 public final class CaregiverSignupService implements CaregiverSignupUseCase {
     private final SignupEmailProofConsumer proofs;
     private final PasswordHashPort passwords;
     private final CaregiverAccountStore accounts;
+    private final Clock clock;
 
     public CaregiverSignupService(SignupEmailProofConsumer proofs, PasswordHashPort passwords,
-            CaregiverAccountStore accounts) {
+            CaregiverAccountStore accounts, Clock clock) {
         this.proofs = proofs;
         this.passwords = passwords;
         this.accounts = accounts;
+        this.clock = clock;
     }
 
     @Override
     public CaregiverSignupResult signup(CaregiverSignupCommand command) {
+        LocalDate birthDate = CaregiverSignupFields.birthDate(command.birthDate(), LocalDate.now(clock));
         String token = command.emailVerificationProof();
         if (!SignupEmailProofToken.isWellFormed(token)) {
             throw new CaregiverSignupException(Error.EMAIL_VERIFICATION_PROOF_INVALID);
@@ -36,7 +43,9 @@ public final class CaregiverSignupService implements CaregiverSignupUseCase {
         }
         CaregiverSignupResult result;
         try {
-            result = accounts.save(command, passwords.hash(command.password()));
+            Account account = Account.newCaregiver(command.email(), command.name(), command.phoneNumber(),
+                    command.gender(), birthDate, command.address());
+            result = accounts.save(account, command.loginId(), command.nickname(), passwords.hash(command.password()));
         } catch (RuntimeException exception) {
             proofs.release(proofHash, owner);
             throw exception;
