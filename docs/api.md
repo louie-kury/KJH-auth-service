@@ -15,7 +15,7 @@
 
 ## 로그인 (AUTH-001)
 
-`POST /api/v1/auth/login`
+`POST /api/auth/login`
 
 `AUTH_LOGIN_JWT_ENABLED=true`일 때 로그인과 JWKS 경로를 등록한다. 활성화하려면 `AUTH_LOGIN_TRUSTED_PEERS` 및 JWT 설정이 필요하다. [JWT 설정과 키 교체](security.md#로그인-jwt-설정과-키-교체)
 
@@ -55,7 +55,7 @@ JWT 설정을 활성화하면 `200 OK` 응답 본문에 표준 JWKS 객체인 `{
 
 ## 보호자 회원가입 (AUTH-005)
 
-`POST /api/v1/auth/signup/caregiver`
+`POST /api/auth/signup/caregiver`
 
 로그인 없이 호출할 수 있다. 애플리케이션 수준의 가입 호출 제한은 현재 적용하지 않는다.
 
@@ -125,7 +125,7 @@ JWT 설정을 활성화하면 `200 OK` 응답 본문에 표준 JWKS 객체인 `{
 
 ## 아이디 중복 확인 (AUTH-012)
 
-`POST /api/v1/auth/signup/login-id/check`
+`POST /api/auth/signup/login-id/check`
 
 로그인 없이 호출할 수 있다. 현재 애플리케이션 수준의 호출 제한은 적용하지 않으며 적용 기준과 한도는 미결정이다.
 
@@ -160,7 +160,7 @@ JWT 설정을 활성화하면 `200 OK` 응답 본문에 표준 JWKS 객체인 `{
 
 ## 닉네임 중복 확인 (AUTH-014)
 
-`POST /api/v1/auth/signup/nickname/check`
+`POST /api/auth/signup/nickname/check`
 
 로그인 없이 호출할 수 있다. 애플리케이션 수준의 호출 제한 기준과 한도는 미결정이며 현재 호출 제한은 적용하지 않는다.
 
@@ -211,7 +211,7 @@ JWT 설정을 활성화하면 `200 OK` 응답 본문에 표준 JWKS 객체인 `{
 
 ### 이메일 인증번호 발송
 
-`POST /api/v1/auth/signup/email/code`
+`POST /api/auth/signup/email/code`
 
 입력한 이메일로 보호자 가입용 인증번호를 발송한다.
 
@@ -222,7 +222,7 @@ JWT 설정을 활성화하면 `200 OK` 응답 본문에 표준 JWKS 객체인 `{
 | `email` | string | O | 인증번호를 받을 이메일 |
 
 ```http
-POST /api/v1/auth/signup/email/code HTTP/1.1
+POST /api/auth/signup/email/code HTTP/1.1
 Content-Type: application/json
 
 {
@@ -300,7 +300,7 @@ Retry-After: 60
 
 ### 이메일 인증번호 검증
 
-`POST /api/v1/auth/signup/email/verify`
+`POST /api/auth/signup/email/verify`
 
 인증번호를 확인하고 보호자 가입에 사용할 일회용 증명값을 발급한다.
 
@@ -312,7 +312,7 @@ Retry-After: 60
 | `code` | string | O | ASCII 숫자 6자리. 선행 0을 보존하도록 문자열로 전달 |
 
 ```http
-POST /api/v1/auth/signup/email/verify HTTP/1.1
+POST /api/auth/signup/email/verify HTTP/1.1
 Content-Type: application/json
 
 {
@@ -389,7 +389,7 @@ Content-Type: application/json
 
 ### 가입 증명 폐기
 
-`POST /api/v1/auth/signup/email/proof/revoke`
+`POST /api/auth/signup/email/proof/revoke`
 
 JSON 본문에 `emailVerificationProof` 문자열을 전달한다. 증명 보유 자체가 폐기 권한이며 이메일은 전달하지 않는다. 성공 응답은 `200 {"code":200,"data":null}`과 `Cache-Control: no-store`다. 이미 소비·만료·폐기됐거나 없는 증명도 같은 응답을 반환한다. 다른 목적의 값은 삭제하지 않는다. 인증번호와 요청 제한 카운터는 변경하지 않는다.
 

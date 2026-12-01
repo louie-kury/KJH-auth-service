@@ -1,5 +1,7 @@
 package com.kjh.auth.adapter.in.web;
 
+import com.kjh.auth.adapter.in.web.exception.UntrustedSourceException;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 

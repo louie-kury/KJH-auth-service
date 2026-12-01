@@ -13,84 +13,38 @@
 
 헥사고날 아키텍처는 애플리케이션이 정의한 포트를 통해 외부와 상호작용하고, 어댑터가 그 포트와 웹·데이터베이스 같은 외부 기술을 연결하는 구조다.
 
-아래 트리는 User Service 커밋 `1ea4ccb`을 참고해 정한 인증 서비스의 배치 기준이다. `<base-package>`는 Java 기본 패키지 `com.kjh.auth`에 대응한다. 패키지는 해당 책임의 코드를 구현할 때 만들며, 테스트 경로는 운영 패키지와 대응하는 배치 예시다.
-
-파일명은 보호자 가입 기능을 중심으로 각 패키지의 책임과 배치를 보여 주는 예시다.
-
-현재 MySQL 구현은 작은 영속성 구성에 맞춰 엔티티와 Repository를 `adapter/out/mysql`에 직접 배치하며, 아래 예시의 하위 패키지를 모두 만들지는 않는다.
+기본 패키지 `com.kjh.auth`는 인증 서비스 하나를 나타낸다. 회원가입, 이메일 인증, 로그인, 중복 조회는 이 패키지 아래의 같은 네 계층을 사용한다. 테스트는 대상 클래스와 같은 패키지에 둔다.
 
 ```text
-src/
-├── main/
-│   ├── java/<base-package>/
-│   │   ├── AuthApplication.java
-│   │   ├── domain/
-│   │   │   ├── model/
-│   │   │   │   ├── Account.java
-│   │   │   │   └── Email.java
-│   │   │   └── exception/
-│   │   │       └── InvalidEmailException.java
-│   │   ├── application/
-│   │   │   ├── exception/
-│   │   │   │   └── EmailVerificationRequiredException.java
-│   │   │   ├── port/
-│   │   │   │   ├── in/
-│   │   │   │   │   ├── SignupUseCase.java
-│   │   │   │   │   └── dto/
-│   │   │   │   │       ├── SignupCommand.java
-│   │   │   │   │       └── SignupResult.java
-│   │   │   │   └── out/
-│   │   │   │       └── AccountRepositoryPort.java
-│   │   │   └── service/
-│   │   │       └── SignupService.java
-│   │   ├── adapter/
-│   │   │   ├── in/web/
-│   │   │   │   ├── SignupController.java
-│   │   │   │   ├── config/
-│   │   │   │   │   └── SecurityConfig.java
-│   │   │   │   ├── dto/
-│   │   │   │   │   ├── SignupRequest.java
-│   │   │   │   │   └── SignupResponse.java
-│   │   │   │   ├── exception/
-│   │   │   │   │   └── GlobalExceptionHandler.java
-│   │   │   │   └── mapper/
-│   │   │   │       └── SignupWebMapper.java
-│   │   │   └── out/
-│   │   │       ├── mysql/
-│   │   │       │   ├── AccountRepositoryAdapter.java
-│   │   │       │   ├── config/
-│   │   │       │   │   └── JpaConfig.java
-│   │   │       │   ├── entity/
-│   │   │       │   │   └── AccountEntity.java
-│   │   │       │   ├── mapper/
-│   │   │       │   │   └── AccountEntityMapper.java
-│   │   │       │   └── repository/
-│   │   │       │       └── AccountJpaRepository.java
-│   │   │       ├── redis/
-│   │   │       │   ├── EmailVerificationCodeAdapter.java
-│   │   │       │   └── config/
-│   │   │       │       └── RedisConfig.java
-│   │   │       ├── security/
-│   │   │       │   └── PasswordHashAdapter.java
-│   │   │       └── email/
-│   │   │           └── VerificationEmailSenderAdapter.java
-│   │   └── config/
-│   │       └── SignupConfig.java
-│   └── resources/
-│       └── application.yml
-└── test/
-    ├── java/<base-package>/
-    │   ├── domain/model/
-    │   │   └── EmailTest.java
-    │   ├── application/service/
-    │   │   └── SignupServiceTest.java
-    │   └── adapter/
-    │       ├── in/web/
-    │       │   └── SignupControllerTest.java
-    │       └── out/mysql/
-    │           └── AccountRepositoryAdapterTest.java
-    └── resources/
-        └── application-test.yml
+com.kjh.auth
+├── AuthApplication
+├── adapter
+│   ├── in.web                 HTTP 요청 처리
+│   │   ├── controller         인증 API 컨트롤러
+│   │   ├── mapper             가입·로그인 요청 변환
+│   │   ├── vo                 HTTP 요청·응답 VO와 필드 오류
+│   │   └── exception          웹 예외와 전역 예외 처리
+│   └── out
+│       ├── mysql              저장·조회 어댑터
+│       │   ├── entity         JPA 엔티티
+│       │   └── repository     Spring Data 저장소와 조회 프로젝션
+│       ├── redis
+│       ├── email
+│       └── crypto
+├── application
+│   ├── port.in
+│   │   ├── command            가입, 이메일 인증, 로그인·토큰 발급
+│   │   ├── query              아이디·닉네임 조회, 공개 키 조회
+│   │   └── dto                유스케이스 입력·결과
+│   ├── port.out
+│   ├── service
+│   │   ├── command
+│   │   └── query
+│   └── exception
+├── domain
+│   ├── model
+│   └── exception
+└── config                     Spring 빈 구성
 ```
 
 | 패키지 | 책임 |
@@ -102,9 +56,11 @@ src/
 | `application/port/out` | 저장소, 비밀번호 검증, 토큰 발급 등 외부 기능의 계약을 정의한다. |
 | `application/exception` | 유스케이스 실행 전제조건 위반과 처리 과정에서 발생하는 애플리케이션 예외를 정의한다. |
 | `application/service` | 입력 포트를 구현하며 유스케이스의 전제조건과 처리 순서를 관리하고, 원자적 처리가 필요한 작업을 출력 포트에 요청한다. |
-| `adapter/in/web` | HTTP 요청을 검증하고, 웹 요청 DTO를 유스케이스 입력 DTO로 변환해 입력 포트를 호출한다. 유스케이스 결과 DTO는 웹 응답 DTO로 변환한다. |
+| `adapter/in/web/controller` | 기능별 요청 VO를 받아 매퍼와 입력 포트를 호출하고, 결과를 응답 VO로 반환한다. |
 | `adapter/out` | 출력 포트를 구현한다. MySQL은 영속성, Redis는 인증 임시 상태와 요청 제한, 보안 어댑터는 해싱·토큰, 이메일 어댑터는 발송 연동을 담당한다. |
 | `config` | 여러 계층의 Bean 구성과 서비스 전역 설정을 담당한다. 어댑터 전용 설정은 해당 어댑터의 `config`에 둔다. |
+
+JSON 요청 VO는 MVC 인자 리졸버가 기존 16 KiB 제한과 필드 타입 검사를 적용해 만든다. 로그인과 이메일 인증번호 검증은 본문 파싱 전에 요청 횟수를 집계한다. 성공 응답의 데이터 타입은 `SuccessResponseVo<T>`로 명시하고, 본문 없는 JWKS 조회는 표준 `keys` 형태의 응답 VO를 반환한다.
 
 요청은 컨트롤러에서 입력 포트의 구현인 애플리케이션 서비스로 이어진다. 서비스는 출력 포트를 통해 외부 기능을 호출하고, 출력 어댑터가 해당 계약을 구현한다.
 

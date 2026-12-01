@@ -1,5 +1,12 @@
 package com.kjh.auth.adapter.out.mysql;
 
+import com.kjh.auth.adapter.out.mysql.entity.AccountEntity;
+import com.kjh.auth.adapter.out.mysql.entity.LoginCredentialEntity;
+import com.kjh.auth.adapter.out.mysql.entity.UserProfileEntity;
+import com.kjh.auth.adapter.out.mysql.repository.AccountRepository;
+import com.kjh.auth.adapter.out.mysql.repository.LoginCredentialRepository;
+import com.kjh.auth.adapter.out.mysql.repository.UserProfileRepository;
+
 import com.kjh.auth.application.exception.CaregiverSignupException;
 import com.kjh.auth.application.exception.CaregiverSignupException.Error;
 import com.kjh.auth.application.port.in.dto.CaregiverSignupCommand;

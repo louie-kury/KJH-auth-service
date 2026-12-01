@@ -1,7 +1,12 @@
 package com.kjh.auth.adapter.out.mysql;
 
+import com.kjh.auth.adapter.out.mysql.entity.AccountEntity;
+import com.kjh.auth.adapter.out.mysql.entity.LoginCredentialEntity;
+import com.kjh.auth.adapter.out.mysql.repository.AccountRepository;
+import com.kjh.auth.adapter.out.mysql.repository.LoginCredentialRepository;
+
 import com.kjh.auth.application.port.out.LoginCredentialCommit;
-import com.kjh.auth.application.service.LoginCredentialVerifier.VerifiedCredentials;
+import com.kjh.auth.application.service.command.LoginCredentialVerifier.VerifiedCredentials;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;

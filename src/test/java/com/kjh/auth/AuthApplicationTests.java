@@ -1,14 +1,21 @@
 package com.kjh.auth;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
-import com.kjh.auth.application.port.in.CaregiverSignupUseCase;
-import com.kjh.auth.application.port.in.LoginIdAvailabilityUseCase;
-import com.kjh.auth.application.port.in.NicknameAvailabilityUseCase;
-import com.kjh.auth.application.port.in.SignupEmailVerificationUseCase;
+import com.kjh.auth.application.port.in.command.CaregiverSignupUseCase;
+import com.kjh.auth.application.port.in.query.LoginIdAvailabilityUseCase;
+import com.kjh.auth.application.port.in.query.NicknameAvailabilityUseCase;
+import com.kjh.auth.application.port.in.command.SignupEmailVerificationUseCase;
 import com.kjh.auth.application.port.out.VerificationEmailSender;
 import com.kjh.auth.application.port.out.EmailLookupPort;
 
@@ -42,11 +49,21 @@ class AuthApplicationTests {
     private RequestMappingHandlerMapping mappings;
 
     @Test
+    void signupValidationUsesTheRegisteredExceptionHandler(@Autowired WebApplicationContext context) throws Exception {
+        var mvc = MockMvcBuilders.webAppContextSetup(context).build();
+        mvc.perform(post("/api/auth/signup/login-id/check")
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.details[0].field").value("loginId"));
+    }
+
+    @Test
     void contextLoads() {
         assertThat(mappings.getHandlerMethods().keySet().stream()
                 .flatMap(mapping -> mapping.getPatternValues().stream()))
-                .contains("/api/v1/auth/signup/email/code", "/api/v1/auth/signup/email/verify",
-                        "/api/v1/auth/signup/login-id/check", "/api/v1/auth/signup/nickname/check",
-                        "/api/v1/auth/signup/caregiver");
+                .contains("/api/auth/signup/email/code", "/api/auth/signup/email/verify",
+                        "/api/auth/signup/email/proof/revoke", "/api/auth/signup/login-id/check", "/api/auth/signup/nickname/check",
+                        "/api/auth/signup/caregiver");
     }
 }

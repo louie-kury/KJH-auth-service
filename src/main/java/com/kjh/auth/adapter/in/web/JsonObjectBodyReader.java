@@ -1,5 +1,9 @@
 package com.kjh.auth.adapter.in.web;
 
+import com.kjh.auth.adapter.in.web.exception.RequestBodyTooLargeException;
+import com.kjh.auth.adapter.in.web.exception.UnsupportedBodyException;
+import com.kjh.auth.adapter.in.web.exception.ValidationException;
+
 import jakarta.servlet.http.HttpServletRequest;
 
 import org.springframework.http.InvalidMediaTypeException;
@@ -12,18 +16,23 @@ import tools.jackson.databind.ObjectReader;
 
 import java.io.IOException;
 import java.util.Map;
+import java.util.function.Function;
 
-final class JsonObjectBodyReader {
+public final class JsonObjectBodyReader {
     private static final int MAX_BODY_BYTES = 16 * 1024;
 
     private final ObjectReader reader;
 
-    JsonObjectBodyReader(ObjectMapper json) {
+    public JsonObjectBodyReader(ObjectMapper json) {
         reader = json.readerFor(new TypeReference<Map<String, Object>>() {})
                 .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     }
 
-    Map<String, Object> read(HttpServletRequest request) {
+    public <T> T read(HttpServletRequest request, Function<Map<String, Object>, T> toVo) {
+        return toVo.apply(read(request));
+    }
+
+    public Map<String, Object> read(HttpServletRequest request) {
         if (!isJson(request.getContentType())) {
             throw new UnsupportedBodyException();
         }

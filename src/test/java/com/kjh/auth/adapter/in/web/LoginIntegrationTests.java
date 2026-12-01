@@ -190,7 +190,7 @@ class LoginIntegrationTests {
     }
 
     private HttpResponse<String> login(String loginId, String password, String clientIp) throws Exception {
-        var request = HttpRequest.newBuilder(uri("/api/v1/auth/login"))
+        var request = HttpRequest.newBuilder(uri("/api/auth/login"))
                 .timeout(Duration.ofSeconds(10))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(

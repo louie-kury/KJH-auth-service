@@ -1,5 +1,7 @@
 package com.kjh.auth.adapter.out.mysql;
 
+import com.kjh.auth.adapter.out.mysql.repository.LoginCredentialRepository;
+
 import com.kjh.auth.application.exception.LoginIdLookupUnavailableException;
 import com.kjh.auth.application.port.out.LoginIdLookupPort;
 import com.kjh.auth.domain.model.LoginId;

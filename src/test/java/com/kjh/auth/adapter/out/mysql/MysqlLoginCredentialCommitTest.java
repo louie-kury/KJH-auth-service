@@ -1,7 +1,10 @@
 package com.kjh.auth.adapter.out.mysql;
 
+import com.kjh.auth.adapter.out.mysql.repository.AccountRepository;
+import com.kjh.auth.adapter.out.mysql.repository.LoginCredentialRepository;
+
 import com.kjh.auth.application.port.out.LoginCredentialCommit;
-import com.kjh.auth.application.service.LoginCredentialVerifier.VerifiedCredentials;
+import com.kjh.auth.application.service.command.LoginCredentialVerifier.VerifiedCredentials;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;

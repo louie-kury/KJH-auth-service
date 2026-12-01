@@ -220,7 +220,7 @@ class CaregiverSignupIntegrationTests {
 
     private HttpResponse<String> emailRequest(String action, String email, String code) throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port
-                        + "/api/v1/auth/signup/email/" + action))
+                        + "/api/auth/signup/email/" + action))
                 .timeout(Duration.ofSeconds(20))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(json.writeValueAsBytes(Map.of(
@@ -488,7 +488,7 @@ class CaregiverSignupIntegrationTests {
 
     private HttpResponse<String> revoke(Signup signup) throws Exception {
         var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port
-                        + "/api/v1/auth/signup/email/proof/revoke"))
+                        + "/api/auth/signup/email/proof/revoke"))
                 .timeout(Duration.ofSeconds(20))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(json.writeValueAsBytes(
@@ -510,7 +510,7 @@ class CaregiverSignupIntegrationTests {
                 "termsAgreed", true,
                 "email", signup.email()));
         body.put("emailVerificationProof", signup.proof());
-        return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/v1/auth/signup/caregiver"))
+        return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/auth/signup/caregiver"))
                 .timeout(Duration.ofSeconds(20))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(json.writeValueAsBytes(body)))

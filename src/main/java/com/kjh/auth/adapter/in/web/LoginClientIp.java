@@ -1,5 +1,7 @@
 package com.kjh.auth.adapter.in.web;
 
+import com.kjh.auth.adapter.in.web.exception.UntrustedSourceException;
+
 import jakarta.servlet.http.HttpServletRequest;
 
 import java.math.BigInteger;
@@ -9,11 +11,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 
-final class LoginClientIp {
+public final class LoginClientIp {
     private static final Pattern PREFIX_LENGTH = Pattern.compile("[0-9]{1,3}");
     private final List<TrustedNetwork> networks;
 
-    LoginClientIp(String trustedPeers) {
+    public LoginClientIp(String trustedPeers) {
         if (trustedPeers.isBlank()) {
             throw new IllegalArgumentException("Login trusted peer addresses are required");
         }
@@ -24,7 +26,7 @@ final class LoginClientIp {
         this.networks = List.copyOf(configured);
     }
 
-    String from(HttpServletRequest request) {
+    public String from(HttpServletRequest request) {
         byte[] peer = addressBytes(request.getRemoteAddr());
         if (peer == null || networks.stream().noneMatch(network -> network.contains(peer))) {
             throw new UntrustedSourceException();

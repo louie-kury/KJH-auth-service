@@ -1,7 +1,10 @@
 package com.kjh.auth.adapter.out.mysql;
 
+import com.kjh.auth.adapter.out.mysql.repository.AccountRepository;
+import com.kjh.auth.adapter.out.mysql.repository.LoginCredentialRepository;
+
 import com.kjh.auth.application.port.out.LoginCredentialCommit;
-import com.kjh.auth.application.service.LoginCredentialVerifier.VerifiedCredentials;
+import com.kjh.auth.application.service.command.LoginCredentialVerifier.VerifiedCredentials;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -51,7 +54,7 @@ class MysqlLoginCredentialCommitIntegrationTests {
         jdbc = new JdbcTemplate(dataSource);
         factory = new LocalContainerEntityManagerFactoryBean();
         factory.setDataSource(dataSource);
-        factory.setPackagesToScan("com.kjh.auth.adapter.out.mysql");
+        factory.setPackagesToScan("com.kjh.auth.adapter.out.mysql.entity");
         factory.setJpaVendorAdapter(new HibernateJpaVendorAdapter());
         factory.setJpaPropertyMap(Map.of("hibernate.hbm2ddl.auto", "validate"));
         factory.afterPropertiesSet();

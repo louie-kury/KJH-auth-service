@@ -1,16 +1,19 @@
 package com.kjh.auth.adapter.out.redis;
 
-import com.kjh.auth.adapter.in.web.GlobalExceptionHandler;
-import com.kjh.auth.adapter.in.web.LoginController;
+import com.kjh.auth.adapter.in.web.AuthRequestArgumentResolver;
+import com.kjh.auth.adapter.in.web.controller.LoginController;
+import com.kjh.auth.adapter.in.web.exception.GlobalExceptionHandler;
+import com.kjh.auth.adapter.in.web.mapper.LoginWebMapper;
 import com.kjh.auth.adapter.out.redis.RedisSetFaultProxy.Fault;
 import com.kjh.auth.adapter.out.redis.RedisSetFaultProxy.SetCommand;
 import com.kjh.auth.application.port.out.LoginCredentialCommit;
-import com.kjh.auth.application.service.LoginCredentialVerifier;
-import com.kjh.auth.application.service.LoginCredentialVerifier.VerifiedCredentials;
-import com.kjh.auth.application.service.LoginFinalization;
-import com.kjh.auth.application.service.LoginService;
-import com.kjh.auth.application.service.RefreshTokenGenerator;
+import com.kjh.auth.application.service.command.LoginCredentialVerifier.VerifiedCredentials;
+import com.kjh.auth.application.service.command.LoginCredentialVerifier;
+import com.kjh.auth.application.service.command.LoginFinalization;
+import com.kjh.auth.application.service.command.LoginService;
+import com.kjh.auth.application.service.command.RefreshTokenGenerator;
 import com.kjh.auth.domain.model.LoginId;
+
 import io.lettuce.core.ClientOptions;
 import io.lettuce.core.MaintNotificationsConfig;
 import io.lettuce.core.RedisClient;
@@ -122,12 +125,13 @@ class RedisRefreshTokenNoReplayIntegrationTests {
         LoginCredentialCommit database = accepted -> true;
         var finalization = new LoginFinalization(database, generator, store);
         var service = new LoginService(ip -> 0, credentials, uuid -> "test-access-token", finalization);
-        return MockMvcBuilders.standaloneSetup(new LoginController(service, JsonMapper.builder().build(), PROXY_IP))
+        return MockMvcBuilders.standaloneSetup(new LoginController(service, new LoginWebMapper(), PROXY_IP))
+                .setCustomArgumentResolvers(new AuthRequestArgumentResolver(JsonMapper.builder().build()))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
     }
 
     private static MockHttpServletRequestBuilder loginRequest() {
-        return post("/api/v1/auth/login").with(request -> {
+        return post("/api/auth/login").with(request -> {
             request.setRemoteAddr(PROXY_IP);
             return request;
         }).header("X-Client-IP", "203.0.113.9").contentType(MediaType.APPLICATION_JSON)

@@ -1,7 +1,8 @@
 package com.kjh.auth.config;
 
-import com.kjh.auth.adapter.in.web.JwksController;
-import com.kjh.auth.application.port.in.JwtPublicKeys;
+import com.kjh.auth.adapter.in.web.controller.JwksController;
+import com.kjh.auth.application.port.in.query.JwtPublicKeys;
+
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.RSAKey;
 import org.junit.jupiter.api.BeforeAll;
@@ -9,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -40,7 +42,7 @@ class LoginJwtConfigTest {
         RSAKey publicKey = new RSAKey.Builder((RSAPublicKey) testKey.getPublic()).keyID("active").build();
         configuredWith(new JWKSet(publicKey).toString()).run(context -> {
             assertThat(context).hasNotFailed().hasSingleBean(JwtPublicKeys.class);
-            var mvc = MockMvcBuilders.standaloneSetup(new JwksController(context.getBean(JwtPublicKeys.class))).build();
+            var mvc = MockMvcBuilders.standaloneSetup(new JwksController(context.getBean(JwtPublicKeys.class), JsonMapper.builder().build())).build();
 
             mvc.perform(get("/.well-known/jwks.json")).andExpect(status().isOk())
                     .andExpect(jsonPath("$.keys[0].kid").value("active"))

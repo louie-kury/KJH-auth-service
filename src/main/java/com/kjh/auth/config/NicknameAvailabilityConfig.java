@@ -1,9 +1,9 @@
 package com.kjh.auth.config;
 
 import com.kjh.auth.adapter.out.mysql.NicknameLookupAdapter;
-import com.kjh.auth.adapter.out.mysql.UserProfileRepository;
-import com.kjh.auth.application.port.in.NicknameAvailabilityUseCase;
-import com.kjh.auth.application.service.NicknameAvailabilityService;
+import com.kjh.auth.adapter.out.mysql.repository.UserProfileRepository;
+import com.kjh.auth.application.port.in.query.NicknameAvailabilityUseCase;
+import com.kjh.auth.application.service.query.NicknameAvailabilityService;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;

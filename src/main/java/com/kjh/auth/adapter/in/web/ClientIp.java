@@ -7,7 +7,7 @@ import java.net.UnknownHostException;
 import java.util.Enumeration;
 import java.util.regex.Pattern;
 
-final class ClientIp {
+public final class ClientIp {
 
     private static final Pattern IPV4 = Pattern.compile(
             "(?:0|[1-9][0-9]{0,2})(?:\\.(?:0|[1-9][0-9]{0,2})){3}");
@@ -15,14 +15,14 @@ final class ClientIp {
 
     private final String trustedGateway;
 
-    ClientIp(String trustedGateway) {
+    public ClientIp(String trustedGateway) {
         this.trustedGateway = literal(trustedGateway);
         if (!trustedGateway.isBlank() && this.trustedGateway == null) {
             throw new IllegalArgumentException("Configure the gateway as a literal IP address");
         }
     }
 
-    String from(HttpServletRequest request) {
+    public String from(HttpServletRequest request) {
         String peer = literal(request.getRemoteAddr());
         if (trustedGateway == null || !trustedGateway.equals(peer)) {
             return peer;

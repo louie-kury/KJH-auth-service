@@ -1,5 +1,9 @@
 package com.kjh.auth.adapter.out.mysql;
 
+import com.kjh.auth.adapter.out.mysql.repository.AccountRepository;
+import com.kjh.auth.adapter.out.mysql.repository.LoginCredentialRepository;
+import com.kjh.auth.adapter.out.mysql.repository.UserProfileRepository;
+
 import com.kjh.auth.application.exception.LoginIdLookupUnavailableException;
 import com.kjh.auth.application.exception.NicknameLookupUnavailableException;
 import com.kjh.auth.domain.model.Email;

@@ -1,6 +1,6 @@
 package com.kjh.auth.adapter.out.crypto;
 
-import com.kjh.auth.application.port.in.JwtPublicKeys;
+import com.kjh.auth.application.port.in.query.JwtPublicKeys;
 import com.kjh.auth.application.port.out.AccessTokenIssuer;
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWSAlgorithm;

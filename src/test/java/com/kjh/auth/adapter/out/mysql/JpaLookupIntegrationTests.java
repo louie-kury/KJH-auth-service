@@ -1,9 +1,13 @@
 package com.kjh.auth.adapter.out.mysql;
 
+import com.kjh.auth.adapter.out.mysql.repository.AccountRepository;
+import com.kjh.auth.adapter.out.mysql.repository.LoginCredentialRepository;
+import com.kjh.auth.adapter.out.mysql.repository.UserProfileRepository;
+
 import com.kjh.auth.domain.model.Email;
 import com.kjh.auth.domain.model.LoginId;
 import com.kjh.auth.domain.model.Nickname;
-import com.kjh.auth.application.service.LoginCredentialVerifier.VerifiedCredentials;
+import com.kjh.auth.application.service.command.LoginCredentialVerifier.VerifiedCredentials;
 import org.flywaydb.core.Flyway;
 import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.AfterAll;
@@ -58,7 +62,7 @@ class JpaLookupIntegrationTests {
         jdbc = new JdbcTemplate(dataSource);
         factory = new LocalContainerEntityManagerFactoryBean();
         factory.setDataSource(dataSource);
-        factory.setPackagesToScan("com.kjh.auth.adapter.out.mysql");
+        factory.setPackagesToScan("com.kjh.auth.adapter.out.mysql.entity");
         factory.setJpaVendorAdapter(new HibernateJpaVendorAdapter());
         factory.setJpaPropertyMap(Map.of("hibernate.hbm2ddl.auto", "validate",
                 "hibernate.session_factory.statement_inspector", (StatementInspector) sql -> {

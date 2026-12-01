@@ -1,5 +1,8 @@
 package com.kjh.auth.adapter.out.mysql;
 
+import com.kjh.auth.adapter.out.mysql.repository.LoginCredentialRepository;
+import com.kjh.auth.adapter.out.mysql.repository.LoginCredentialSnapshot;
+
 import com.kjh.auth.application.port.out.LoginCredentialLookup;
 import com.kjh.auth.domain.model.LoginId;
 import org.junit.jupiter.api.Test;

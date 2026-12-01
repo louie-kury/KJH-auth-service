@@ -22,7 +22,7 @@ Auth Service는 자격 증명을 검증한 뒤 Access JWT를 먼저 서명한다
 
 | 환경 변수 | 설정 |
 | --- | --- |
-| `AUTH_LOGIN_JWT_ENABLED` | 기본값 `false`. `true`면 `POST /api/v1/auth/login`과 `GET /.well-known/jwks.json`을 활성화한다. |
+| `AUTH_LOGIN_JWT_ENABLED` | 기본값 `false`. `true`면 `POST /api/auth/login`과 `GET /.well-known/jwks.json`을 활성화한다. |
 | `AUTH_LOGIN_TRUSTED_PEERS` | 로그인 활성화 시 필수. 신뢰할 소켓 피어의 IPv4·IPv6 주소 또는 CIDR을 쉼표로 구분한다. `/0`은 허용하지 않는다. |
 | `AUTH_LOGIN_JWT_ISSUER` | 배포 환경의 Auth Service HTTPS 발급자 URL. |
 | `AUTH_LOGIN_JWT_AUDIENCE` | 배포 환경의 Gateway 대상 식별자. |

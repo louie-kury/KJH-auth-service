@@ -1,9 +1,9 @@
 package com.kjh.auth.config;
 
 import com.kjh.auth.adapter.out.mysql.LoginIdLookupAdapter;
-import com.kjh.auth.adapter.out.mysql.LoginCredentialRepository;
-import com.kjh.auth.application.port.in.LoginIdAvailabilityUseCase;
-import com.kjh.auth.application.service.LoginIdAvailabilityService;
+import com.kjh.auth.adapter.out.mysql.repository.LoginCredentialRepository;
+import com.kjh.auth.application.port.in.query.LoginIdAvailabilityUseCase;
+import com.kjh.auth.application.service.query.LoginIdAvailabilityService;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;

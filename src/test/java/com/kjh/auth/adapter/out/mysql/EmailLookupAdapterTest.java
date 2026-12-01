@@ -1,5 +1,7 @@
 package com.kjh.auth.adapter.out.mysql;
 
+import com.kjh.auth.adapter.out.mysql.repository.AccountRepository;
+
 import com.kjh.auth.application.exception.EmailVerificationException;
 import com.kjh.auth.domain.model.Email;
 import org.junit.jupiter.api.Test;

@@ -1,5 +1,7 @@
 package com.kjh.auth.adapter.out.mysql;
 
+import com.kjh.auth.adapter.out.mysql.repository.UserProfileRepository;
+
 import com.kjh.auth.application.exception.NicknameLookupUnavailableException;
 import com.kjh.auth.application.port.out.NicknameLookupPort;
 import com.kjh.auth.domain.model.Nickname;

@@ -1,7 +1,7 @@
 package com.kjh.auth.adapter.out.redis;
 
 import com.kjh.auth.application.port.out.RefreshTokenStore;
-import com.kjh.auth.application.service.RefreshTokenGenerator;
+import com.kjh.auth.application.service.command.RefreshTokenGenerator;
 import io.lettuce.core.ClientOptions;
 import io.lettuce.core.RedisClient;
 import org.junit.jupiter.api.Test;

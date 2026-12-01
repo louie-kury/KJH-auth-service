@@ -2,12 +2,12 @@ package com.kjh.auth.config;
 
 import com.kjh.auth.adapter.out.crypto.Argon2PasswordHashAdapter;
 import com.kjh.auth.adapter.out.mysql.CaregiverAccountStoreAdapter;
-import com.kjh.auth.adapter.out.mysql.AccountRepository;
-import com.kjh.auth.adapter.out.mysql.LoginCredentialRepository;
-import com.kjh.auth.adapter.out.mysql.UserProfileRepository;
+import com.kjh.auth.adapter.out.mysql.repository.AccountRepository;
+import com.kjh.auth.adapter.out.mysql.repository.LoginCredentialRepository;
+import com.kjh.auth.adapter.out.mysql.repository.UserProfileRepository;
 import com.kjh.auth.adapter.out.redis.SignupEmailProofAdapter;
-import com.kjh.auth.application.port.in.CaregiverSignupUseCase;
-import com.kjh.auth.application.service.CaregiverSignupService;
+import com.kjh.auth.application.port.in.command.CaregiverSignupUseCase;
+import com.kjh.auth.application.service.command.CaregiverSignupService;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
