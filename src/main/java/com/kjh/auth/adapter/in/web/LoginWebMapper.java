@@ -1,7 +1,9 @@
 package com.kjh.auth.adapter.in.web;
 
 import com.kjh.auth.adapter.in.web.dto.FieldError;
+import com.kjh.auth.adapter.in.web.dto.LoginResponse;
 import com.kjh.auth.application.port.in.dto.LoginCommand;
+import com.kjh.auth.application.port.in.dto.LoginResult;
 import com.kjh.auth.domain.exception.InvalidLoginIdException;
 import com.kjh.auth.domain.model.LoginId;
 
@@ -24,6 +26,10 @@ final class LoginWebMapper {
         } catch (InvalidLoginIdException exception) {
             throw new ValidationException(List.of(new FieldError("loginId", "아이디는 영문과 숫자 4~20자로 입력해 주세요.")));
         }
+    }
+
+    static LoginResponse toResponse(LoginResult result) {
+        return new LoginResponse(result.accessToken(), result.refreshToken());
     }
 
     private static String requireString(Map<String, Object> body, String field, String message) {

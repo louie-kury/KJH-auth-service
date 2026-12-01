@@ -30,6 +30,7 @@ public final class LoginController {
     public ResponseEntity<SuccessResponse> login(HttpServletRequest request) {
         login.countRequest(clientIp.from(request));
         LoginResult result = login.authenticate(LoginWebMapper.toCommand(bodyReader.read(request)));
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new SuccessResponse(200, result));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(new SuccessResponse(200, LoginWebMapper.toResponse(result)));
     }
 }
