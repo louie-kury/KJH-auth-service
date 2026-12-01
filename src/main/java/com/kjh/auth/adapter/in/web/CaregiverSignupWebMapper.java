@@ -17,6 +17,7 @@ import java.util.function.Function;
 import java.util.regex.Pattern;
 
 final class CaregiverSignupWebMapper {
+    static final String BIRTH_DATE_MESSAGE = "생일은 YYYY-MM-DD 형식의 유효한 날짜로 입력해 주세요.";
     private static final Pattern DATE = Pattern.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}");
     private final Map<String, Object> body;
     private final List<FieldError> errors = new ArrayList<>();
@@ -33,8 +34,7 @@ final class CaregiverSignupWebMapper {
         String phoneNumber = parse("phoneNumber", CaregiverSignupFields::phoneNumber,
                 "전화번호는 010으로 시작하는 숫자 11자리로 입력해 주세요.");
         Gender gender = parse("gender", Gender::valueOf, "성별은 MALE, FEMALE, UNKNOWN 중 하나여야 합니다.");
-        LocalDate birthDate = parse("birthDate", value -> parseBirthDate(value, today),
-                "생일은 YYYY-MM-DD 형식의 유효한 날짜로 입력해 주세요.");
+        LocalDate birthDate = parse("birthDate", value -> parseBirthDate(value, today), BIRTH_DATE_MESSAGE);
         String address = parse("address", CaregiverSignupFields::address, "주소는 공백만으로 구성할 수 없으며 최대 255자입니다.");
         if (!Boolean.TRUE.equals(body.get("termsAgreed"))) {
             errors.add(new FieldError("termsAgreed", "약관에 동의해 주세요."));
@@ -70,11 +70,7 @@ final class CaregiverSignupWebMapper {
         if (!DATE.matcher(value).matches()) {
             throw new IllegalArgumentException("Invalid birth date format");
         }
-        LocalDate date = CaregiverSignupFields.birthDate(LocalDate.parse(value));
-        if (date.isAfter(today)) {
-            throw new IllegalArgumentException("Birth date is in the future");
-        }
-        return date;
+        return CaregiverSignupFields.birthDate(LocalDate.parse(value), today);
     }
 
     private <T> T parse(String field, Function<String, T> parser, String message) {

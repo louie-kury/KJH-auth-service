@@ -6,6 +6,7 @@ import com.kjh.auth.application.port.in.dto.CaregiverSignupResult;
 import com.kjh.auth.application.port.out.CaregiverAccountStore;
 import com.kjh.auth.application.port.out.PasswordHashPort;
 import com.kjh.auth.application.port.out.SignupEmailProofConsumer;
+import com.kjh.auth.domain.exception.InvalidBirthDateException;
 import com.kjh.auth.domain.model.Account;
 import com.kjh.auth.domain.model.Email;
 import com.kjh.auth.domain.model.Gender;
@@ -16,7 +17,10 @@ import org.mockito.ArgumentCaptor;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -37,20 +41,22 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.times;
 
 class CaregiverSignupServiceTest {
+    private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-11-29T15:30:00Z"), ZoneId.of("Asia/Seoul"));
+    private static final LocalDate TODAY_IN_SEOUL = LocalDate.of(2026, 11, 30);
     private static final String PROOF = "A".repeat(43);
     private static final String PASSWORD_HASH = "hashed-password";
     private static final Email EMAIL = new Email("Keeper@example.test");
     private static final CaregiverSignupCommand COMMAND = new CaregiverSignupCommand(
             new LoginId("PawKeeper"), "홍길동", new Nickname("모모A"), "Paws Lead 324 Walks",
-            "01012345678", Gender.FEMALE, LocalDate.of(2000, 2, 29), "서울시 테스트길 10", EMAIL, PROOF);
+            "01012345678", Gender.FEMALE, TODAY_IN_SEOUL, "서울시 테스트길 10", EMAIL, PROOF);
 
     private final SignupEmailProofConsumer proofs = mock(SignupEmailProofConsumer.class);
     private final PasswordHashPort passwords = mock(PasswordHashPort.class);
     private final CaregiverAccountStore accounts = mock(CaregiverAccountStore.class);
-    private final CaregiverSignupService signup = new CaregiverSignupService(proofs, passwords, accounts);
+    private final CaregiverSignupService signup = new CaregiverSignupService(proofs, passwords, accounts, CLOCK);
 
     @Test
-    void validatesEmailBoundProofAndConsumesOnlyAfterSaving() throws Exception {
+    void acceptsSeoulTodayAndConsumesEmailBoundProofOnlyAfterSaving() throws Exception {
         byte[] expectedHash = hashProof();
         when(proofs.claim(eq(EMAIL), aryEq(expectedHash), anyString())).thenReturn(true);
         when(passwords.hash(COMMAND.password())).thenReturn(PASSWORD_HASH);
@@ -71,10 +77,21 @@ class CaregiverSignupServiceTest {
         assertThat(account.getValue()).satisfies(created -> {
             assertThat(created.uuid()).isNotNull();
             assertThat(created.email()).isEqualTo(EMAIL);
+            assertThat(created.birthDate()).isEqualTo(TODAY_IN_SEOUL);
             assertThat(created.status()).isEqualTo("ACTIVE");
             assertThat(created.termsAgreed()).isTrue();
             assertThat(created.userType()).isEqualTo("CAREGIVER");
         });
+    }
+
+    @Test
+    void rejectsFutureBirthDateBeforeClaimingProof() {
+        var tomorrow = new CaregiverSignupCommand(
+                COMMAND.loginId(), COMMAND.name(), COMMAND.nickname(), COMMAND.password(), COMMAND.phoneNumber(),
+                COMMAND.gender(), TODAY_IN_SEOUL.plusDays(1), COMMAND.address(), COMMAND.email(), PROOF);
+
+        assertThatThrownBy(() -> signup.signup(tomorrow)).isInstanceOf(InvalidBirthDateException.class);
+        verifyNoInteractions(proofs, passwords, accounts);
     }
 
     @Test
