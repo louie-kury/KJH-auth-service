@@ -1,53 +1,53 @@
 # 인증 서비스 아키텍처
 
-상태 — 검토 초안. 기본 애플리케이션 진입점은 `com.kjh.auth.AuthApplication`이다. 이메일 인증 실행에는 Redis와 Brevo 설정이 필요하다. MySQL 연결 설정은 유지하며 Flyway 자동 실행은 현재 비활성화한다.
+이 문서는 서비스 책임, 패키지 배치와 의존 방향을 설명한다. 파일을 생성·이동하거나 서비스 경계를 변경할 때 확인한다. 실행 설정은 [README](../README.md)를 따른다.
 
 ## 확정된 구성
 
-- MSA에서 Auth Service와 User Service를 별도로 둔다. Auth Service의 내부 구조에는 헥사고날 아키텍처를 적용한다. 패키지 배치는 아래 헥사고날 패키지 구조를 따른다.
-- MySQL 영속성 구현과 이후 개발에는 Spring Data JPA를 사용한다. 엔티티와 Repository는 `adapter/out/mysql` 안에 두고 기존 애플리케이션 포트를 통해 접근하며, 도메인과 포트에 JPA 타입을 노출하지 않는다. 테스트 데이터 준비·정리와 DB 결과 검증에는 JDBC를 사용할 수 있다. 결정 배경은 [JPA 전환 ADR](adr/0002-use-jpa-for-mysql.md)을 따른다.
+- MSA에서 Auth Service와 User Service를 별도로 둔다. Auth Service 내부에는 헥사고날 아키텍처를 적용한다.
+- MySQL 영속성에는 Spring Data JPA를 사용한다. 엔티티와 Repository는 출력 어댑터에 두고 애플리케이션 포트를 통해 접근한다. 도메인과 포트에는 JPA 타입을 노출하지 않는다. 테스트 데이터 준비·정리와 DB 결과 검증에는 JDBC를 사용할 수 있다. 결정 배경은 [JPA 전환 ADR](adr/0002-use-jpa-for-mysql.md)을 따른다.
 - Auth Service는 로그인 정보를 관리한다. svc_identity의 user_profile은 닉네임과 사용자 유형을 관리하며, User Service가 관리하는 자체 프로필과 별개다.
-- 웹 클라이언트는 로그인에 성공하면 Auth Service에서 JWT를 받는다. 보호 요청의 JWT는 API Gateway가 검증하고 사용자 ID를 추출해 대상 서비스에 전달한다. 대상 서비스는 전달받은 ID로 요청 주체를 식별하고 리소스 접근 권한을 판단한다.
+- Auth Service는 로그인에 성공한 호출자에게 JWT를 발급한다. Gateway가 보호 요청의 JWT를 검증하고 사용자 ID를 대상 서비스에 전달하며, 대상 서비스는 접근 권한을 판단한다. Gateway 구현과 연동 방식은 별도 작업이다.
 
 ## 헥사고날 패키지 구조
 
-아래 구조는 신규 Java 파일 생성과 기존 파일 이동 시 따르는 배치 기준이다. 클래스명은 역할을 보여 주는 예시다. 필요한 패키지만 만들고, 테스트는 검증 대상의 운영 패키지에 맞춰 배치한다. 다른 배치가 필요하면 이유와 영향, 대상 경로를 제시해 승인받은 뒤 이 기준을 갱신한다.
+현재 코드는 `domain`, `application`, `adapter`를 최상위에 둔 계층 중심 구조다. 23번 이슈에서는 관련 코드를 기능별로 묶는 아래 목표 구조로 전환한다. 아직 소스에 적용된 구조는 아니다.
 
 ```text
 com.kjh.auth
 ├── AuthApplication.java
-├── domain
-│   ├── model
-│   └── exception
-├── application
-│   ├── exception
-│   ├── port
-│   │   ├── in
-│   │   │   └── dto
-│   │   └── out
-│   └── service
-├── adapter
-│   ├── in
-│   │   └── web
-│   │       ├── dto
-│   │       ├── mapper
-│   │       └── exception
-│   └── out
-│       ├── mysql
-│       ├── redis
-│       │   └── config
-│       ├── crypto
-│       │   └── config
-│       └── email
-└── config
+├── signup                       # 회원가입과 가입 이메일 인증
+│   ├── domain
+│   ├── application
+│   │   ├── port
+│   │   │   ├── in
+│   │   │   └── out
+│   │   └── service
+│   └── adapter
+│       ├── in
+│       │   └── web
+│       └── out
+├── login                        # 로그인과 토큰 발급
+│   ├── domain
+│   ├── application
+│   │   ├── port
+│   │   │   ├── in
+│   │   │   └── out
+│   │   └── service
+│   └── adapter
+│       ├── in
+│       │   └── web
+│       └── out
+├── account          # 여러 기능이 사용하는 계정 책임
+├── common           # 여러 기능이 사용하는 공통 책임
+└── config           # 애플리케이션 공통 설정
 ```
 
-- 컨트롤러와 HTTP 처리 보조 클래스(`ClientIp`, `LoginClientIp`, `JsonObjectBodyReader`)는 `adapter/in/web`에 직접 둔다. 웹 DTO·매퍼·예외와 HTTP 오류 매핑은 각각 `dto`, `mapper`, `exception`에 둔다.
-- JPA 엔티티·리포지토리·MySQL 전용 조회 타입(`LoginCredentialSnapshot`)은 `adapter/out/mysql`에 직접 둔다. 출력 포트가 계약에 사용하는 전용 타입은 애플리케이션이 소유한다.
-- 유스케이스 구현과 내부 협력 클래스(`SignupEmailProofToken` 등)는 `application/service`에 둔다. 도메인 불변식 위반은 `domain/exception`, 유스케이스 전제조건·처리 실패는 `application/exception`에서 정의한다.
-- 여러 계층의 Bean 조립은 최상위 `config`에 둔다. Redis 클라이언트·JWT 서명처럼 단일 어댑터 전용 설정은 해당 어댑터의 `config`에 둔다.
+트리는 계층과 의존 방향을 보여 주는 예시다. 각 기능 안에는 실제 코드가 있는 패키지만 만든다. 예를 들어 가입 컨트롤러는 `signup/adapter/in/web`, 가입 유스케이스는 `signup/application/service`에 둔다. 테스트는 검증 대상의 운영 패키지에 맞춰 배치한다.
 
-이 트리는 채택한 배치 기준이다. 기존 웹 매퍼·예외와 어댑터 전용 설정의 이동은 후속 소스 변경에서 적용한다.
+여러 기능에서 사용하는 계정 모델은 `account/domain`에 둔다. 가입·로그인 전용 포트와 유스케이스는 각 기능의 `application`에 둔다. `account/application`은 공통 계정 유스케이스가 필요할 때 만든다.
+
+계정 저장 모델·토큰 처리·공통 웹 응답의 구체적인 배치는 호출 관계와 의존 방향을 확인한 뒤 확정한다. 특정 기능에서만 쓰는 코드를 미리 공통 패키지로 옮기지 않는다. 여러 계층의 Bean 조립은 최상위 `config`에 두고, 단일 어댑터 전용 설정은 해당 어댑터에 둔다. 파일을 이동할 때는 컴포넌트·JPA 검색과 접근 제한, 테스트 영향을 함께 확인한다.
 
 | 패키지 | 책임 |
 | --- | --- |
@@ -67,24 +67,24 @@ com.kjh.auth
 
 ### 보호자 가입의 트랜잭션 경계
 
-- `CaregiverSignupService`는 Redis에서 가입 증명 처리권을 확보한 뒤 `Account`를 생성한다. 새 계정은 `ACTIVE`, `CAREGIVER`, 약관 동의 상태로 시작한다. 서비스는 저장 포트에 계정과 저장에 필요한 값, 비밀번호 해시를 전달한다.
-- `CaregiverAccountStoreAdapter`는 JPA Repository로 `account`, `login_credential`, `user_profile`을 저장하며, `TransactionTemplate`과 `REQUIRES_NEW`로 하나의 독립된 MySQL 트랜잭션을 처리한다. `JpaTransactionManager`의 커밋까지 마친 뒤 저장 포트가 정상 반환하며, 실행·커밋 실패는 어댑터에서 기존 오류로 변환한다.
-- 해싱·저장 실패 시 처리권을 해제한다. Redis 증명값은 MySQL 커밋 후 소비한다. 재시도와 소비 장애는 [보호자 가입 트랜잭션](database.md#보호자-가입-트랜잭션-auth-005)을 따른다.
+- `CaregiverSignupService`는 Redis에서 가입 증명 처리권을 확보하고 저장 포트에 계정과 저장에 필요한 값, 비밀번호 해시를 전달한다. 새 계정은 `ACTIVE`, `CAREGIVER`, 약관 동의 상태로 시작한다.
+- `CaregiverAccountStoreAdapter`는 `account`, `login_credential`, `user_profile`을 독립된 MySQL 트랜잭션에 저장한다. 저장 포트는 커밋이 완료된 뒤 정상 반환한다.
+- Redis 증명값은 MySQL 커밋 후 소비한다. 처리권·재시도·장애 처리는 [보호자 가입 트랜잭션](database.md#보호자-가입-트랜잭션-auth-005)을 따른다.
 
 이 경계는 현재 보호자 가입 구현을 설명한다. 다른 유스케이스의 트랜잭션 실행 위치와 전파 방식은 해당 작업의 원자성 요구에 따라 검토한다.
 
-## 서비스 경계 제안
+## 서비스 경계와 미결정 사항
 
 | 책임 | 제안 |
 | --- | --- |
 | 인증 수단 확인 | 인증 서비스가 자격 증명 검증과 인증 결과를 담당한다. |
-| 세션 또는 토큰 수명 | 인증 서비스가 발급, 갱신, 폐기 결과를 관리한다. Gateway에서 요청의 JWT를 검증한다. Refresh Token Rotation과 기존 토큰을 즉시 무효화할지는 팀 논의 후 정한다. Gateway의 폐기 확인 방식도 이 결정에 따른다. |
+| 세션 또는 토큰 수명 | 인증 서비스가 발급, 갱신, 폐기 결과를 관리한다. Gateway에서 요청의 JWT를 검증한다. Refresh Token Rotation과 재사용 탐지는 AUTH-003의 요구사항이며 아직 구현되지 않았다. 기존 토큰의 즉시 무효화 여부와 Gateway의 폐기 확인 방식은 팀 논의 후 정한다. |
 | 리소스 접근 | 각 리소스 서비스가 해당 서비스의 소유권과 업무 권한을 검사한다. 공통 권한의 원본과 전달 방식은 호출자와 함께 결정한다. |
 | 상태 변경 | 갱신·종료가 같은 세션에서 경합할 때의 우선순위와 원자적 변경을 보장할 저장 경계를 저장 구조 설계 시 합의한다. |
 
 ## 구조 결정에 필요한 입력
 
-- Gateway가 추출할 JWT 클레임과 값의 의미를 정한다. 로그인 아이디를 사용할지, Auth Service와 User Service가 공유하는 내부 사용자 ID를 사용할지는 팀 논의 후 확정한다.
+- Access JWT의 `sub`는 `account.uuid`다. Gateway가 검증한 사용자 ID의 전달 필드와 대상 서비스의 신뢰 조건은 연동 설계에서 정한다.
 - 각 서비스가 Gateway 경유 요청만 받을지, 서비스 간 직접 호출도 허용할지는 팀 논의 후 확정한다. 허용한 호출 경로의 신뢰 기준은 [보안 정책](security.md)에서 정한다. 배포 단위도 함께 확인한다.
 - 추가 어댑터의 세부 배치는 구현 범위에 맞춰 정한다.
 - 외부 연동이 필요한 경우에는 응답 지연·장애·재시도 시 서비스가 어떻게 동작할지 정하고, 영향을 받는 계약에 반영한다.
