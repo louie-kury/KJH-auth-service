@@ -14,6 +14,10 @@ JDK 17이 설치된 환경에서 저장소 루트에서 실행한다. Gradle Wra
 
 macOS와 Linux에서는 `sh ./gradlew bootRun`을 실행한다. 빌드와 테스트 명령은 [개발 워크플로](docs/workflow.md#로컬-검증)를 참고한다.
 
+인증 서비스는 Eureka에 `auth-service`로 등록되고 Gateway는 `lb://auth-service`로 연결한다. 로컬에서는 `http://localhost:8761/eureka/`에 접속하고 인스턴스 호스트명을 `localhost`로 등록한다. Gateway도 같은 컴퓨터에서 8080 포트로 실행한다면 인증 서비스의 `SERVER_PORT`를 다른 포트(예: `8081`)로 지정한다.
+
+`t3large`의 Docker Compose는 `EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://eureka:8761/eureka/`와 `EUREKA_INSTANCE_HOSTNAME=auth-service`를 전달한다. Gateway는 이 호스트명과 인증 서비스의 컨테이너 포트 `8080`으로 연결한다.
+
 기본 빌드는 외부 저장소 통합 테스트를 건너뛴다. Redis 인증 흐름과 MySQL·Redis 접속 검증의 실행 방법과 격리 조건은 [외부 저장소 테스트](docs/testing.md#환경과-도구-결정)를 참고한다.
 
 ### 보호자 가입 이메일 인증
