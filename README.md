@@ -59,7 +59,8 @@ Brevo HTTP API는 HTTPS로 연결한다. 운영 발송 전에 발신 주소를 �
 | --- | --- |
 | [AGENTS.md](AGENTS.md) | 프로젝트 목적, 기술 스택, 실행 안내 위치 |
 | [아키텍처](docs/architecture.md) | 실제 구조, 책임, 의존성과 상태 변경 경계 |
-| [코드 컨벤션](docs/conventions.md) | 네이밍, 포매터, 테스트, Git 규칙 |
+| [코드 컨벤션](docs/conventions.md) | 네이밍, 포매터, 테스트 |
+| [Git 및 GitHub 규칙](docs/git.md) | 브랜치, 커밋, 이슈, PR |
 | [요구사항](docs/requirements.md) | 요구사항 ID, 관찰 가능한 동작, 계약과 오류 조건 |
 | [보안](docs/security.md) | 인증·인가, 민감 데이터, 운영 설정의 출처 |
 | [워크플로](docs/workflow.md) | 계획 위치, 승인 절차, 검증 명령 |
