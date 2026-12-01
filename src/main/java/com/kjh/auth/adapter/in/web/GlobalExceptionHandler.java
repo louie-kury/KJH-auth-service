@@ -40,7 +40,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(RequestBodyTooLargeException.class)
     public ResponseEntity<ErrorResponse> requestBodyTooLarge() {
         return ResponseEntity.status(413).body(
-                new ErrorResponse(413, "REQUEST_BODY_TOO_LARGE", "요청 본문은 16 KiB 이하여야 합니다.", null));
+                new ErrorResponse(413, "REQUEST_BODY_TOO_LARGE", "요청 내용이 너무 깁니다. 내용을 줄여 다시 시도해 주세요.", null));
     }
 
     @ExceptionHandler(UntrustedSourceException.class)
@@ -74,12 +74,12 @@ public class GlobalExceptionHandler {
         return switch (error) {
             case SERVICE_UNAVAILABLE -> error(EmailVerificationErrorCode.SERVICE_UNAVAILABLE, null, 0);
             case EMAIL_VERIFICATION_PROOF_INVALID -> ResponseEntity.badRequest().body(new ErrorResponse(
-                    400, error.name(), "이메일 인증 증명값이 유효하지 않습니다. 다시 인증해 주세요.", null));
+                    400, error.name(), "이메일 인증을 확인할 수 없습니다. 이메일을 다시 인증해 주세요.", null));
             case EMAIL_VERIFICATION_EMAIL_MISMATCH -> ResponseEntity.badRequest().body(new ErrorResponse(
                     400, error.name(), "가입 이메일이 인증한 이메일과 다릅니다. 인증한 이메일로 수정하거나 변경한 이메일로 다시 인증해 주세요.", null));
-            case LOGIN_ID_ALREADY_EXISTS -> signupConflict(error, "이미 사용 중인 아이디입니다.");
-            case NICKNAME_ALREADY_EXISTS -> signupConflict(error, "이미 사용 중인 닉네임입니다.");
-            case EMAIL_ALREADY_EXISTS -> signupConflict(error, "이미 사용 중인 이메일입니다.");
+            case LOGIN_ID_ALREADY_EXISTS -> signupConflict(error, "이미 사용 중인 아이디입니다. 다른 아이디를 입력해 주세요.");
+            case NICKNAME_ALREADY_EXISTS -> signupConflict(error, "이미 사용 중인 닉네임입니다. 다른 닉네임을 입력해 주세요.");
+            case EMAIL_ALREADY_EXISTS -> signupConflict(error, "이미 사용 중인 이메일입니다. 다른 이메일을 입력해 주세요.");
         };
     }
 
@@ -95,7 +95,7 @@ public class GlobalExceptionHandler {
         }
         LOGGER.error("Unexpected request processing failure ({})", exception.getClass().getSimpleName());
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(
-                new ErrorResponse(500, "INTERNAL_SERVER_ERROR", "일시적으로 요청을 처리할 수 없습니다.", null));
+                new ErrorResponse(500, "INTERNAL_SERVER_ERROR", "일시적으로 요청을 처리할 수 없습니다. 잠시 후 다시 시도해 주세요.", null));
     }
 
     private static ResponseEntity<ErrorResponse> error(EmailVerificationErrorCode error,

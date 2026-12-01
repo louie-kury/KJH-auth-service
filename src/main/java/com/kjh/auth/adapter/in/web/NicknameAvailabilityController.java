@@ -1,5 +1,7 @@
 package com.kjh.auth.adapter.in.web;
 
+import com.kjh.auth.adapter.in.web.docs.NicknameAvailabilityApiDocumentation;
+
 import com.kjh.auth.adapter.in.web.dto.FieldError;
 import com.kjh.auth.adapter.in.web.dto.SuccessResponse;
 import com.kjh.auth.application.port.in.NicknameAvailabilityUseCase;
@@ -25,11 +27,12 @@ public final class NicknameAvailabilityController {
         this.bodyReader = new JsonObjectBodyReader(json);
     }
 
+    @NicknameAvailabilityApiDocumentation
     @PostMapping("/api/v1/auth/signup/nickname/check")
     public SuccessResponse check(HttpServletRequest request) {
         Object rawNickname = bodyReader.read(request).get("nickname");
         if (!(rawNickname instanceof String value)) {
-            throw new ValidationException(List.of(new FieldError("nickname", "닉네임을 문자열로 입력해 주세요.")));
+            throw new ValidationException(List.of(new FieldError("nickname", "닉네임을 입력해 주세요.")));
         }
         Nickname nickname;
         try {

@@ -104,7 +104,7 @@ class LoginIdAvailabilityControllerTest {
                 .andExpect(status().is(413))
                 .andExpect(jsonPath("$.code").value(413))
                 .andExpect(jsonPath("$.errorCode").value("REQUEST_BODY_TOO_LARGE"))
-                .andExpect(jsonPath("$.message").value("요청 본문은 16 KiB 이하여야 합니다."))
+                .andExpect(jsonPath("$.message").value("요청 내용이 너무 깁니다. 내용을 줄여 다시 시도해 주세요."))
                 .andExpect(jsonPath("$.details").doesNotHaveJsonPath());
         verifyNoInteractions(availability);
     }

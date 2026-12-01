@@ -1,5 +1,7 @@
 package com.kjh.auth.adapter.in.web;
 
+import com.kjh.auth.adapter.in.web.docs.JwksApiDocumentation;
+
 import com.kjh.auth.application.port.in.JwtPublicKeys;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -16,6 +18,7 @@ public final class JwksController {
         this.keys = keys;
     }
 
+    @JwksApiDocumentation
     @GetMapping("/.well-known/jwks.json")
     public Map<String, Object> jwks() {
         return keys.publicJwks();

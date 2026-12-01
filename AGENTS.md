@@ -13,9 +13,9 @@ Spring Boot 4.1.2, JDK 17, Gradle 8.14.3, MySQL 8.4.13, Redis 8.2.11을 사용�
 - 비밀값과 민감 데이터를 코드, 로그, 커밋에 노출하지 않는다.
 - 변경 범위에 맞게 검증하고 실행 결과와 제약을 한국어로 보고한다.
 
-## 역할과 위임
+## 작업 방식
 
-현재 대화 세션이 사용자 소통·작업 배정·단계 판정을 담당한다. 역할과 검토 절차는 [개발 워크플로](docs/workflow.md)를 따른다.
+현재 대화 세션의 단일 에이전트가 사용자 소통부터 검증과 결과 보고까지 수행한다. 작업 절차는 [개발 워크플로](docs/workflow.md)를 따른다.
 
 ## 작업별 문서
 
@@ -28,5 +28,5 @@ Spring Boot 4.1.2, JDK 17, Gradle 8.14.3, MySQL 8.4.13, Redis 8.2.11을 사용�
 | 저장소, 스키마, 마이그레이션 변경 | [데이터베이스](docs/database.md) |
 | 공개 인터페이스, 요청·응답, 오류 계약 변경 | [API 계약](docs/api.md) |
 | 테스트 작성, 실행, fixture 변경 | [테스트](docs/testing.md) |
-| 계획, 위임, 검증 | [개발 워크플로](docs/workflow.md) |
+| 계획, 구현, 검증 | [개발 워크플로](docs/workflow.md) |
 | 브랜치, 커밋, 이슈, PR | [Git 규칙](docs/git.md). 이슈 작성·PR 작성·PR 리뷰는 [작업별 지침](.agents/skills/github-workflow/SKILL.md)에서 해당 참조만 읽는다. |

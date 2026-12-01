@@ -51,7 +51,7 @@ JWT 설정을 활성화하면 `200 OK` 응답 본문에 표준 JWKS 객체인 `{
 
 ## 가입 API 공통 요청 본문 제한
 
-보호자 회원가입, 아이디·닉네임 중복 확인, 이메일 인증번호 발송·검증의 요청 본문은 최대 16 KiB(16,384바이트)다. `Content-Length`가 없어도 서버는 JSON을 파싱하기 전에 실제로 읽은 바이트 수로 한도를 확인한다. 초과 시 `413 Content Too Large`를 반환한다. 오류 본문의 `errorCode`는 `REQUEST_BODY_TOO_LARGE`, `message`는 `요청 본문은 16 KiB 이하여야 합니다.`이며 `details`는 생략한다.
+보호자 회원가입, 아이디·닉네임 중복 확인, 이메일 인증번호 발송·검증의 요청 본문은 최대 16 KiB(16,384바이트)다. `Content-Length`가 없어도 서버는 JSON을 파싱하기 전에 실제로 읽은 바이트 수로 한도를 확인한다. 초과 시 `413 Content Too Large`를 반환한다. 오류 본문의 `errorCode`는 `REQUEST_BODY_TOO_LARGE`, `message`는 `요청 내용이 너무 깁니다. 내용을 줄여 다시 시도해 주세요.`이며 `details`는 생략한다.
 
 ## 보호자 회원가입 (AUTH-005)
 
@@ -206,7 +206,7 @@ JWT 설정을 활성화하면 `200 OK` 응답 본문에 표준 JWKS 객체인 `{
 - 본문의 `code`는 실제 HTTP 상태와 일치한다. 프런트엔드의 오류 분기는 `errorCode`를 사용한다.
 - 필드별 유효성 오류는 `VALIDATION_FAILED`로 반환하고 오류가 한 개여도 `details` 배열에 `field`와 `message`를 포함한다. 식별 가능한 모든 필드 오류를 수집한다.
 - 비즈니스 오류와 필드를 식별할 수 없는 잘못된 JSON에는 `details`를 생략한다.
-- 두 API에서 기존·탈퇴 계정의 이메일은 `409 EMAIL_ALREADY_EXISTS`로 거부한다. `message`는 `이미 사용 중인 이메일입니다.`이며 `details`는 생략한다.
+- 두 API에서 기존·탈퇴 계정의 이메일은 `409 EMAIL_ALREADY_EXISTS`로 거부한다. `message`는 `이미 사용 중인 이메일입니다. 다른 이메일을 입력해 주세요.`이며 `details`는 생략한다.
 - `rejectedValue`는 기본 생략한다. 비밀번호·인증번호·가입 증명값 등 민감한 입력은 포함하지 않는다. 내부 예외나 DB 오류를 응답에 노출하지 않는다.
 
 ### 이메일 인증번호 발송
@@ -264,7 +264,7 @@ Content-Type: application/json
 {
   "code": 400,
   "errorCode": "VALIDATION_FAILED",
-  "message": "요청값이 올바르지 않습니다.",
+  "message": "입력한 정보를 다시 확인해 주세요.",
   "details": [
     {
       "field": "email",
@@ -362,7 +362,7 @@ Content-Type: application/json
 {
   "code": 400,
   "errorCode": "VERIFICATION_CODE_MISMATCH",
-  "message": "인증번호가 일치하지 않습니다."
+  "message": "인증번호가 일치하지 않습니다. 확인 후 다시 입력해 주세요."
 }
 ```
 
@@ -410,7 +410,7 @@ Content-Type: application/json
 {
   "code": 403,
   "errorCode": "REQUEST_SOURCE_UNTRUSTED",
-  "message": "요청 출처를 확인할 수 없습니다."
+  "message": "요청을 확인할 수 없습니다. 잠시 후 다시 시도해 주세요."
 }
 ```
 
@@ -425,11 +425,13 @@ Content-Type: application/json
 }
 ```
 
-JSON 이외의 요청은 `415 Unsupported Media Type`과 공통 오류 본문을 반환한다. `errorCode`는 `UNSUPPORTED_MEDIA_TYPE`, `message`는 `Content-Type은 application/json이어야 합니다.`다. 검증 요청은 IP 제한 확인 후 미디어 타입과 본문을 검사한다.
+JSON 이외의 요청은 `415 Unsupported Media Type`과 공통 오류 본문을 반환한다. `errorCode`는 `UNSUPPORTED_MEDIA_TYPE`, `message`는 `요청 형식이 올바르지 않습니다. 다시 시도해 주세요.`다. 검증 요청은 IP 제한 확인 후 미디어 타입과 본문을 검사한다.
 
 ### 문서 작성 참고
 
-상태 코드별 응답·헤더·예시 구분은 OpenAPI와 Swagger 공식 가이드를 참고한다. 현재 계약은 이 Markdown 문서에 기록하며 기계 판독용 OpenAPI 파일은 아직 제공하지 않는다. [OpenAPI Responses Object](https://spec.openapis.org/oas/v3.1.2.html#responses-object) · [Swagger 응답 작성 가이드](https://swagger.io/docs/specification/v3_0/describing-responses/) · [Swagger 예시 작성 가이드](https://swagger.io/docs/specification/v3_0/adding-examples/)
+현재 계약은 이 Markdown 문서에 기록하며, 실행 중인 애플리케이션에서 Swagger UI와 기계 판독용 OpenAPI JSON을 제공한다. 두 기능은 기본 비활성화 상태이며 [활성화 방법과 조회 주소](../README.md#swagger-ui와-openapi)를 따른다. 생성 문서에는 `/api/v1/auth/**` API와 `/.well-known/jwks.json` 조회를 포함한다. 로그인과 JWKS 명세는 로그인 기능이 비활성화된 경우에도 문서에 표시되지만, 실제 경로는 `AUTH_LOGIN_JWT_ENABLED=true`와 로그인 실행 설정을 갖춘 경우에만 등록된다.
+
+상태 코드별 응답·헤더·예시 구분은 OpenAPI와 Swagger 공식 가이드를 참고한다. [OpenAPI Responses Object](https://spec.openapis.org/oas/v3.1.2.html#responses-object) · [Swagger 응답 작성 가이드](https://swagger.io/docs/specification/v3_0/describing-responses/) · [Swagger 예시 작성 가이드](https://swagger.io/docs/specification/v3_0/adding-examples/)
 
 ## Gateway 내부 인터페이스
 

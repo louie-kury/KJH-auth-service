@@ -1,5 +1,8 @@
 package com.kjh.auth.adapter.in.web;
 
+import com.kjh.auth.adapter.in.web.docs.SignupEmailCodeApiDocumentation;
+import com.kjh.auth.adapter.in.web.docs.SignupEmailVerifyApiDocumentation;
+import com.kjh.auth.adapter.in.web.docs.SignupEmailProofRevokeApiDocumentation;
 import com.kjh.auth.adapter.in.web.dto.SuccessResponse;
 import com.kjh.auth.adapter.in.web.dto.FieldError;
 
@@ -41,6 +44,7 @@ public final class SignupEmailVerificationController {
         this.bodyReader = new JsonObjectBodyReader(json);
     }
 
+    @SignupEmailCodeApiDocumentation
     @PostMapping(path = "/code")
     public ResponseEntity<?> send(HttpServletRequest request) {
         String ip = clientIp.from(request);
@@ -52,6 +56,7 @@ public final class SignupEmailVerificationController {
         return ResponseEntity.accepted().body(new SuccessResponse(202, null));
     }
 
+    @SignupEmailVerifyApiDocumentation
     @PostMapping(path = "/verify")
     public ResponseEntity<?> verify(HttpServletRequest request) {
         String ip = clientIp.from(request);
@@ -65,6 +70,7 @@ public final class SignupEmailVerificationController {
                 .body(new SuccessResponse(200, Map.of("emailVerificationProof", proof)));
     }
 
+    @SignupEmailProofRevokeApiDocumentation
     @PostMapping(path = "/proof/revoke")
     public ResponseEntity<?> revokeProof(HttpServletRequest request) {
         if (clientIp.from(request) == null) {
@@ -73,7 +79,7 @@ public final class SignupEmailVerificationController {
         Object rawProof = bodyReader.read(request).get("emailVerificationProof");
         if (!(rawProof instanceof String proof)) {
             throw new ValidationException(List.of(
-                    new FieldError("emailVerificationProof", "필수 항목을 문자열로 입력해 주세요.")));
+                    new FieldError("emailVerificationProof", "필수 항목을 입력해 주세요.")));
         }
         verification.revokeProof(proof);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new SuccessResponse(200, null));

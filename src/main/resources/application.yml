@@ -1,5 +1,6 @@
 server:
   forward-headers-strategy: none
+  port: 8080
 spring:
   config:
     import: optional:file:.env[.properties]
@@ -34,10 +35,19 @@ spring:
       include-binding-errors: never
   jackson:
     time-zone: Asia/Seoul
+springdoc:
+  override-with-generic-response: false
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+  paths-to-match:
+    - /api/v1/auth/**
+    - /.well-known/jwks.json
 logging:
   level:
-    org.hibernate.orm.jdbc.error: 'OFF'
-    org.hibernate.orm.jdbc.warn: 'OFF'
+    org.hibernate.orm.jdbc.error: "OFF"
+    org.hibernate.orm.jdbc.warn: "OFF"
   pattern:
     dateformat: yyyy-MM-dd'T'HH:mm:ss.SSSXXX,Asia/Seoul
 auth:

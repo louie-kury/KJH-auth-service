@@ -131,7 +131,7 @@ class SignupEmailVerificationControllerTest {
                         .isEqualTo(error.name());
                 if (error == Error.EMAIL_ALREADY_EXISTS) {
                     assertThat(JsonPath.<String>read(response.getContentAsString(), "$.message"))
-                            .isEqualTo("이미 사용 중인 이메일입니다.");
+                            .isEqualTo("이미 사용 중인 이메일입니다. 다른 이메일을 입력해 주세요.");
                 }
                 assertThat(response.getContentAsString()).doesNotContain("details");
                 assertThat(response.getHeader("Retry-After")).isNull();

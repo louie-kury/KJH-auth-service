@@ -33,7 +33,7 @@ final class CaregiverSignupWebMapper {
         String password = parsePassword(loginId);
         String phoneNumber = parse("phoneNumber", CaregiverSignupFields::phoneNumber,
                 "전화번호는 010으로 시작하는 숫자 11자리로 입력해 주세요.");
-        Gender gender = parse("gender", Gender::valueOf, "성별은 MALE, FEMALE, UNKNOWN 중 하나여야 합니다.");
+        Gender gender = parse("gender", Gender::valueOf, "성별을 확인해 주세요.");
         LocalDate birthDate = parse("birthDate", value -> parseBirthDate(value, today), BIRTH_DATE_MESSAGE);
         String address = parse("address", CaregiverSignupFields::address, "주소는 공백만으로 구성할 수 없으며 최대 255자입니다.");
         if (!Boolean.TRUE.equals(body.get("termsAgreed"))) {
@@ -90,7 +90,7 @@ final class CaregiverSignupWebMapper {
         if (body.get(field) instanceof String value) {
             return value;
         }
-        errors.add(new FieldError(field, "필수 항목을 문자열로 입력해 주세요."));
+        errors.add(new FieldError(field, "필수 항목을 입력해 주세요."));
         return null;
     }
 }
