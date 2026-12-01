@@ -1,5 +1,7 @@
 package com.kjh.auth.adapter.in.web;
 
+import com.kjh.auth.adapter.in.web.docs.CaregiverSignupApiDocumentation;
+
 import com.kjh.auth.adapter.in.web.dto.CaregiverSignupResponse;
 import com.kjh.auth.adapter.in.web.dto.SuccessResponse;
 import com.kjh.auth.application.port.in.CaregiverSignupUseCase;
@@ -28,6 +30,7 @@ public final class CaregiverSignupController {
         this.clock = clock;
     }
 
+    @CaregiverSignupApiDocumentation
     @PostMapping("/api/v1/auth/signup/caregiver")
     @ResponseStatus(HttpStatus.CREATED)
     public SuccessResponse signup(HttpServletRequest request) {

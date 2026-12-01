@@ -1,5 +1,6 @@
 package com.kjh.auth.adapter.in.web;
 
+import com.kjh.auth.adapter.in.web.docs.LoginApiDocumentation;
 import com.kjh.auth.adapter.in.web.dto.SuccessResponse;
 import com.kjh.auth.application.port.in.LoginUseCase;
 import com.kjh.auth.application.port.in.dto.LoginResult;
@@ -26,6 +27,7 @@ public final class LoginController {
         this.clientIp = new LoginClientIp(trustedPeers);
     }
 
+    @LoginApiDocumentation
     @PostMapping("/api/v1/auth/login")
     public ResponseEntity<SuccessResponse> login(HttpServletRequest request) {
         login.countRequest(clientIp.from(request));

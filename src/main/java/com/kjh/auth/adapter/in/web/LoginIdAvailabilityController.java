@@ -1,5 +1,7 @@
 package com.kjh.auth.adapter.in.web;
 
+import com.kjh.auth.adapter.in.web.docs.LoginIdAvailabilityApiDocumentation;
+
 import com.kjh.auth.adapter.in.web.dto.FieldError;
 import com.kjh.auth.adapter.in.web.dto.SuccessResponse;
 import com.kjh.auth.application.port.in.LoginIdAvailabilityUseCase;
@@ -25,11 +27,12 @@ public final class LoginIdAvailabilityController {
         this.bodyReader = new JsonObjectBodyReader(json);
     }
 
+    @LoginIdAvailabilityApiDocumentation
     @PostMapping("/api/v1/auth/signup/login-id/check")
     public SuccessResponse check(HttpServletRequest request) {
         Object rawLoginId = bodyReader.read(request).get("loginId");
         if (!(rawLoginId instanceof String value)) {
-            throw new ValidationException(List.of(new FieldError("loginId", "아이디를 문자열로 입력해 주세요.")));
+            throw new ValidationException(List.of(new FieldError("loginId", "아이디를 입력해 주세요.")));
         }
         LoginId loginId;
         try {

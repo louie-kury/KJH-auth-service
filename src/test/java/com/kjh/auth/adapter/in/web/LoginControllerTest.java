@@ -65,17 +65,20 @@ class LoginControllerTest {
     @Test
     void rejectsInvalidInputAfterCountingTrustedRequests() throws Exception {
         mvc.perform(request(MediaType.APPLICATION_JSON, "{"))
-                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errorCode").value("VALIDATION_FAILED"));
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errorCode").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.message").value("입력한 정보를 다시 확인해 주세요."));
         mvc.perform(request(MediaType.APPLICATION_JSON, """
                         {"loginId":"bad","password":12}
                         """))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errorCode").value("VALIDATION_FAILED"));
         mvc.perform(request(MediaType.APPLICATION_JSON, " ".repeat(16 * 1024 + 1)))
                 .andExpect(status().isPayloadTooLarge())
-                .andExpect(jsonPath("$.errorCode").value("REQUEST_BODY_TOO_LARGE"));
+                .andExpect(jsonPath("$.errorCode").value("REQUEST_BODY_TOO_LARGE"))
+                .andExpect(jsonPath("$.message").value("요청 내용이 너무 깁니다. 내용을 줄여 다시 시도해 주세요."));
         mvc.perform(request(MediaType.TEXT_PLAIN, VALID_BODY))
                 .andExpect(status().isUnsupportedMediaType())
-                .andExpect(jsonPath("$.errorCode").value("UNSUPPORTED_MEDIA_TYPE"));
+                .andExpect(jsonPath("$.errorCode").value("UNSUPPORTED_MEDIA_TYPE"))
+                .andExpect(jsonPath("$.message").value("요청 형식이 올바르지 않습니다. 다시 시도해 주세요."));
 
         verify(rateLimit, times(4)).retryAfterSeconds(CLIENT_IP);
         verifyNoInteractions(credentials, signer, finalization);
