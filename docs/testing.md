@@ -160,7 +160,7 @@ Git Bash에서 실행한다.
 - `JpaLookupIntegrationTests`는 실제 JPA 조회로 이메일·아이디·닉네임의 비교 기준과 로그인 자격 증명·상태 조회를 검증한다. 로그인 조회가 계정 ID·UUID·비밀번호 해시·로그인 가능 여부만 단일 SELECT로 읽는지도 확인한다.
 - 같은 테스트에서 격리 DB의 `account.status` 콜레이션을 `utf8mb4_0900_bin`과 `utf8mb4_0900_ai_ci`로 각각 바꾸고, `Active` 상태의 조회·커밋 결과가 기존 SQL 판정과 일치하는지 확인한다. 테스트 후 V1의 `utf8mb4_0900_bin`으로 복원하므로 테이블 변경 권한이 필요하며 전용 테스트 DB에서만 실행한다.
 - `MysqlLoginCredentialCommitIntegrationTests`는 JPA 커밋·재검증, 갱신 실패 시 롤백과 잠금 해제, 동시 재해싱과 계정·자격 증명 변경 경합을 검증한다. 실패 주입용 트리거를 생성하므로 테스트 계정에 `TRIGGER` 권한이 필요하다. 바이너리 로그가 활성화된 전용 테스트 MySQL은 시작 시 `--log-bin-trust-function-creators=1`을 지정한다. 운영 설정에 적용하지 않는다.
-- `LoginIntegrationTests`는 MySQL과 Redis를 사용해 로그인 HTTP 계약과 토큰 저장을 검증한다. Redis 8.2.11 전용 인스턴스의 로컬 포트를 `AUTH001_TEST_REDIS_PORT`에 설정한다. 서명 키는 테스트에서 생성·정리한다.
+- `LoginIntegrationTests`는 MySQL과 Redis를 사용해 로그인 HTTP 계약과 토큰 저장을 검증한다. Redis 8.2.11 전용 인스턴스의 로컬 포트를 `AUTH001_TEST_REDIS_PORT`에 설정한다. 가입 메일 발송 Bean은 테스트에서 대체하므로 Brevo API 키와 발신 주소가 필요 없다. 서명 키는 테스트에서 생성·정리한다.
 
 Windows PowerShell에서 준비한 MySQL 포트를 설정한 뒤 저장소 테스트를 실행한다.
 
