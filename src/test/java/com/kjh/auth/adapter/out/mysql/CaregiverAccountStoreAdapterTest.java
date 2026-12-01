@@ -2,7 +2,7 @@ package com.kjh.auth.adapter.out.mysql;
 
 import com.kjh.auth.application.exception.CaregiverSignupException;
 import com.kjh.auth.application.exception.CaregiverSignupException.Error;
-import com.kjh.auth.application.port.in.dto.CaregiverSignupCommand;
+import com.kjh.auth.domain.model.Account;
 import com.kjh.auth.domain.model.Email;
 import com.kjh.auth.domain.model.Gender;
 import com.kjh.auth.domain.model.LoginId;
@@ -27,6 +27,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 class CaregiverAccountStoreAdapterTest {
+    private static final LoginId LOGIN_ID = new LoginId("User123");
+    private static final Nickname NICKNAME = new Nickname("Nickname");
+
     private final AccountRepository accounts = mock(AccountRepository.class);
     private final LoginCredentialRepository credentials = mock(LoginCredentialRepository.class);
     private final UserProfileRepository profiles = mock(UserProfileRepository.class);
@@ -45,22 +48,24 @@ class CaregiverAccountStoreAdapterTest {
 
     @Test
     void returnsOnlyAfterAllWritesAndTransactionCommit() {
-        var result = store().save(command(), "test-password-hash");
+        var account = newAccount();
+        var result = store().save(account, LOGIN_ID, NICKNAME, "test-password-hash");
 
         var order = inOrder(accounts, credentials, profiles, transactions);
         order.verify(accounts).save(any(AccountEntity.class));
         order.verify(credentials).save(any(LoginCredentialEntity.class));
         order.verify(profiles).save(any(UserProfileEntity.class));
         order.verify(transactions).commit(status);
-        assertThat(result.loginId()).isEqualTo("User123");
-        assertThat(result.nickname()).isEqualTo("Nickname");
+        assertThat(result.uuid()).isEqualTo(account.uuid().toString());
+        assertThat(result.loginId()).isEqualTo(LOGIN_ID.value());
+        assertThat(result.nickname()).isEqualTo(NICKNAME.value());
     }
 
     @Test
     void translatesFailureFromCommitInsteadOfReturningSignupSuccess() {
         doThrow(new TransactionSystemException("test commit failure")).when(transactions).commit(status);
 
-        assertThatThrownBy(() -> store().save(command(), "test-password-hash"))
+        assertThatThrownBy(() -> store().save(newAccount(), LOGIN_ID, NICKNAME, "test-password-hash"))
                 .isInstanceOfSatisfying(CaregiverSignupException.class,
                         exception -> assertThat(exception.error()).isEqualTo(Error.SERVICE_UNAVAILABLE));
     }
@@ -75,14 +80,13 @@ class CaregiverAccountStoreAdapterTest {
         var duplicate = new SQLException("Duplicate entry 'test' for key 'svc_identity." + key + "'", "23000", 1062);
         doThrow(new TransactionSystemException("test commit failure", duplicate)).when(transactions).commit(status);
 
-        assertThatThrownBy(() -> store().save(command(), "test-password-hash"))
+        assertThatThrownBy(() -> store().save(newAccount(), LOGIN_ID, NICKNAME, "test-password-hash"))
                 .isInstanceOfSatisfying(CaregiverSignupException.class,
                         exception -> assertThat(exception.error()).isEqualTo(expected));
     }
 
-    private static CaregiverSignupCommand command() {
-        return new CaregiverSignupCommand(new LoginId("User123"), "홍길동", new Nickname("Nickname"),
-                "Paws Lead 324 Walks", "01012345678", Gender.UNKNOWN, LocalDate.of(2000, 1, 1),
-                "Test Address", new Email("user@example.test"), "test-proof");
+    private static Account newAccount() {
+        return Account.newCaregiver(new Email("user@example.test"), "홍길동", "01012345678",
+                Gender.UNKNOWN, LocalDate.of(2000, 1, 1), "Test Address");
     }
 }

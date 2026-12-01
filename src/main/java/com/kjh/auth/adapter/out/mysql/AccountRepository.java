@@ -14,7 +14,7 @@ public interface AccountRepository extends JpaRepository<AccountEntity, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             select account from AccountEntity account
-            where account.id = :accountId and account.status = 'ACTIVE' and account.deletedAt is null
+            where account.id = :accountId
             """)
     Optional<AccountEntity> findByIdForUpdate(@Param("accountId") Long accountId);
 }

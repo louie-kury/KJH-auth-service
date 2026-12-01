@@ -124,7 +124,7 @@ class JpaLookupIntegrationTests {
         var credential = credentials.findByLoginId(new LoginId(loginId.toLowerCase(Locale.ROOT))).orElseThrow();
         assertThat(statements).hasSize(1);
         String sql = statements.get(0).toLowerCase(Locale.ROOT);
-        assertThat(sql.substring(0, sql.indexOf(" from ")).split(",")).hasSize(4);
+        assertThat(sql.substring(0, sql.indexOf(" from ")).split(",")).hasSize(5);
         assertThat(credential.accountId()).isEqualTo(accountId);
         assertThat(credential.accountUuid()).isEqualTo(uuid);
         assertThat(credential.passwordHash()).isEqualTo("Original-Hash");

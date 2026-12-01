@@ -8,6 +8,7 @@ import com.kjh.auth.application.port.in.dto.CaregiverSignupResult;
 import com.kjh.auth.application.port.out.CaregiverAccountStore;
 import com.kjh.auth.application.port.out.PasswordHashPort;
 import com.kjh.auth.application.port.out.SignupEmailProofConsumer;
+import com.kjh.auth.domain.model.Account;
 
 import java.util.UUID;
 
@@ -36,7 +37,9 @@ public final class CaregiverSignupService implements CaregiverSignupUseCase {
         }
         CaregiverSignupResult result;
         try {
-            result = accounts.save(command, passwords.hash(command.password()));
+            Account account = Account.newCaregiver(command.email(), command.name(), command.phoneNumber(),
+                    command.gender(), command.birthDate(), command.address());
+            result = accounts.save(account, command.loginId(), command.nickname(), passwords.hash(command.password()));
         } catch (RuntimeException exception) {
             proofs.release(proofHash, owner);
             throw exception;

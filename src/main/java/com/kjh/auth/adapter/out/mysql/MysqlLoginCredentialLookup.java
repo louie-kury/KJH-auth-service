@@ -1,6 +1,7 @@
 package com.kjh.auth.adapter.out.mysql;
 
 import com.kjh.auth.application.port.out.LoginCredentialLookup;
+import com.kjh.auth.domain.model.Account;
 import com.kjh.auth.domain.model.LoginId;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,7 +24,8 @@ public final class MysqlLoginCredentialLookup implements LoginCredentialLookup {
         try {
             return credentials.findForLogin(loginId.value())
                     .map(credential -> new Credential(credential.accountId(), UUID.fromString(credential.accountUuid()),
-                            credential.passwordHash(), credential.eligible()));
+                            credential.passwordHash(),
+                            Account.canLogin(credential.matchesActiveStatus(), credential.deletedAt())));
         } catch (DataAccessException exception) {
             LOGGER.warn("Login credential lookup failed ({})", exception.getClass().getSimpleName());
             throw new UnavailableException(exception);

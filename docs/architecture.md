@@ -67,9 +67,9 @@ com.kjh.auth
 
 ### 보호자 가입의 트랜잭션 경계
 
-- `CaregiverSignupService`는 Redis 가입 증명값 소비, 비밀번호 해싱, 가입 저장 순서를 조율한다.
+- `CaregiverSignupService`는 Redis에서 가입 증명 처리권을 확보한 뒤 `Account`를 생성한다. 새 계정은 `ACTIVE`, `CAREGIVER`, 약관 동의 상태로 시작한다. 서비스는 저장 포트에 계정과 저장에 필요한 값, 비밀번호 해시를 전달한다.
 - `CaregiverAccountStoreAdapter`는 JPA Repository로 `account`, `login_credential`, `user_profile`을 저장하며, `TransactionTemplate`과 `REQUIRES_NEW`로 하나의 독립된 MySQL 트랜잭션을 처리한다. `JpaTransactionManager`의 커밋까지 마친 뒤 저장 포트가 정상 반환하며, 실행·커밋 실패는 어댑터에서 기존 오류로 변환한다.
-- Redis 증명값 소비는 MySQL 트랜잭션에 포함되지 않는다. 소비 후 저장 실패 시에는 [보호자 가입 트랜잭션](database.md#보호자-가입-트랜잭션-auth-005)의 정책에 따라 재인증한다.
+- 해싱·저장 실패 시 처리권을 해제한다. Redis 증명값은 MySQL 커밋 후 소비한다. 재시도와 소비 장애는 [보호자 가입 트랜잭션](database.md#보호자-가입-트랜잭션-auth-005)을 따른다.
 
 이 경계는 현재 보호자 가입 구현을 설명한다. 다른 유스케이스의 트랜잭션 실행 위치와 전파 방식은 해당 작업의 원자성 요구에 따라 검토한다.
 
