@@ -1,7 +1,7 @@
 package com.kjh.auth.adapter.out.mysql;
 
 import com.kjh.auth.application.port.out.LoginCredentialCommit;
-import com.kjh.auth.application.service.LoginCredentialVerifier.VerifiedCredentials;
+import com.kjh.auth.application.port.out.LoginCredentialCommit.CommitRequest;
 import com.kjh.auth.domain.model.Account;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,7 +26,7 @@ public final class MysqlLoginCredentialCommit implements LoginCredentialCommit {
     }
 
     @Override
-    public boolean commit(VerifiedCredentials verified) {
+    public boolean commit(CommitRequest verified) {
         try {
             Boolean committed = transaction.execute(status -> {
                 AccountEntity account = accounts.findByIdForUpdate(verified.accountId()).orElse(null);

@@ -3,7 +3,7 @@ package com.kjh.auth.adapter.out.mysql;
 import com.kjh.auth.domain.model.Email;
 import com.kjh.auth.domain.model.LoginId;
 import com.kjh.auth.domain.model.Nickname;
-import com.kjh.auth.application.service.LoginCredentialVerifier.VerifiedCredentials;
+import com.kjh.auth.application.port.out.LoginCredentialCommit.CommitRequest;
 import org.flywaydb.core.Flyway;
 import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.AfterAll;
@@ -161,7 +161,7 @@ class JpaLookupIntegrationTests {
             assertThat(existingSqlResult).isEqualTo(expected);
             assertThat(credentials.findByLoginId(new LoginId(loginId)).orElseThrow().eligible())
                     .isEqualTo(existingSqlResult);
-            assertThat(credentialCommit.commit(new VerifiedCredentials(accountId, uuid, "Original-Hash", null)))
+            assertThat(credentialCommit.commit(new CommitRequest(accountId, uuid, "Original-Hash", null)))
                     .isEqualTo(existingSqlResult);
         } finally {
             jdbc.execute("""
