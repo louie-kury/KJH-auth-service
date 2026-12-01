@@ -51,7 +51,7 @@ public final class AuthApiSchemas {
     @Schema(name = "EmailProofRevokeRequest", requiredProperties = {"emailVerificationProof"})
     public record EmailProofRevokeRequest(
             @Schema(description = "검증 응답의 증명을 변경 없이 전달. 32바이트의 정규 URL-safe Base64(패딩 없음). "
-                    + "예시는 가상 값", pattern = "^[A-Za-z0-9_-]{43}$",
+                    + "예시는 가상 값", pattern = "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$",
                     example = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA") String emailVerificationProof) {
     }
 
@@ -77,7 +77,7 @@ public final class AuthApiSchemas {
             @Schema(description = "발송 요청과 같은 이메일 정규화·검증 기준", example = "user@example.com") String email,
             @Schema(description = "검증 응답에서 받은 일회용 증명. 인증 이메일·보호자 가입 목적에 묶이며 10분 유효. "
                     + "정규 URL-safe Base64를 변경 없이 전달. 예시는 가상 값",
-                    pattern = "^[A-Za-z0-9_-]{43}$",
+                    pattern = "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$",
                     example = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA") String emailVerificationProof) {
     }
 

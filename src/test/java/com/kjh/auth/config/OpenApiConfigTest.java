@@ -24,6 +24,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
+import java.util.Base64;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -163,6 +165,31 @@ class OpenApiConfigTest {
                             .andExpect(jsonPath("$.components.schemas.EmailCodeRequest.properties.email.example").value("user@example.com"))
                             .andExpect(jsonPath("$.components.schemas.EmailVerifyRequest.properties.code.example").value("012345"));
                 });
+    }
+
+    @Test
+    void documentsCanonicalProofTokensAndLoginRetryTime() {
+        contextRunner.withPropertyValues("springdoc.api-docs.enabled=true").run(context -> {
+            assertThat(context).hasNotFailed();
+            var result = MockMvcBuilders.webAppContextSetup(context).build()
+                    .perform(get("/v3/api-docs")).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['429'].headers['Retry-After'].schema.example")
+                            .value(10))
+                    .andReturn().getResponse().getContentAsString();
+
+            String alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+            for (String schema : List.of("CaregiverSignupRequest", "EmailProofRevokeRequest")) {
+                String expression = com.jayway.jsonpath.JsonPath.read(result,
+                        "$.components.schemas." + schema + ".properties.emailVerificationProof.pattern");
+                Pattern pattern = Pattern.compile(expression);
+                for (char last : alphabet.toCharArray()) {
+                    String token = "A".repeat(42) + last;
+                    boolean canonical = Base64.getUrlEncoder().withoutPadding()
+                            .encodeToString(Base64.getUrlDecoder().decode(token)).equals(token);
+                    assertThat(pattern.matcher(token).matches()).as("%s: %s", schema, token).isEqualTo(canonical);
+                }
+            }
+        });
     }
 
     @Test

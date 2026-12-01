@@ -115,7 +115,7 @@ import java.lang.annotation.Target;
                 schema = @Schema(
                     type = "integer",
                     format = "int64",
-                    example = "60"
+                    example = "10"
                 )
             ),
             content = @Content(
