@@ -29,4 +29,4 @@ Spring Boot 4.1.2, JDK 17, Gradle 8.14.3, MySQL 8.4.13, Redis 8.2.11을 사용�
 | 공개 인터페이스, 요청·응답, 오류 계약 변경 | [API 계약](docs/api.md) |
 | 테스트 작성, 실행, fixture 변경 | [테스트](docs/testing.md) |
 | 계획, 구현, 검증 | [개발 워크플로](docs/workflow.md) |
-| 브랜치, 커밋, 이슈, PR | [Git 규칙](docs/git.md). 이슈 작성·PR 작성·PR 리뷰는 [작업별 지침](.agents/skills/github-workflow/SKILL.md)에서 해당 참조만 읽는다. |
+| 브랜치, 커밋, 이슈, PR | [Git 규칙](docs/git.md) |
