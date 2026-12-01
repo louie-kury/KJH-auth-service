@@ -48,6 +48,20 @@ Brevo HTTP API는 HTTPS로 연결한다. 운영 발송 전에 발신 주소를 �
 
 로그인과 JWKS 조회는 기본 실행에서 비활성화돼 있다. 사용하려면 `svc_identity`에 Flyway V1 마이그레이션을 적용하고 MySQL·Redis 연결을 구성한다. 배포 환경에서 `AUTH_LOGIN_JWT_ENABLED=true`와 신뢰할 BFF 소켓 피어, JWT 발급자·대상, 서명 키 파일을 설정한다. 개인키 파일은 비밀 저장소에서 읽기 전용으로 주입한다. [로그인 설정](docs/security.md#로그인-jwt-설정과-키-교체) · [호출 계약](docs/api.md#로그인-auth-001)
 
+### Swagger UI와 OpenAPI
+
+Swagger UI와 OpenAPI JSON은 기본 비활성화 상태다. 로컬에서 확인하려면 위의 MySQL·Redis·이메일 인증 실행 설정을 준비하고 다음과 같이 실행한다.
+
+```powershell
+$env:SPRINGDOC_API_DOCS_ENABLED = 'true'
+$env:SPRINGDOC_SWAGGER_UI_ENABLED = 'true'
+.\gradlew.bat bootRun
+```
+
+macOS와 Linux에서는 `SPRINGDOC_API_DOCS_ENABLED=true SPRINGDOC_SWAGGER_UI_ENABLED=true sh ./gradlew bootRun`을 실행한다. 기본 포트 기준 Swagger UI는 `http://localhost:8080/swagger-ui/index.html`, OpenAPI JSON은 `http://localhost:8080/v3/api-docs`에서 확인한다.
+
+문서에는 실행 설정으로 활성화된 `/api/v1/auth/**` API와 `/.well-known/jwks.json` 조회를 포함한다. 로그인과 JWKS 조회는 `AUTH_LOGIN_JWT_ENABLED=true`와 위의 로그인 실행 설정을 갖춘 경우에만 문서에 나타난다. Swagger UI의 요청 실행은 실제 API를 호출하므로 발송·가입 같은 작업도 실제로 수행된다. 운영에서는 기본 비활성화를 유지하고, 필요한 경우 접근을 제한한 환경에서 활성화한다.
+
 ## 문서 안내
 
 작업마다 읽을 문서는 [작업별 문서](AGENTS.md#작업별-문서)에서 찾는다.
