@@ -16,7 +16,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(properties = {
         "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration",
-        "spring.flyway.enabled=false"
+        "spring.flyway.enabled=false",
+        "auth.login.jwt.enabled=false"
 })
 class AuthApplicationTests {
 
