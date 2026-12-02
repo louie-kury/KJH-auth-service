@@ -1,6 +1,6 @@
 package com.kjh.auth.config;
 
-import com.kjh.auth.adapter.out.crypto.RsaJwtSigner;
+import com.kjh.auth.login.adapter.out.crypto.RsaJwtSigner;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.RSAKey;

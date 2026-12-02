@@ -2,6 +2,7 @@
 
 [데이터 설계](database.md)
 
+현재 V1·V2에 적용된 테이블은 `account`, `login_credential`, `user_profile`이다. 나머지는 설계 대상이다.
 
 ## 테이블 구조
 

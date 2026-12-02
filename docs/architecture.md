@@ -1,53 +1,52 @@
 # 인증 서비스 아키텍처
 
-상태 — 검토 초안. 기본 애플리케이션 진입점은 `com.kjh.auth.AuthApplication`이다. 이메일 인증 실행에는 Redis와 Brevo 설정이 필요하다. MySQL 연결 설정은 유지하며 Flyway 자동 실행은 현재 비활성화한다.
+이 문서는 서비스 책임, 패키지 배치와 의존 방향을 설명한다. 파일을 생성·이동하거나 서비스 경계를 변경할 때 확인한다. 실행 설정은 [README](../README.md)를 따른다.
 
 ## 확정된 구성
 
-- MSA에서 Auth Service와 User Service를 별도로 둔다. Auth Service의 내부 구조에는 헥사고날 아키텍처를 적용한다. 패키지 배치는 아래 헥사고날 패키지 구조를 따른다.
-- MySQL 영속성 구현과 이후 개발에는 Spring Data JPA를 사용한다. 엔티티와 Repository는 `adapter/out/mysql` 안에 두고 기존 애플리케이션 포트를 통해 접근하며, 도메인과 포트에 JPA 타입을 노출하지 않는다. 테스트 데이터 준비·정리와 DB 결과 검증에는 JDBC를 사용할 수 있다. 결정 배경은 [JPA 전환 ADR](adr/0002-use-jpa-for-mysql.md)을 따른다.
+- MSA에서 Auth Service와 User Service를 별도로 둔다. Auth Service 내부에는 헥사고날 아키텍처를 적용한다.
+- MySQL 영속성에는 Spring Data JPA를 사용한다. 엔티티와 Repository는 출력 어댑터에 두고 애플리케이션 포트를 통해 접근한다. 도메인과 포트에는 JPA 타입을 노출하지 않는다. 테스트 데이터 준비·정리와 DB 결과 검증에는 JDBC를 사용할 수 있다. 결정 배경은 [JPA 전환 ADR](adr/0002-use-jpa-for-mysql.md)을 따른다.
 - Auth Service는 로그인 정보를 관리한다. svc_identity의 user_profile은 닉네임과 사용자 유형을 관리하며, User Service가 관리하는 자체 프로필과 별개다.
-- 웹 클라이언트는 로그인에 성공하면 Auth Service에서 JWT를 받는다. 보호 요청의 JWT는 API Gateway가 검증하고 사용자 ID를 추출해 대상 서비스에 전달한다. 대상 서비스는 전달받은 ID로 요청 주체를 식별하고 리소스 접근 권한을 판단한다.
+- Auth Service는 로그인에 성공한 호출자에게 JWT를 발급한다. Gateway가 보호 요청의 JWT를 검증하고 사용자 ID를 대상 서비스에 전달하며, 대상 서비스는 접근 권한을 판단한다. Gateway 구현과 연동 방식은 별도 작업이다.
 
 ## 헥사고날 패키지 구조
 
-아래 구조는 신규 Java 파일 생성과 기존 파일 이동 시 따르는 배치 기준이다. 클래스명은 역할을 보여 주는 예시다. 필요한 패키지만 만들고, 테스트는 검증 대상의 운영 패키지에 맞춰 배치한다. 다른 배치가 필요하면 이유와 영향, 대상 경로를 제시해 승인받은 뒤 이 기준을 갱신한다.
+관련 코드를 `signup`, `login`, `account`, `common` 기능과 공유 책임별로 나누고 각 기능 안에서 헥사고날 의존 방향을 유지한다. 아래 트리는 책임과 계층을 보여 주는 예시다.
 
 ```text
 com.kjh.auth
 ├── AuthApplication.java
-├── domain
-│   ├── model
-│   └── exception
-├── application
-│   ├── exception
-│   ├── port
-│   │   ├── in
-│   │   │   └── dto
-│   │   └── out
-│   └── service
-├── adapter
-│   ├── in
-│   │   └── web
-│   │       ├── dto
-│   │       ├── mapper
-│   │       └── exception
-│   └── out
-│       ├── mysql
-│       ├── redis
-│       │   └── config
-│       ├── crypto
-│       │   └── config
-│       └── email
-└── config
+├── signup                       # 회원가입과 가입 이메일 인증
+│   ├── domain
+│   ├── application
+│   │   ├── port
+│   │   │   ├── in
+│   │   │   └── out
+│   │   └── service
+│   └── adapter
+│       ├── in
+│       │   └── web
+│       └── out
+├── login                        # 로그인과 토큰 발급
+│   ├── application
+│   │   ├── port
+│   │   │   ├── in
+│   │   │   └── out
+│   │   └── service
+│   └── adapter
+│       ├── in
+│       │   └── web
+│       └── out
+├── account          # 여러 기능이 사용하는 계정 책임
+├── common           # 여러 기능이 사용하는 공통 책임
+└── config           # 애플리케이션 공통 설정
 ```
 
-- 컨트롤러와 HTTP 처리 보조 클래스(`ClientIp`, `LoginClientIp`, `JsonObjectBodyReader`)는 `adapter/in/web`에 직접 둔다. 웹 DTO·매퍼·예외와 HTTP 오류 매핑은 각각 `dto`, `mapper`, `exception`에 둔다.
-- JPA 엔티티·리포지토리·MySQL 전용 조회 타입(`LoginCredentialSnapshot`)은 `adapter/out/mysql`에 직접 둔다. 출력 포트가 계약에 사용하는 전용 타입은 애플리케이션이 소유한다.
-- 유스케이스 구현과 내부 협력 클래스(`SignupEmailProofToken` 등)는 `application/service`에 둔다. 도메인 불변식 위반은 `domain/exception`, 유스케이스 전제조건·처리 실패는 `application/exception`에서 정의한다.
-- 여러 계층의 Bean 조립은 최상위 `config`에 둔다. Redis 클라이언트·JWT 서명처럼 단일 어댑터 전용 설정은 해당 어댑터의 `config`에 둔다.
+트리는 계층과 의존 방향을 보여 주는 예시다. 각 기능 안에는 실제 코드가 있는 패키지만 만든다. 예를 들어 가입 컨트롤러는 `signup/adapter/in/web`, 가입 유스케이스는 `signup/application/service`에 둔다. 테스트는 검증 대상의 운영 패키지에 맞춰 배치한다.
 
-이 트리는 채택한 배치 기준이다. 기존 웹 매퍼·예외와 어댑터 전용 설정의 이동은 후속 소스 변경에서 적용한다.
+여러 기능에서 사용하는 계정 모델은 `account/domain`에 둔다. 가입·로그인 전용 포트와 유스케이스는 각 기능의 `application`에 둔다. `account/application`은 공통 계정 유스케이스가 필요할 때 만든다.
+
+공유 계정 모델과 JPA 저장 모델은 `account/domain`과 `account/adapter/out/mysql`에 둔다. 로그인 토큰 발급·저장과 JWKS는 `login`에 둔다. 공통 웹 응답·오류 처리와 비밀번호 해싱 포트·어댑터는 `common`에 둔다. 가입 입력 검증은 `signup/domain`에 두고, 가입과 로그인에서 함께 사용하는 비밀번호 정규화는 `account/domain`에 둔다. 특정 기능에서만 쓰는 코드를 미리 공통 패키지로 옮기지 않는다. 여러 계층의 Bean 조립은 최상위 `config`에 두고, 단일 어댑터 전용 설정은 해당 어댑터에 둔다. 파일을 이동할 때는 컴포넌트·JPA 검색과 접근 제한, 테스트 영향을 함께 확인한다.
 
 | 패키지 | 책임 |
 | --- | --- |
@@ -67,25 +66,40 @@ com.kjh.auth
 
 ### 보호자 가입의 트랜잭션 경계
 
-- `CaregiverSignupService`는 Redis에서 가입 증명 처리권을 확보한 뒤 `Account`를 생성한다. 새 계정은 `ACTIVE`, `CAREGIVER`, 약관 동의 상태로 시작한다. 서비스는 저장 포트에 계정과 저장에 필요한 값, 비밀번호 해시를 전달한다.
-- `CaregiverAccountStoreAdapter`는 JPA Repository로 `account`, `login_credential`, `user_profile`을 저장하며, `TransactionTemplate`과 `REQUIRES_NEW`로 하나의 독립된 MySQL 트랜잭션을 처리한다. `JpaTransactionManager`의 커밋까지 마친 뒤 저장 포트가 정상 반환하며, 실행·커밋 실패는 어댑터에서 기존 오류로 변환한다.
-- 해싱·저장 실패 시 처리권을 해제한다. Redis 증명값은 MySQL 커밋 후 소비한다. 재시도와 소비 장애는 [보호자 가입 트랜잭션](database.md#보호자-가입-트랜잭션-auth-005)을 따른다.
+- `CaregiverSignupService`는 Redis에서 가입 증명 처리권을 확보하고 저장 포트에 계정과 저장에 필요한 값, 비밀번호 해시를 전달한다. 새 계정은 `ACTIVE`, `CAREGIVER`, 약관 동의 상태로 시작한다.
+- `CaregiverAccountStoreAdapter`는 `account`, `login_credential`, `user_profile`을 독립된 MySQL 트랜잭션에 저장한다. 저장 포트는 커밋이 완료된 뒤 정상 반환한다.
+- Redis 증명값은 MySQL 커밋 후 소비한다. 처리권·재시도·장애 처리는 [보호자 가입 트랜잭션](database.md#보호자-가입-트랜잭션-auth-005)을 따른다.
 
 이 경계는 현재 보호자 가입 구현을 설명한다. 다른 유스케이스의 트랜잭션 실행 위치와 전파 방식은 해당 작업의 원자성 요구에 따라 검토한다.
 
-## 서비스 경계 제안
+## 서비스 경계와 미결정 사항
 
 | 책임 | 제안 |
 | --- | --- |
 | 인증 수단 확인 | 인증 서비스가 자격 증명 검증과 인증 결과를 담당한다. |
-| 세션 또는 토큰 수명 | 인증 서비스가 발급, 갱신, 폐기 결과를 관리한다. Gateway에서 요청의 JWT를 검증한다. Refresh Token Rotation과 기존 토큰을 즉시 무효화할지는 팀 논의 후 정한다. Gateway의 폐기 확인 방식도 이 결정에 따른다. |
+| 세션 또는 토큰 수명 | 인증 서비스가 발급, 갱신, 폐기 결과를 관리한다. Gateway에서 요청의 JWT를 검증한다. Refresh Token Rotation과 재사용 탐지, 로그아웃·새 로그인 시 Access Token 즉시 차단은 결정된 후속 정책이며 아직 구현되지 않았다. 상세 방향은 아래 연동 결정과 후속 작업을 따른다. |
 | 리소스 접근 | 각 리소스 서비스가 해당 서비스의 소유권과 업무 권한을 검사한다. 공통 권한의 원본과 전달 방식은 호출자와 함께 결정한다. |
 | 상태 변경 | 갱신·종료가 같은 세션에서 경합할 때의 우선순위와 원자적 변경을 보장할 저장 경계를 저장 구조 설계 시 합의한다. |
 
+## Gateway·BFF 연동 결정과 후속 작업
+
+아래는 합의한 목표 구성이다. 경로 변경 외의 연동 및 세션 기능은 아직 구현되지 않았다.
+
+- 브라우저는 Vercel의 Next.js BFF를 거쳐 AWS Gateway에 접속한다. Gateway는 외부 `/auth-service/api/auth/**`에서 서비스명 접두사를 제거해 Auth Service의 `/api/auth/**`로 라우팅한다. 기존 `/api/v1/auth/**` 직접 호출처는 없으며 기존 경로는 제거했다.
+- Gateway는 로그인, 가입, 가입 이메일 인증, 로그인 아이디·닉네임 중복 확인을 Access Token 없이 허용한다. 다른 보호 요청은 Auth Service의 RS256 JWT를 신뢰하는 JWKS로 검증하고 `iss`, `aud`, 만료를 확인한다. JWKS는 Auth Service의 `/.well-known/jwks.json`에서 제공하며 Gateway는 신뢰된 내부 연결로 조회한다. 현재 Gateway의 인증 API 라우트는 이 경로를 포함하지 않으므로 조회 경로와 주소 설정은 후속 작업이다. 클라이언트가 보낸 신원·권한 헤더는 제거하며 검증한 `sub`를 전달한다. 내부 서비스는 Gateway 우회 접근을 차단하고 자체 권한을 검증한다.
+- BFF와 Gateway는 HTTPS와 서버 간 비밀값으로 통신한다. BFF는 Vercel에서 신뢰할 수 있게 확인한 사용자 IP를 전달하고, Gateway는 인증된 BFF의 값만 받아 Auth Service에 전달한다. 비밀값 교체, 실제 사용자 IP 확인, AWS 접근 제한과 피어 신뢰는 배포 환경에서 검증한다.
+- Gateway는 Eureka의 `auth-service`를 조회한다. Auth Service의 Eureka 등록 구현, 환경별 서버 주소와 인스턴스 접근 주소는 후속 작업이다. 현재 애플리케이션 이름은 `louie-kury-auth-service`이며 Eureka 클라이언트는 구현되지 않았다.
+- BFF는 브라우저에 세션 ID 쿠키만 제공하고 토큰은 기존 Redis에 보관한다. 세션은 비활동 만료 없이 로그인부터 최대 7일 유지한다. 세션 키·접근 권한을 분리하고 안전한 연결을 사용한다. 세션 조회 부하나 장애 영향 분리가 필요하면 Redis를 분리한다.
+- 계정당 활성 세션은 하나다. 새 로그인 성공 시 기존 세션을 종료하고 사용자에게 안내한다. 로그아웃·세션 교체 시 Refresh Token을 폐기하고 Gateway에서 Access Token을 즉시 차단한다. Gateway가 세션 상태를 확인할 수 없으면 보호 요청에 503을 반환하며 장애만으로 세션을 삭제하지 않는다.
+- Refresh Token Rotation과 재사용 탐지를 적용한다. 활성 세션에서 재사용이 감지되면 해당 세션을 종료한다. 이미 종료된 이전 세션의 토큰은 거부하되 현재 세션은 유지한다. 정상 동시 갱신과 응답 유실 처리는 후속 설계가 필요하다.
+- 로그인 IP 한도는 10초당 200회로 완화하는 초기안을 두고, 계정별로 15분 내 인증 10회 실패 시 15분 동안 추가 시도를 제한한다. 성공 시 실패 횟수를 초기화하고 존재하지 않는 아이디에도 동일한 제한과 응답을 적용한다. 부하 테스트 후 IP 한도를 조정한다. 현재 구현의 10초당 3회 제한과는 다르다.
+
+후속 작업은 Gateway의 공개 경로·JWT·세션 검사, BFF 세션·IP 전달, Auth Service의 로그인 제한·단일 세션·갱신·폐기·Rotation·Eureka 등록, 저장소 장애 및 동시성 검증이다. JWKS 캐시·장애 정책, 계정 제한의 경합 처리, Redis 고가용성, 구체적인 네트워크 주소와 BFF 세션 정리 방식은 구현 전에 확정한다.
+
 ## 구조 결정에 필요한 입력
 
-- Gateway가 추출할 JWT 클레임과 값의 의미를 정한다. 로그인 아이디를 사용할지, Auth Service와 User Service가 공유하는 내부 사용자 ID를 사용할지는 팀 논의 후 확정한다.
-- 각 서비스가 Gateway 경유 요청만 받을지, 서비스 간 직접 호출도 허용할지는 팀 논의 후 확정한다. 허용한 호출 경로의 신뢰 기준은 [보안 정책](security.md)에서 정한다. 배포 단위도 함께 확인한다.
+- Access JWT의 `sub`는 `account.uuid`다. Gateway가 검증한 사용자 ID의 전달 필드와 대상 서비스의 신뢰 조건은 연동 설계에서 정한다.
+- 외부 요청은 Gateway를 거치며 내부 서비스는 Gateway 우회 접근을 차단한다. 서비스 간 직접 호출 허용 여부와 신뢰 기준은 배포 설계에서 확정한다.
 - 추가 어댑터의 세부 배치는 구현 범위에 맞춰 정한다.
 - 외부 연동이 필요한 경우에는 응답 지연·장애·재시도 시 서비스가 어떻게 동작할지 정하고, 영향을 받는 계약에 반영한다.
 

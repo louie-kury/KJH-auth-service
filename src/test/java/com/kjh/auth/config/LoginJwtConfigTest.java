@@ -1,7 +1,7 @@
 package com.kjh.auth.config;
 
-import com.kjh.auth.adapter.in.web.JwksController;
-import com.kjh.auth.application.port.in.JwtPublicKeys;
+import com.kjh.auth.login.adapter.in.web.JwksController;
+import com.kjh.auth.login.application.port.in.JwtPublicKeys;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.RSAKey;
 import org.junit.jupiter.api.BeforeAll;

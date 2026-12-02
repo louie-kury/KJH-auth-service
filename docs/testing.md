@@ -1,13 +1,13 @@
 # 인증 서비스 테스트
 
-상태 — 검토 초안. 기본 테스트는 외부 의존성을 모의 처리하고 DB 자동 설정을 제외한 Spring 컨텍스트에서, 별도 프로필 없이 이메일 인증 API 경로가 등록되는지 확인한다. 실행 명령은 [개발 워크플로](workflow.md#로컬-검증)를 참고한다. 표는 기능 구현 시 적용할 검증 기준이다.
+기본 테스트의 컨텍스트 검사는 외부 의존성을 모의 처리하고 DB 자동 설정을 제외해 이메일 인증·보호자 가입·아이디와 닉네임 중복 확인 API 경로의 등록을 확인한다. 실행 명령은 [개발 워크플로](workflow.md#로컬-검증)를 참고한다. 표는 현재 기능과 향후 기능에 적용할 검증 기준이다.
 
 | 대상 | 관찰 가능한 검증 결과 |
 | --- | --- |
 | 로그인 (AUTH-001) | 유효한 자격 증명의 성공, 잘못된 자격 증명의 거부, 존재·부재 계정 실패 응답의 일관성 |
 | 인증 검증 (AUTH-002) | 유효한 JWT에서 추출한 사용자 ID의 전달, JWT 누락·만료·위조 시 Gateway의 거부, 유효한 JWT로 접근해도 서비스 권한이 없으면 대상 서비스가 거부하는지 확인 |
-| 세션 갱신 (AUTH-003) | 유효한 Refresh Token으로 갱신한다. Rotation·재사용·동시 갱신 사례는 정책 확정 후 정한다. |
-| 로그아웃 (AUTH-004) | 현재 세션 로그아웃과 반복 요청의 계약 준수를 확인한다. 기존 토큰 효력은 정책 확정 후 검증한다. |
+| 세션 갱신 (AUTH-003) | 유효한 Refresh Token으로 갱신하고 Rotation과 재사용 탐지를 확인한다. 동시 갱신의 세부 사례는 정책 확정 후 정한다. |
+| 로그아웃 (AUTH-004) | 현재 세션과 Refresh Token을 폐기하고, 로그아웃 직후 기존 Access Token으로 보내는 이후 보호 요청이 거부되는지 확인한다. 반복 요청은 확정된 계약에 따라 검증한다. 아직 구현되지 않았다. |
 | 보호자 가입 및 중복 확인 (AUTH-005, AUTH-012, AUTH-014) | 아이디·닉네임별 사용 가능 여부, 확인한 값을 바꾸면 재확인, 필수 입력과 닉네임 길이 경계, CAREGIVER 자동 부여, 최종 가입에서 아이디·닉네임·이메일 중복 거부 |
 | 가입용 이메일 인증 (AUTH-006) | 인증번호 발송·검증과 만료·제한, 동시 검증 시 증명값 한 번 발급, 이메일·목적에 묶인 Redis 증명값과 TTL 확인 |
 | 보호자 가입 트랜잭션 (AUTH-005) | 누락·만료·이메일 불일치·소비된 증명 거부, 중복 수정·저장/해싱 실패 후 증명 보존과 재시도, 증명 검증 장애 `503`, 고유값·동일 증명 동시 가입 한 건 성공, 세 테이블 전체 롤백, User Service 프로필 생성 전에도 `svc_identity` 커밋 시 성공 |
@@ -16,7 +16,7 @@
 | 소셜 로그인 (AUTH-008) | 네이버·카카오 연동, 기존 계정 안내 및 로그인 페이지 이동, 신규 닉네임 생성과 변경 |
 | 회원 탈퇴 (AUTH-011) | 탈퇴 직후 새 로그인과 같은 이메일 재가입 거부. 기존 세션은 정책 확정 후 검증. |
 | 비밀번호 및 로그인 보호 | Unicode NFC 정규화와 코드 포인트 15~64자 경계, 이모지·공백 허용, 제어 문자와 공백만 있는 값 거부, 대소문자 구분 없이 아이디와 같은 비밀번호 거부, 붙여넣기와 자동 완성, 무작위 솔트, 더미 해시와 동일 실패 응답, 재해싱과 Redis 기반 요청 제한 |
-| 키 운영 (JWKS를 채택하는 경우) | 정상 교체 구간의 유효 토큰 처리, 알 수 없는 키와 조회 실패 시 승인된 재조회·거부 동작, 긴급 폐기 후 허용 지연 내 거부 |
+| 키 운영 (JWKS) | 정상 교체 구간의 유효 토큰 처리, 알 수 없는 키와 조회 실패 시 승인된 재조회·거부 동작, 긴급 폐기 후 허용 지연 내 거부 |
 
 - 증명 폐기는 정상·반복·만료·소비·부재의 동일 성공, 다른 목적 보존, 폐기 후 가입 거부, 형식·출처·본문 오류, Redis 장애와 결과 불명확의 503을 검증한다. 코드·제한 카운터 미변경과 이미 증명 검증을 마친 가입의 완료 허용도 확인한다.
 
@@ -40,6 +40,8 @@
 
 ## 환경과 도구 결정
 
+아래는 통합 테스트 환경과 실행 방법이다. 환경 변수로 테스트를 활성화할 때는 `--rerun`을 사용하고 결과에서 실행과 건너뜀을 확인한다.
+
 ### Flyway 실행 기준
 
 | 환경 | 실행 기준 |
@@ -53,7 +55,7 @@
 
 기본 테스트는 다음 외부 저장소 테스트를 건너뛴다. 저장소 루트의 `.env`에 MySQL과 Redis 연결 정보를 설정하고, 테스트 전용 환경을 사용한다. 인증번호 통합 테스트는 Brevo 호출을 모의 처리하며 실행마다 고유 접두어의 Redis 테스트 키를 생성한다. 키는 최대 1시간 뒤 만료된다. 접속 테스트는 MySQL 연결·버전과 `information_schema`의 이메일 컬럼·고유 인덱스를 `SELECT`로 확인하고 Redis `PING`·`INFO`를 수행한다. `account.email`의 `varchar(254)`, `NOT NULL`, `utf8mb4_0900_ai_ci`와 전체 이메일 컬럼만 포함한 `uk_account_email` 고유 인덱스를 확인하며 DDL이나 데이터 변경은 수행하지 않는다.
 
-가입 이메일 차단(이슈 #11)은 다음 경계를 구분해 검증한다.
+가입 이메일 차단은 다음 경계를 구분해 검증한다.
 
 - `EmailVerificationIntegrationTests`는 실제 Redis와 HTTP 경로를 사용하지만 이메일 조회 포트와 Brevo 발송은 모의 처리한다. 이 결과만으로 실제 MySQL 이메일 조회를 검증했다고 보고하지 않는다.
 - `CaregiverSignupIntegrationTests`는 아래 임시 MySQL·Redis 환경에서 실제 이메일 조회와 가입 고유 제약을 검증하며, Brevo 발송은 모의 처리한다. 신규 이메일의 정상 발송·증명 발급, 기존·탈퇴 이메일의 발송·증명 발급 거부, 발송 후 가입된 이메일의 올바른 코드 검증 거부와 증명 미발급을 확인한다.
@@ -63,19 +65,19 @@ Windows PowerShell에서 각각 실행한다.
 
 ```powershell
 $env:AUTH006_INTEGRATION_TEST = 'true'
-.\gradlew.bat test --tests com.kjh.auth.adapter.in.web.EmailVerificationIntegrationTests
+.\gradlew.bat test --rerun --tests com.kjh.auth.signup.adapter.in.web.EmailVerificationIntegrationTests
 Remove-Item Env:AUTH006_INTEGRATION_TEST
 
 $env:AUTH_STORAGE_CONNECTION_TEST = 'true'
-.\gradlew.bat test --tests com.kjh.auth.DeployedStorageConnectionTests
+.\gradlew.bat test --rerun --tests com.kjh.auth.DeployedStorageConnectionTests
 Remove-Item Env:AUTH_STORAGE_CONNECTION_TEST
 ```
 
 Git Bash에서 각각 실행한다.
 
 ```bash
-AUTH006_INTEGRATION_TEST=true ./gradlew test --tests com.kjh.auth.adapter.in.web.EmailVerificationIntegrationTests
-AUTH_STORAGE_CONNECTION_TEST=true ./gradlew test --tests com.kjh.auth.DeployedStorageConnectionTests
+AUTH006_INTEGRATION_TEST=true ./gradlew test --rerun --tests com.kjh.auth.signup.adapter.in.web.EmailVerificationIntegrationTests
+AUTH_STORAGE_CONNECTION_TEST=true ./gradlew test --rerun --tests com.kjh.auth.DeployedStorageConnectionTests
 ```
 
 - 호출자 계약, 빌드·CI와 실제 의존성을 확인해 단위·통합·계약 테스트를 나눈다. 저장 원자성·경합·키 교체·장애 복구에 필요한 실제 환경과 격리 방법을 정하고, 재현 가능한 명령은 [워크플로](workflow.md#로컬-검증)에 기록한다.
@@ -111,7 +113,7 @@ try {
     $env:AUTH005_MYSQL_USERNAME = 'auth005'
     $env:AUTH005_MYSQL_PASSWORD = 'local-test'
     $env:AUTH005_REDIS_PORT = '36379'
-    .\gradlew.bat test --tests com.kjh.auth.adapter.in.web.CaregiverSignupIntegrationTests
+    .\gradlew.bat test --rerun --tests com.kjh.auth.signup.adapter.in.web.CaregiverSignupIntegrationTests
     if ($LASTEXITCODE -ne 0) { throw 'AUTH-005 통합 테스트 실패' }
 } finally {
     Remove-Item Env:AUTH005_INTEGRATION_TEST, Env:AUTH005_MYSQL_URL, Env:AUTH005_MYSQL_USERNAME, Env:AUTH005_MYSQL_PASSWORD, Env:AUTH005_REDIS_PORT -ErrorAction SilentlyContinue
@@ -147,7 +149,7 @@ Git Bash에서 실행한다.
   AUTH005_INTEGRATION_TEST=true \
     AUTH005_MYSQL_URL='jdbc:mysql://127.0.0.1:33306/svc_identity?allowPublicKeyRetrieval=true&sslMode=DISABLED' \
     AUTH005_MYSQL_USERNAME=auth005 AUTH005_MYSQL_PASSWORD=local-test AUTH005_REDIS_PORT=36379 \
-    ./gradlew test --tests com.kjh.auth.adapter.in.web.CaregiverSignupIntegrationTests
+    ./gradlew test --rerun --tests com.kjh.auth.signup.adapter.in.web.CaregiverSignupIntegrationTests
 )
 ```
 
@@ -167,10 +169,16 @@ Windows PowerShell에서 준비한 MySQL 포트를 설정한 뒤 저장소 테�
 ```powershell
 $env:AUTH001_TEST_MYSQL_PORT = '33306'
 try {
-    .\gradlew.bat test --tests com.kjh.auth.adapter.out.mysql.JpaLookupIntegrationTests --tests com.kjh.auth.adapter.out.mysql.MysqlLoginCredentialCommitIntegrationTests
+    .\gradlew.bat test --rerun --tests com.kjh.auth.account.adapter.out.mysql.JpaLookupIntegrationTests --tests com.kjh.auth.account.adapter.out.mysql.MysqlLoginCredentialCommitIntegrationTests
 } finally {
     Remove-Item Env:AUTH001_TEST_MYSQL_PORT
 }
 ```
 
-로그인 HTTP 통합 테스트는 위 환경 변수와 `AUTH001_TEST_REDIS_PORT`를 함께 설정한 뒤 `.\gradlew.bat test --rerun --tests com.kjh.auth.adapter.in.web.LoginIntegrationTests`로 실행한다. Git Bash에서도 같은 환경 변수를 설정하고 `./gradlew test --rerun --tests com.kjh.auth.adapter.in.web.LoginIntegrationTests`로 실행한다. 환경 변수만 변경하면 Gradle이 `UP-TO-DATE`로 판단해 이전의 건너뛴 결과가 남을 수 있으므로 `--rerun`으로 테스트를 다시 실행한다. 테스트 후 환경 변수와 임시 컨테이너를 정리한다.
+로그인 HTTP 통합 테스트는 위 환경 변수와 `AUTH001_TEST_REDIS_PORT`를 함께 설정한 뒤 `.\gradlew.bat test --rerun --tests com.kjh.auth.login.adapter.in.web.LoginIntegrationTests`로 실행한다. Git Bash에서도 같은 환경 변수를 설정하고 `./gradlew test --rerun --tests com.kjh.auth.login.adapter.in.web.LoginIntegrationTests`로 실행한다. 환경 변수만 변경하면 Gradle이 `UP-TO-DATE`로 판단해 이전의 건너뛴 결과가 남을 수 있으므로 `--rerun`으로 테스트를 다시 실행한다. 테스트 후 환경 변수와 임시 컨테이너를 정리한다.
+
+로그인 Redis 전용 테스트는 격리된 Redis 8.2.11의 로컬 포트를 `AUTH001_TEST_REDIS_PORT`에 설정하고 다음 클래스들을 `--rerun --tests`로 실행한다. 테스트 결과에서 실행과 건너뜀을 확인한다.
+
+- `com.kjh.auth.login.adapter.out.redis.RedisLoginRateLimiterIntegrationTests`
+- `com.kjh.auth.login.adapter.out.redis.RedisRefreshTokenStoreIntegrationTests`
+- `com.kjh.auth.login.adapter.out.redis.RedisRefreshTokenNoReplayIntegrationTests`
