@@ -230,7 +230,7 @@ class EmailVerificationIntegrationTests {
 
     private HttpRequest request(String action, String body, String ip) {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(
-                        "http://127.0.0.1:" + port + "/api/v1/auth/signup/email/" + action))
+                        "http://127.0.0.1:" + port + "/api/auth/signup/email/" + action))
                 .timeout(Duration.ofSeconds(10))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body));

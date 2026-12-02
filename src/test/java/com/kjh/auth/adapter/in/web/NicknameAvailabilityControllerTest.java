@@ -23,7 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class NicknameAvailabilityControllerTest {
-    private static final String PATH = "/api/v1/auth/signup/nickname/check";
+    private static final String PATH = "/api/auth/signup/nickname/check";
 
     private NicknameAvailabilityUseCase availability;
     private MockMvc mvc;

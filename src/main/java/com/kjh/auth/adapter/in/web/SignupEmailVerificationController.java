@@ -28,7 +28,7 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 @RestController
-@RequestMapping("/api/v1/auth/signup/email")
+@RequestMapping("/api/auth/signup/email")
 public final class SignupEmailVerificationController {
 
     private static final Pattern CODE = Pattern.compile("[0-9]{6}");

@@ -82,21 +82,21 @@ class OpenApiConfigTest {
                             .andExpect(content().contentTypeCompatibleWith("text/html"));
                     mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
                             .andExpect(jsonPath("$.info.title").value("KJH Auth API"))
-                            .andExpect(jsonPath("$.paths['/api/v1/auth/signup/caregiver'].post.requestBody.content['application/json'].schema['$ref']")
+                            .andExpect(jsonPath("$.paths['/api/auth/signup/caregiver'].post.requestBody.content['application/json'].schema['$ref']")
                                     .value("#/components/schemas/CaregiverSignupRequest"))
-                            .andExpect(jsonPath("$.paths['/api/v1/auth/signup/caregiver'].post.responses['201']").exists())
-                            .andExpect(jsonPath("$.paths['/api/v1/auth/signup/login-id/check'].post").exists())
-                            .andExpect(jsonPath("$.paths['/api/v1/auth/signup/nickname/check'].post").exists())
-                            .andExpect(jsonPath("$.paths['/api/v1/auth/signup/email/code'].post.responses['202']").exists())
-                            .andExpect(jsonPath("$.paths['/api/v1/auth/signup/email/verify'].post").exists())
-                            .andExpect(jsonPath("$.paths['/api/v1/auth/signup/email/proof/revoke'].post").exists())
-                            .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.requestBody.content['application/json'].schema['$ref']")
+                            .andExpect(jsonPath("$.paths['/api/auth/signup/caregiver'].post.responses['201']").exists())
+                            .andExpect(jsonPath("$.paths['/api/auth/signup/login-id/check'].post").exists())
+                            .andExpect(jsonPath("$.paths['/api/auth/signup/nickname/check'].post").exists())
+                            .andExpect(jsonPath("$.paths['/api/auth/signup/email/code'].post.responses['202']").exists())
+                            .andExpect(jsonPath("$.paths['/api/auth/signup/email/verify'].post").exists())
+                            .andExpect(jsonPath("$.paths['/api/auth/signup/email/proof/revoke'].post").exists())
+                            .andExpect(jsonPath("$.paths['/api/auth/login'].post.requestBody.content['application/json'].schema['$ref']")
                                     .value("#/components/schemas/LoginRequest"))
-                            .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['200'].content['application/json'].schema['$ref']")
+                            .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['200'].content['application/json'].schema['$ref']")
                                     .value("#/components/schemas/LoginSuccess"))
-                            .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['401'].content['application/json'].example.errorCode")
+                            .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['401'].content['application/json'].example.errorCode")
                                     .value("INVALID_CREDENTIALS"))
-                            .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.parameters[?(@.name == 'X-Client-IP')].required")
+                            .andExpect(jsonPath("$.paths['/api/auth/login'].post.parameters[?(@.name == 'X-Client-IP')].required")
                                     .value(org.hamcrest.Matchers.contains(true)))
                             .andExpect(jsonPath("$.paths['/.well-known/jwks.json'].get.responses['200'].content['application/json'].schema['$ref']")
                                     .value("#/components/schemas/JwksResponse"))
@@ -106,7 +106,7 @@ class OpenApiConfigTest {
                                     .isArray())
                             .andExpect(jsonPath("$.components.schemas.CaregiverSignupSuccess.properties.data['$ref']")
                                     .value("#/components/schemas/CaregiverSignupResponse"));
-                    mvc.perform(post("/api/v1/auth/login")).andExpect(status().isNotFound());
+                    mvc.perform(post("/api/auth/login")).andExpect(status().isNotFound());
                     mvc.perform(get("/.well-known/jwks.json")).andExpect(status().isNotFound());
                 });
     }
@@ -126,7 +126,7 @@ class OpenApiConfigTest {
                             "email/verify", List.of("EmailVerifyRequest", "200", "EmailVerifySuccess"),
                             "email/proof/revoke", List.of("EmailProofRevokeRequest", "200", "EmptySuccess"));
                     for (var endpoint : endpoints.entrySet()) {
-                        String operation = "$.paths['/api/v1/auth/signup/" + endpoint.getKey() + "'].post";
+                        String operation = "$.paths['/api/auth/signup/" + endpoint.getKey() + "'].post";
                         var expected = endpoint.getValue();
                         String success = operation + ".responses['" + expected.get(1) + "'].content['application/json']";
                         documentation.andExpect(jsonPath(operation + ".requestBody.required").value(true))
@@ -142,23 +142,23 @@ class OpenApiConfigTest {
                                         .value(org.hamcrest.Matchers.containsString("SERVICE_UNAVAILABLE")));
                     }
                     for (String action : List.of("code", "verify")) {
-                        String operation = "$.paths['/api/v1/auth/signup/email/" + action + "'].post";
+                        String operation = "$.paths['/api/auth/signup/email/" + action + "'].post";
                         documentation.andExpect(jsonPath(operation + ".parameters[?(@.name == 'X-Client-IP')]").exists())
                                 .andExpect(jsonPath(operation + ".responses['429'].headers['Retry-After']").exists())
                                 .andExpect(jsonPath(operation + ".responses['409'].content['application/json'].example.errorCode")
                                         .value("EMAIL_ALREADY_EXISTS"));
                     }
                     for (String action : List.of("verify", "proof/revoke")) {
-                        documentation.andExpect(jsonPath("$.paths['/api/v1/auth/signup/email/" + action
+                        documentation.andExpect(jsonPath("$.paths['/api/auth/signup/email/" + action
                                         + "'].post.responses['200'].headers['Cache-Control'].schema.example")
                                 .value("no-store"));
                     }
-                    documentation.andExpect(jsonPath("$.paths['/api/v1/auth/signup/email/code'].post.responses['429'].description")
+                    documentation.andExpect(jsonPath("$.paths['/api/auth/signup/email/code'].post.responses['429'].description")
                                     .value(org.hamcrest.Matchers.allOf(
                                             org.hamcrest.Matchers.containsString("EMAIL_RESEND_COOLDOWN"),
                                             org.hamcrest.Matchers.containsString("EMAIL_SEND_LIMIT_EXCEEDED"),
                                             org.hamcrest.Matchers.containsString("RATE_LIMITED"))))
-                            .andExpect(jsonPath("$.paths['/api/v1/auth/signup/email/verify'].post.responses['400'].description")
+                            .andExpect(jsonPath("$.paths['/api/auth/signup/email/verify'].post.responses['400'].description")
                                     .value(org.hamcrest.Matchers.allOf(
                                             org.hamcrest.Matchers.containsString("VERIFICATION_CODE_MISMATCH"),
                                             org.hamcrest.Matchers.containsString("VERIFICATION_CODE_UNAVAILABLE"))))
@@ -173,7 +173,7 @@ class OpenApiConfigTest {
             assertThat(context).hasNotFailed();
             var result = MockMvcBuilders.webAppContextSetup(context).build()
                     .perform(get("/v3/api-docs")).andExpect(status().isOk())
-                    .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['429'].headers['Retry-After'].schema.example")
+                    .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['429'].headers['Retry-After'].schema.example")
                             .value(10))
                     .andReturn().getResponse().getContentAsString();
 
@@ -214,28 +214,28 @@ class OpenApiConfigTest {
                                     .value(org.hamcrest.Matchers.containsString("생략")))
                             .andExpect(jsonPath("$.components.schemas.FieldError.required")
                                     .value(org.hamcrest.Matchers.containsInAnyOrder("field", "message")))
-                            .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.requestBody.content['application/json'].schema['$ref']")
+                            .andExpect(jsonPath("$.paths['/api/auth/login'].post.requestBody.content['application/json'].schema['$ref']")
                                     .value("#/components/schemas/LoginRequest"))
-                            .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['200'].content['application/json'].schema['$ref']")
+                            .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['200'].content['application/json'].schema['$ref']")
                                     .value("#/components/schemas/LoginSuccess"))
-                            .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.parameters[?(@.name == 'X-Client-IP')].required")
+                            .andExpect(jsonPath("$.paths['/api/auth/login'].post.parameters[?(@.name == 'X-Client-IP')].required")
                                     .value(org.hamcrest.Matchers.contains(true)))
-                            .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.requestBody.required").value(true))
-                            .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['200'].content['application/json'].example.data.accessToken")
+                            .andExpect(jsonPath("$.paths['/api/auth/login'].post.requestBody.required").value(true))
+                            .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['200'].content['application/json'].example.data.accessToken")
                                     .value("example-access-token"))
-                            .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['200'].content['application/json'].example.data.refreshToken")
+                            .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['200'].content['application/json'].example.data.refreshToken")
                                     .value("example-refresh-token"))
-                            .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['400'].content['application/json'].example.errorCode")
+                            .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['400'].content['application/json'].example.errorCode")
                                     .value("VALIDATION_FAILED"))
-                            .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['401'].content['application/json'].example.errorCode")
+                            .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['401'].content['application/json'].example.errorCode")
                                     .value("INVALID_CREDENTIALS"))
-                            .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['429'].content['application/json'].example.errorCode")
+                            .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['429'].content['application/json'].example.errorCode")
                                     .value("RATE_LIMITED"))
-                            .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['503'].content['application/json'].example.errorCode")
+                            .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['503'].content['application/json'].example.errorCode")
                                     .value("SERVICE_UNAVAILABLE"))
-                            .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['200'].headers['Cache-Control'].schema.example")
+                            .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['200'].headers['Cache-Control'].schema.example")
                                     .value("no-store"))
-                            .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['429'].headers['Retry-After']")
+                            .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['429'].headers['Retry-After']")
                                     .exists())
                             .andExpect(jsonPath("$.paths['/.well-known/jwks.json'].get.responses['200'].content['application/json'].schema['$ref']")
                                     .value("#/components/schemas/JwksResponse"))
@@ -260,10 +260,10 @@ class OpenApiConfigTest {
                     var mvc = MockMvcBuilders.webAppContextSetup(context).build();
                     var documentation = mvc.perform(get("/v3/api-docs")).andExpect(status().isOk());
 
-                    for (String path : List.of("/api/v1/auth/login", "/api/v1/auth/signup/caregiver",
-                            "/api/v1/auth/signup/login-id/check", "/api/v1/auth/signup/nickname/check",
-                            "/api/v1/auth/signup/email/code", "/api/v1/auth/signup/email/verify",
-                            "/api/v1/auth/signup/email/proof/revoke")) {
+                    for (String path : List.of("/api/auth/login", "/api/auth/signup/caregiver",
+                            "/api/auth/signup/login-id/check", "/api/auth/signup/nickname/check",
+                            "/api/auth/signup/email/code", "/api/auth/signup/email/verify",
+                            "/api/auth/signup/email/proof/revoke")) {
                         for (var example : Map.of("400", "입력한 정보를 다시 확인해 주세요.",
                                 "503", "일시적으로 요청을 처리할 수 없습니다. 잠시 후 다시 시도해 주세요.").entrySet()) {
                             documentation.andExpect(jsonPath("$.paths['" + path + "'].post.responses['"
@@ -277,8 +277,8 @@ class OpenApiConfigTest {
                                     .value("#/components/responses/" + response.getValue()));
                         }
                     }
-                    for (String path : List.of("/api/v1/auth/login", "/api/v1/auth/signup/email/code",
-                            "/api/v1/auth/signup/email/verify", "/api/v1/auth/signup/email/proof/revoke")) {
+                    for (String path : List.of("/api/auth/login", "/api/auth/signup/email/code",
+                            "/api/auth/signup/email/verify", "/api/auth/signup/email/proof/revoke")) {
                         documentation.andExpect(jsonPath("$.paths['" + path + "'].post.responses['403']['$ref']")
                                 .value("#/components/responses/RequestSourceUntrusted"));
                     }

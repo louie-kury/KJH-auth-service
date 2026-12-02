@@ -31,7 +31,7 @@ public final class CaregiverSignupController {
     }
 
     @CaregiverSignupApiDocumentation
-    @PostMapping("/api/v1/auth/signup/caregiver")
+    @PostMapping("/api/auth/signup/caregiver")
     @ResponseStatus(HttpStatus.CREATED)
     public SuccessResponse signup(HttpServletRequest request) {
         CaregiverSignupResult result = signup.signup(

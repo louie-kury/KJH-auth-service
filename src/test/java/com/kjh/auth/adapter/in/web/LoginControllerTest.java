@@ -42,7 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class LoginControllerTest {
-    private static final String PATH = "/api/v1/auth/login";
+    private static final String PATH = "/api/auth/login";
     private static final String PROXY_IP = "192.0.2.1";
     private static final String CLIENT_IP = "203.0.113.9";
     private static final String PASSWORD = "  Test password  ";

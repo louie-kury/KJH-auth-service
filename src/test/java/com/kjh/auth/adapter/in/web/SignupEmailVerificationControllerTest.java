@@ -28,7 +28,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 class SignupEmailVerificationControllerTest {
-    private static final String REVOKE_PATH = "/api/v1/auth/signup/email/proof/revoke";
+    private static final String REVOKE_PATH = "/api/auth/signup/email/proof/revoke";
     private static final String PROOF = "A".repeat(43);
     private SignupEmailVerificationUseCase service;
     private MockMvc mvc;
@@ -120,7 +120,7 @@ class SignupEmailVerificationControllerTest {
             doThrow(new EmailVerificationException(error)).when(service).sendCode(any(), anyString());
             doThrow(new EmailVerificationException(error)).when(service).verifyCode(any(), anyString());
             for (String action : List.of("code", "verify")) {
-                var response = mvc.perform(post("/api/v1/auth/signup/email/" + action)
+                var response = mvc.perform(post("/api/auth/signup/email/" + action)
                         .contentType("application/json")
                         .content("{\"email\":\"user@example.com\",\"code\":\"123456\"}"))
                         .andReturn().getResponse();
@@ -142,7 +142,7 @@ class SignupEmailVerificationControllerTest {
     @Test
     void getRequestsPreserveMethodNotAllowedAndAllowHeader() throws Exception {
         for (String action : List.of("code", "verify")) {
-            var response = mvc.perform(get("/api/v1/auth/signup/email/" + action))
+            var response = mvc.perform(get("/api/auth/signup/email/" + action))
                     .andReturn().getResponse();
             assertThat(response.getStatus()).isEqualTo(405);
             assertThat(response.getHeader("Allow")).isEqualTo("POST");
@@ -151,14 +151,14 @@ class SignupEmailVerificationControllerTest {
 
     @Test
     void wrapsSendAndVerificationSuccess() throws Exception {
-        var sent = mvc.perform(post("/api/v1/auth/signup/email/code")
+        var sent = mvc.perform(post("/api/auth/signup/email/code")
                 .contentType("application/json").content("{\"email\":\"user@example.com\"}"))
                 .andReturn().getResponse();
         assertThat(sent.getStatus()).isEqualTo(202);
         assertThat(JsonPath.<Integer>read(sent.getContentAsString(), "$.code")).isEqualTo(202);
         assertThat(JsonPath.<Object>read(sent.getContentAsString(), "$.data")).isNull();
         when(service.verifyCode(new Email("user@example.com"), "012345")).thenReturn("proof");
-        var verified = mvc.perform(post("/api/v1/auth/signup/email/verify")
+        var verified = mvc.perform(post("/api/auth/signup/email/verify")
                 .contentType("application/json")
                 .content("{\"email\":\"user@example.com\",\"code\":\"012345\"}"))
                 .andReturn().getResponse();
@@ -171,7 +171,7 @@ class SignupEmailVerificationControllerTest {
 
     @Test
     void collectsAllInvalidFieldsWithoutEchoingValues() throws Exception {
-        var response = mvc.perform(post("/api/v1/auth/signup/email/verify")
+        var response = mvc.perform(post("/api/auth/signup/email/verify")
                 .contentType("application/json").content("{\"email\":\"bad\",\"code\":\"secret\"}"))
                 .andReturn().getResponse();
         assertThat(response.getStatus()).isEqualTo(400);
@@ -185,10 +185,10 @@ class SignupEmailVerificationControllerTest {
 
     @Test
     void includesDetailsForASingleFieldButNotMalformedJson() throws Exception {
-        var fieldError = mvc.perform(post("/api/v1/auth/signup/email/code")
+        var fieldError = mvc.perform(post("/api/auth/signup/email/code")
                 .contentType("application/json").content("{}" )).andReturn().getResponse();
         assertThat(JsonPath.<List<?>>read(fieldError.getContentAsString(), "$.details")).hasSize(1);
-        var malformed = mvc.perform(post("/api/v1/auth/signup/email/verify")
+        var malformed = mvc.perform(post("/api/auth/signup/email/verify")
                 .contentType("application/json").content("{" )).andReturn().getResponse();
         assertThat(malformed.getStatus()).isEqualTo(400);
         assertThat(malformed.getContentAsString()).doesNotContain("details");
@@ -198,7 +198,7 @@ class SignupEmailVerificationControllerTest {
     @Test
     void returnsBusinessErrorsAndRetryHeader() throws Exception {
         doThrow(new EmailVerificationException(Error.RATE_LIMITED, 60)).when(service).sendCode(any(), anyString());
-        var response = mvc.perform(post("/api/v1/auth/signup/email/code")
+        var response = mvc.perform(post("/api/auth/signup/email/code")
                 .contentType("application/json").content("{\"email\":\"user@example.com\"}"))
                 .andReturn().getResponse();
         assertThat(response.getStatus()).isEqualTo(429);
@@ -211,7 +211,7 @@ class SignupEmailVerificationControllerTest {
     @Test
     void returnsConsistentUnsupportedMediaTypeErrors() throws Exception {
         for (String action : List.of("code", "verify")) {
-            var response = mvc.perform(post("/api/v1/auth/signup/email/" + action)
+            var response = mvc.perform(post("/api/auth/signup/email/" + action)
                     .contentType("text/plain").content("input")).andReturn().getResponse();
             assertThat(response.getStatus()).isEqualTo(415);
             assertThat(JsonPath.<Integer>read(response.getContentAsString(), "$.code")).isEqualTo(415);
@@ -224,7 +224,7 @@ class SignupEmailVerificationControllerTest {
     void unexpectedFailureReturnsSafeCommonError() throws Exception {
         doThrow(new IllegalStateException("sensitive internal detail"))
                 .when(service).sendCode(any(), anyString());
-        var response = mvc.perform(post("/api/v1/auth/signup/email/code")
+        var response = mvc.perform(post("/api/auth/signup/email/code")
                 .contentType("application/json").content("{\"email\":\"user@example.com\"}"))
                 .andReturn().getResponse();
         assertThat(response.getStatus()).isEqualTo(500);
@@ -238,7 +238,7 @@ class SignupEmailVerificationControllerTest {
     void explainsEachEmailSendPolicyAndPreservesRetryAfter() throws Exception {
         for (Error error : List.of(Error.EMAIL_RESEND_COOLDOWN, Error.EMAIL_SEND_LIMIT_EXCEEDED)) {
             doThrow(new EmailVerificationException(error, 60)).when(service).sendCode(any(), anyString());
-            var response = mvc.perform(post("/api/v1/auth/signup/email/code")
+            var response = mvc.perform(post("/api/auth/signup/email/code")
                     .contentType("application/json").content("{\"email\":\"user@example.com\"}"))
                     .andReturn().getResponse();
             assertThat(response.getStatus()).isEqualTo(429);

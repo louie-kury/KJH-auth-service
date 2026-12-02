@@ -45,8 +45,11 @@ class AuthApplicationTests {
     void contextLoads() {
         assertThat(mappings.getHandlerMethods().keySet().stream()
                 .flatMap(mapping -> mapping.getPatternValues().stream()))
-                .contains("/api/v1/auth/signup/email/code", "/api/v1/auth/signup/email/verify",
-                        "/api/v1/auth/signup/login-id/check", "/api/v1/auth/signup/nickname/check",
-                        "/api/v1/auth/signup/caregiver");
+                .contains("/api/auth/signup/email/code", "/api/auth/signup/email/verify",
+                        "/api/auth/signup/login-id/check", "/api/auth/signup/nickname/check",
+                        "/api/auth/signup/caregiver");
+        assertThat(mappings.getHandlerMethods().keySet().stream()
+                .flatMap(mapping -> mapping.getPatternValues().stream()))
+                .noneMatch(path -> path.startsWith("/api/v1/auth/"));
     }
 }

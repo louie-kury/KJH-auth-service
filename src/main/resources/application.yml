@@ -42,7 +42,7 @@ springdoc:
   swagger-ui:
     enabled: false
   paths-to-match:
-    - /api/v1/auth/**
+    - /api/auth/**
     - /.well-known/jwks.json
 logging:
   level:

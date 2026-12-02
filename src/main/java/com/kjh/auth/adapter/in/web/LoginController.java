@@ -28,7 +28,7 @@ public final class LoginController {
     }
 
     @LoginApiDocumentation
-    @PostMapping("/api/v1/auth/login")
+    @PostMapping("/api/auth/login")
     public ResponseEntity<SuccessResponse> login(HttpServletRequest request) {
         login.countRequest(clientIp.from(request));
         LoginResult result = login.authenticate(LoginWebMapper.toCommand(bodyReader.read(request)));

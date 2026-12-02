@@ -28,7 +28,7 @@ public final class LoginIdAvailabilityController {
     }
 
     @LoginIdAvailabilityApiDocumentation
-    @PostMapping("/api/v1/auth/signup/login-id/check")
+    @PostMapping("/api/auth/signup/login-id/check")
     public SuccessResponse check(HttpServletRequest request) {
         Object rawLoginId = bodyReader.read(request).get("loginId");
         if (!(rawLoginId instanceof String value)) {

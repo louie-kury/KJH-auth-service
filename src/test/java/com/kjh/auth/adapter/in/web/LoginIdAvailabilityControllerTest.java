@@ -23,7 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class LoginIdAvailabilityControllerTest {
-    private static final String PATH = "/api/v1/auth/signup/login-id/check";
+    private static final String PATH = "/api/auth/signup/login-id/check";
 
     private LoginIdAvailabilityUseCase availability;
     private MockMvc mvc;

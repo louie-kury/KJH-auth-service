@@ -28,7 +28,7 @@ public final class NicknameAvailabilityController {
     }
 
     @NicknameAvailabilityApiDocumentation
-    @PostMapping("/api/v1/auth/signup/nickname/check")
+    @PostMapping("/api/auth/signup/nickname/check")
     public SuccessResponse check(HttpServletRequest request) {
         Object rawNickname = bodyReader.read(request).get("nickname");
         if (!(rawNickname instanceof String value)) {

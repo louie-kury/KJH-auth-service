@@ -37,7 +37,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class CaregiverSignupControllerTest {
-    private static final String PATH = "/api/v1/auth/signup/caregiver";
+    private static final String PATH = "/api/auth/signup/caregiver";
     private static final String PROOF = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-11-29T15:30:00Z"), ZoneId.of("Asia/Seoul"));
     private static final LocalDate TODAY_IN_SEOUL = LocalDate.of(2026, 11, 30);

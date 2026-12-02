@@ -127,7 +127,7 @@ class RedisRefreshTokenNoReplayIntegrationTests {
     }
 
     private static MockHttpServletRequestBuilder loginRequest() {
-        return post("/api/v1/auth/login").with(request -> {
+        return post("/api/auth/login").with(request -> {
             request.setRemoteAddr(PROXY_IP);
             return request;
         }).header("X-Client-IP", "203.0.113.9").contentType(MediaType.APPLICATION_JSON)

@@ -56,7 +56,7 @@ class OpenApiConfig {
                     login, openApi, attributes);
             parser.parse(JwksApiDocumentation.class.getAnnotation(io.swagger.v3.oas.annotations.Operation.class),
                     jwks, openApi, attributes);
-            openApi.getPaths().putIfAbsent("/api/v1/auth/login", new PathItem().post(login));
+            openApi.getPaths().putIfAbsent("/api/auth/login", new PathItem().post(login));
             openApi.getPaths().putIfAbsent("/.well-known/jwks.json", new PathItem().get(jwks));
         };
     }
