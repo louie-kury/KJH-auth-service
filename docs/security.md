@@ -7,7 +7,7 @@
 - 보호자 가입 비밀번호는 Spring Security Crypto와 Bouncy Castle을 사용해 Argon2id로 해싱한다. 메모리 19 MiB, 반복 2회, 병렬도 1을 사용하며, 비밀번호마다 무작위 솔트 16바이트를 생성하고 해시 32바이트를 계산한다.
 - 로그인 아이디는 대소문자를 구분하지 않는다. 로그인 비밀번호에도 Unicode NFC 정규화를 적용하며 대소문자와 앞뒤 공백을 보존한다. 향후 비밀번호 재설정에도 NFC 정규화를 적용한다. 로그인에 성공한 뒤 기존 해시가 현재 정책에 맞지 않으면 재해싱한다.
 - 아이디가 존재하지 않거나 저장된 비밀번호 해시가 없으면 현재 Argon2id 비용을 사용한 더미 해시를 검증한다. 아이디 미존재와 비밀번호 불일치에 동일한 외부 오류를 반환한다. `ACTIVE`이며 `deleted_at`이 비어 있는 계정만 로그인할 수 있다.
-- 신뢰한 Next.js BFF 연결에서 전달받은 클라이언트 IP별로 최근 10초에 최대 3회 로그인 요청을 허용한다. Redis에서 시간 조회, 만료 항목 제거, 한도 확인과 카운터 갱신을 원자적으로 처리한다. 초과 시 429를 반환하고 Redis 처리 실패 시 503으로 요청을 차단한다. [로그인 IP 전달 계약](api.md#로그인-ip-전달)
+- 신뢰한 직접 연결 피어에서 전달받은 클라이언트 IP별로 최근 10초에 최대 3회 로그인 요청을 허용한다. Redis에서 시간 조회, 만료 항목 제거, 한도 확인과 카운터 갱신을 원자적으로 처리한다. 초과 시 429를 반환하고 Redis 처리 실패 시 503으로 요청을 차단한다. [로그인 IP 전달 계약](api.md#로그인-ip-전달)
 
 ## 토큰과 서비스 신뢰
 
@@ -23,7 +23,7 @@ Auth Service는 자격 증명을 검증한 뒤 Access JWT를 먼저 서명한다
 | 환경 변수 | 설정 |
 | --- | --- |
 | `AUTH_LOGIN_JWT_ENABLED` | 기본값 `false`. `true`면 `POST /api/auth/login`과 `GET /.well-known/jwks.json`을 활성화한다. |
-| `AUTH_LOGIN_TRUSTED_PEERS` | 로그인 활성화 시 필수. 신뢰할 소켓 피어의 IPv4·IPv6 주소 또는 CIDR을 쉼표로 구분한다. `/0`은 허용하지 않는다. |
+| `AUTH_LOGIN_TRUSTED_PEERS` | 로그인 활성화 시 필수. Auth Service에 직접 연결하는 신뢰 피어의 IPv4·IPv6 주소 또는 CIDR을 쉼표로 구분한다. BFF가 직접 연결하면 BFF, Gateway를 경유하면 Gateway의 피어를 지정한다. `/0`은 허용하지 않는다. |
 | `AUTH_LOGIN_JWT_ISSUER` | 배포 환경의 Auth Service HTTPS 발급자 URL. |
 | `AUTH_LOGIN_JWT_AUDIENCE` | 배포 환경의 Gateway 대상 식별자. |
 | `AUTH_LOGIN_JWT_ACTIVE_KID` | 현재 서명에 사용할 키 ID. 공개 JWKS의 `kid` 중 하나여야 한다. |

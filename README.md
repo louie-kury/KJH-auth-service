@@ -46,7 +46,7 @@ Brevo HTTP API는 HTTPS로 연결한다. 운영 발송 전에 발신 주소를 �
 
 ### 로그인 (AUTH-001)
 
-로그인과 JWKS 조회는 기본 실행에서 비활성화돼 있다. 사용하려면 `svc_identity`에 Flyway V1 마이그레이션을 적용하고 MySQL·Redis 연결을 구성한다. 배포 환경에서 `AUTH_LOGIN_JWT_ENABLED=true`와 신뢰할 BFF 소켓 피어, JWT 발급자·대상, 서명 키 파일을 설정한다. 개인키 파일은 비밀 저장소에서 읽기 전용으로 주입한다. [로그인 설정](docs/security.md#로그인-jwt-설정과-키-교체) · [호출 계약](docs/api.md#로그인-auth-001)
+로그인과 JWKS 조회는 기본 실행에서 비활성화돼 있다. 사용하려면 `svc_identity`에 Flyway V1 마이그레이션을 적용하고 MySQL·Redis 연결을 구성한다. 배포 환경에서 `AUTH_LOGIN_JWT_ENABLED=true`와 `AUTH_LOGIN_TRUSTED_PEERS`, JWT 발급자·대상, 서명 키 파일을 설정한다. 신뢰 피어에는 Auth Service에 직접 연결하는 서버의 주소를 지정한다. BFF가 직접 연결하면 BFF의 주소를, Gateway를 경유하면 Gateway의 주소를 지정한다. 개인키 파일은 비밀 저장소에서 읽기 전용으로 주입한다. [로그인 설정](docs/security.md#로그인-jwt-설정과-키-교체) · [호출 계약](docs/api.md#로그인-auth-001)
 
 ### Swagger UI와 OpenAPI
 
