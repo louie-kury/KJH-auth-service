@@ -705,6 +705,32 @@ Gateway도 같은 오류 응답 형식을 사용한다. **내부 인증·설정 
 
 이전 세션의 로그아웃 요청이 현재 세션을 종료하지 않도록 대상 Auth 세션 ID를 비교한다.
 
+### 갱신·로그아웃 입력 제한
+
+**대상: POST /api/auth/refresh, POST /api/auth/logout.** 아래는 합의된 목표 입력 계약이며 아직 구현되지 않았다.
+
+| 항목 | 계약 | 위반 시 |
+| --- | --- | --- |
+| Content-Type | application/json | 415 UNSUPPORTED_MEDIA_TYPE |
+| 본문 크기 | 실제 읽은 바이트 기준 최대 16 KiB | 413 REQUEST_BODY_TOO_LARGE |
+| 본문 형태 | JSON 객체 | 400 VALIDATION_FAILED |
+| refreshToken | 필수 문자열, 32바이트 난수의 패딩 없는 Base64URL 표현 43자 | 400 VALIDATION_FAILED |
+| Idempotency-Key | 갱신에 필수인 UUID. 갱신 작업마다 새 값, 같은 작업 재시도에서는 같은 값 | 400 VALIDATION_FAILED |
+| Auth 세션 ID | UUID. 로그인 발급값·JWT sid·내부 확인의 sessionId에 같은 값 사용 | 내부 확인의 입력 형식 오류는 400 VALIDATION_FAILED |
+| 추가 필드 | 기존 JSON 입력 처리 정책 유지 | 기존 처리 정책 따름 |
+
+Refresh Token 생성 방식은 현재 구현을 유지한다. Auth 세션 ID는 기존에 미정이던 형식을 UUID로 확정한 것이다. 로그인 요청의 loginId·password 검증과 16 KiB 제한은 기존 계약을 유지한다.
+
+**토큰 형식과 토큰의 존재·상태는 다르게 처리한다.**
+
+| 제출한 Refresh Token | 갱신 | 로그아웃 |
+| --- | --- | --- |
+| 누락·타입·길이·인코딩 형식 오류 | 400 VALIDATION_FAILED | 400 VALIDATION_FAILED |
+| 정상 형식이나 등록되지 않은 토큰 | 401 SESSION_INVALID | 200, data=null |
+| 이미 종료·만료된 세션의 토큰 | 401, 해당 SESSION_* 사유 | 200, data=null |
+
+위 정상 형식·부재의 성공은 로그아웃을 반복해도 같은 결과가 나오는 계약이다. 저장소 조회 실패를 부재로 간주해 성공시키지는 않는다.
+
 ### 오류와 BFF 처리
 
 기존 code·errorCode·message와 필드 오류 details 컨벤션을 유지한다. 토큰을 다루는 응답은 Cache-Control: no-store를 사용한다.
@@ -715,7 +741,35 @@ Gateway도 같은 오류 응답 형식을 사용한다. **내부 인증·설정 
 | 세션 종료·만료·재사용 탐지 | 해당 BFF 세션·쿠키·토큰 정리, 재로그인 안내 |
 | 503·일시 장애 | 세션·쿠키·토큰 보존. 성공이나 로그아웃으로 처리하지 않음 |
 
-갱신·로그아웃의 상태 코드·오류 코드별 전체 목록은 후속 HTTP 명세에서 구체화한다. 이미 합의한 로그아웃 성공·503 및 세션 확인 계약은 유지한다.
+#### HTTP 상태·오류 코드
+
+본문의 code는 HTTP 상태와 같으며 오류 분기는 errorCode를 사용한다. 아래 표의 토큰 관련 401·409는 **갱신에 적용**한다. 로그아웃의 종료·만료·부재는 위 표대로 성공 처리한다.
+
+| 상황 | HTTP | errorCode | BFF 처리 |
+| --- | --- | --- | --- |
+| 필수값·타입·형식 오류, 잘못된 JSON | 400 | VALIDATION_FAILED | 요청 오류 수정. 식별 가능한 필드에 details 제공 |
+| BFF·내부 호출자 신뢰 검증 실패 | 403 | REQUEST_SOURCE_UNTRUSTED | 호출 인증·접근 경로 오류로 처리 |
+| 갱신 세션 종료·만료 | 401 | 해당 SESSION_* 사유 | 해당 세션 정리, 재로그인 안내 |
+| 정상 형식이나 알 수 없는 갱신 토큰 | 401 | SESSION_INVALID | 해당 BFF 세션 정리, 재로그인 안내 |
+| 사용된 갱신 토큰의 재사용 탐지 | 401 | SESSION_COMPROMISED | 해당 활성 세션 종료·정리, 재로그인 안내 |
+| 동일 갱신 작업이 아직 처리 중 | 409 | REFRESH_IN_PROGRESS | 세션·토큰·작업 키 보존. 새 갱신 작업을 만들지 않음 |
+| 본문 크기 초과 | 413 | REQUEST_BODY_TOO_LARGE | 요청 크기 오류 수정 |
+| 지원하지 않는 미디어 타입 | 415 | UNSUPPORTED_MEDIA_TYPE | Content-Type 오류 수정 |
+| 저장소·서명·암호화 처리 장애 | 503 | SERVICE_UNAVAILABLE | 세션·토큰 보존. 성공·로그아웃으로 처리하지 않음 |
+
+세션 종료 사유는 위 세션 확인 API의 SESSION_REPLACED·SESSION_LOGGED_OUT·SESSION_COMPROMISED·SESSION_EXPIRED·SESSION_INVALID를 재사용한다. 종료 기록 정리로 사유를 확인할 수 없으면 SESSION_INVALID다.
+
+**예시: 같은 갱신 작업이 처리 중 — HTTP 409**
+
+```json
+{
+  "code": 409,
+  "errorCode": "REFRESH_IN_PROGRESS",
+  "message": "토큰 갱신을 처리 중입니다. 잠시 후 다시 시도해 주세요."
+}
+```
+
+필드 검증 오류는 기존 details 배열을 사용하고 비밀값·제출한 토큰을 오류 본문이나 로그에 포함하지 않는다. 재시도 횟수·간격과 동시 요청 대기 방식은 후속 설계에서 정한다.
 
 ### BFF 쿠키·CSRF
 
@@ -748,7 +802,7 @@ Eureka·통합 Swagger는 별도 후속 작업으로 둔다.
 
 | 구분 | 남은 구체화 |
 | --- | --- |
-| HTTP 명세 | 갱신·로그아웃의 전체 상태·오류 코드, 필드 크기·형식 제한, BFF 브라우저 응답 필드·안내 문구 |
+| BFF 응답 | 브라우저 응답 필드·안내 문구. Auth의 갱신·로그아웃 상태·오류·입력 제한은 위에서 확정 |
 | 재시도 | BFF 갱신 재시도 횟수·간격, 최초 요청 성공 여부 불명확 시 처리, 동시 중복의 대기·오류 |
 | 저장 | Redis 키·스크립트·세대 비교·잠금 소유권, 사용된 토큰 해시·종료 기록의 보존 기간 |
 | 암호화 | 재응답 결과의 인증된 암호화 방식·키 주입·교체, 재응답 대상 세대 검증 |

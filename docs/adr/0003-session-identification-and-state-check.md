@@ -71,11 +71,26 @@ MySQL 계정·자격 증명은 기존 DB 트랜잭션·잠금으로, Redis 세�
 
 대신 암호화 결과의 임시 저장·키 관리, Rotation과 결과의 원자적 반영, BFF의 갱신 조율과 세대 비교가 필요하다. 재응답은 종료·절대 만료를 우회하지 않으며 60초 이후에는 같은 결과 반환을 보장하지 않는다.
 
+## 갱신·로그아웃 HTTP 세부 결정
+
+| 항목 | 결정 |
+| --- | --- |
+| 요청 크기 | 실제 읽은 본문 최대 16 KiB |
+| Refresh Token | 기존 32바이트 난수·패딩 없는 Base64URL 43자 유지 |
+| 식별자 | Idempotency-Key와 Auth 세션 ID는 UUID |
+| 입력·호출 오류 | 400 VALIDATION_FAILED, 403 REQUEST_SOURCE_UNTRUSTED, 413 REQUEST_BODY_TOO_LARGE, 415 UNSUPPORTED_MEDIA_TYPE |
+| 갱신 상태 | 401 SESSION_* 사유. 미등록은 SESSION_INVALID, 재사용은 SESSION_COMPROMISED |
+| 같은 작업 처리 중 | 409 REFRESH_IN_PROGRESS. BFF는 같은 작업 키·토큰을 보존 |
+| 처리 장애 | 503 SERVICE_UNAVAILABLE |
+| 로그아웃 | 정상 형식의 종료·만료·부재는 200 data=null. 형식 오류는 400, 조회 장애는 503 |
+
+기존 code·errorCode·message·details 컨벤션을 재사용한다. 구체적인 표와 예시는 [입력·HTTP 계약](../api.md#갱신로그아웃-입력-제한)을 따른다.
+
 ## 후속 결정
 
 | 구분 | 남은 구체화 |
 | --- | --- |
-| HTTP | 갱신·로그아웃의 전체 상태·오류 코드, 입력 제한, BFF 브라우저 응답 필드·문구 |
+| BFF 응답 | 브라우저 응답 필드·문구. Auth의 상태·오류 코드와 입력 제한은 확정 |
 | 재시도 | 갱신 재시도 횟수·간격, 동시 중복 대기, 최초 결과 불명확 시 처리 |
 | 저장·보안 | Redis 키·스크립트·잠금·세대 비교·보존 기간, 재응답 암호화와 키 운영 |
 | 운영 | 쿠키 이름·CSRF 구현, 전환 배포 순서, TLS·접근 제한, Redis failover·복구 검증 |
