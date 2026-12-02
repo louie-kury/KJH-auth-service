@@ -65,7 +65,7 @@ Windows PowerShell에서 각각 실행한다.
 
 ```powershell
 $env:AUTH006_INTEGRATION_TEST = 'true'
-.\gradlew.bat test --rerun --tests com.kjh.auth.adapter.in.web.EmailVerificationIntegrationTests
+.\gradlew.bat test --rerun --tests com.kjh.auth.signup.adapter.in.web.EmailVerificationIntegrationTests
 Remove-Item Env:AUTH006_INTEGRATION_TEST
 
 $env:AUTH_STORAGE_CONNECTION_TEST = 'true'
@@ -76,7 +76,7 @@ Remove-Item Env:AUTH_STORAGE_CONNECTION_TEST
 Git Bash에서 각각 실행한다.
 
 ```bash
-AUTH006_INTEGRATION_TEST=true ./gradlew test --rerun --tests com.kjh.auth.adapter.in.web.EmailVerificationIntegrationTests
+AUTH006_INTEGRATION_TEST=true ./gradlew test --rerun --tests com.kjh.auth.signup.adapter.in.web.EmailVerificationIntegrationTests
 AUTH_STORAGE_CONNECTION_TEST=true ./gradlew test --rerun --tests com.kjh.auth.DeployedStorageConnectionTests
 ```
 
@@ -113,7 +113,7 @@ try {
     $env:AUTH005_MYSQL_USERNAME = 'auth005'
     $env:AUTH005_MYSQL_PASSWORD = 'local-test'
     $env:AUTH005_REDIS_PORT = '36379'
-    .\gradlew.bat test --rerun --tests com.kjh.auth.adapter.in.web.CaregiverSignupIntegrationTests
+    .\gradlew.bat test --rerun --tests com.kjh.auth.signup.adapter.in.web.CaregiverSignupIntegrationTests
     if ($LASTEXITCODE -ne 0) { throw 'AUTH-005 통합 테스트 실패' }
 } finally {
     Remove-Item Env:AUTH005_INTEGRATION_TEST, Env:AUTH005_MYSQL_URL, Env:AUTH005_MYSQL_USERNAME, Env:AUTH005_MYSQL_PASSWORD, Env:AUTH005_REDIS_PORT -ErrorAction SilentlyContinue
@@ -149,7 +149,7 @@ Git Bash에서 실행한다.
   AUTH005_INTEGRATION_TEST=true \
     AUTH005_MYSQL_URL='jdbc:mysql://127.0.0.1:33306/svc_identity?allowPublicKeyRetrieval=true&sslMode=DISABLED' \
     AUTH005_MYSQL_USERNAME=auth005 AUTH005_MYSQL_PASSWORD=local-test AUTH005_REDIS_PORT=36379 \
-    ./gradlew test --rerun --tests com.kjh.auth.adapter.in.web.CaregiverSignupIntegrationTests
+    ./gradlew test --rerun --tests com.kjh.auth.signup.adapter.in.web.CaregiverSignupIntegrationTests
 )
 ```
 
@@ -169,16 +169,16 @@ Windows PowerShell에서 준비한 MySQL 포트를 설정한 뒤 저장소 테�
 ```powershell
 $env:AUTH001_TEST_MYSQL_PORT = '33306'
 try {
-    .\gradlew.bat test --rerun --tests com.kjh.auth.adapter.out.mysql.JpaLookupIntegrationTests --tests com.kjh.auth.adapter.out.mysql.MysqlLoginCredentialCommitIntegrationTests
+    .\gradlew.bat test --rerun --tests com.kjh.auth.account.adapter.out.mysql.JpaLookupIntegrationTests --tests com.kjh.auth.account.adapter.out.mysql.MysqlLoginCredentialCommitIntegrationTests
 } finally {
     Remove-Item Env:AUTH001_TEST_MYSQL_PORT
 }
 ```
 
-로그인 HTTP 통합 테스트는 위 환경 변수와 `AUTH001_TEST_REDIS_PORT`를 함께 설정한 뒤 `.\gradlew.bat test --rerun --tests com.kjh.auth.adapter.in.web.LoginIntegrationTests`로 실행한다. Git Bash에서도 같은 환경 변수를 설정하고 `./gradlew test --rerun --tests com.kjh.auth.adapter.in.web.LoginIntegrationTests`로 실행한다. 환경 변수만 변경하면 Gradle이 `UP-TO-DATE`로 판단해 이전의 건너뛴 결과가 남을 수 있으므로 `--rerun`으로 테스트를 다시 실행한다. 테스트 후 환경 변수와 임시 컨테이너를 정리한다.
+로그인 HTTP 통합 테스트는 위 환경 변수와 `AUTH001_TEST_REDIS_PORT`를 함께 설정한 뒤 `.\gradlew.bat test --rerun --tests com.kjh.auth.login.adapter.in.web.LoginIntegrationTests`로 실행한다. Git Bash에서도 같은 환경 변수를 설정하고 `./gradlew test --rerun --tests com.kjh.auth.login.adapter.in.web.LoginIntegrationTests`로 실행한다. 환경 변수만 변경하면 Gradle이 `UP-TO-DATE`로 판단해 이전의 건너뛴 결과가 남을 수 있으므로 `--rerun`으로 테스트를 다시 실행한다. 테스트 후 환경 변수와 임시 컨테이너를 정리한다.
 
 로그인 Redis 전용 테스트는 격리된 Redis 8.2.11의 로컬 포트를 `AUTH001_TEST_REDIS_PORT`에 설정하고 다음 클래스들을 `--rerun --tests`로 실행한다. 테스트 결과에서 실행과 건너뜀을 확인한다.
 
-- `com.kjh.auth.adapter.out.redis.RedisLoginRateLimiterIntegrationTests`
-- `com.kjh.auth.adapter.out.redis.RedisRefreshTokenStoreIntegrationTests`
-- `com.kjh.auth.adapter.out.redis.RedisRefreshTokenNoReplayIntegrationTests`
+- `com.kjh.auth.login.adapter.out.redis.RedisLoginRateLimiterIntegrationTests`
+- `com.kjh.auth.login.adapter.out.redis.RedisRefreshTokenStoreIntegrationTests`
+- `com.kjh.auth.login.adapter.out.redis.RedisRefreshTokenNoReplayIntegrationTests`

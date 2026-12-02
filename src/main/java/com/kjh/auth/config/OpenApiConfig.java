@@ -1,7 +1,7 @@
 package com.kjh.auth.config;
 
-import com.kjh.auth.adapter.in.web.docs.JwksApiDocumentation;
-import com.kjh.auth.adapter.in.web.docs.LoginApiDocumentation;
+import com.kjh.auth.login.adapter.in.web.docs.JwksApiDocumentation;
+import com.kjh.auth.login.adapter.in.web.docs.LoginApiDocumentation;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.PathItem;

@@ -1,13 +1,13 @@
 package com.kjh.auth.config;
 
-import com.kjh.auth.adapter.out.email.VerificationEmailSenderAdapter;
-import com.kjh.auth.adapter.out.mysql.EmailLookupAdapter;
-import com.kjh.auth.adapter.out.mysql.AccountRepository;
-import com.kjh.auth.adapter.out.redis.EmailVerificationCodeAdapter;
-import com.kjh.auth.adapter.out.redis.SignupEmailProofAdapter;
-import com.kjh.auth.application.service.SignupEmailVerificationService;
-import com.kjh.auth.application.port.out.EmailLookupPort;
-import com.kjh.auth.application.port.out.VerificationEmailSender;
+import com.kjh.auth.signup.adapter.out.email.VerificationEmailSenderAdapter;
+import com.kjh.auth.account.adapter.out.mysql.EmailLookupAdapter;
+import com.kjh.auth.account.adapter.out.mysql.AccountRepository;
+import com.kjh.auth.signup.adapter.out.redis.EmailVerificationCodeAdapter;
+import com.kjh.auth.signup.adapter.out.redis.SignupEmailProofAdapter;
+import com.kjh.auth.signup.application.service.SignupEmailVerificationService;
+import com.kjh.auth.signup.application.port.out.EmailLookupPort;
+import com.kjh.auth.signup.application.port.out.VerificationEmailSender;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;

@@ -5,12 +5,12 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
-import com.kjh.auth.application.port.in.CaregiverSignupUseCase;
-import com.kjh.auth.application.port.in.LoginIdAvailabilityUseCase;
-import com.kjh.auth.application.port.in.NicknameAvailabilityUseCase;
-import com.kjh.auth.application.port.in.SignupEmailVerificationUseCase;
-import com.kjh.auth.application.port.out.VerificationEmailSender;
-import com.kjh.auth.application.port.out.EmailLookupPort;
+import com.kjh.auth.signup.application.port.in.CaregiverSignupUseCase;
+import com.kjh.auth.signup.application.port.in.LoginIdAvailabilityUseCase;
+import com.kjh.auth.signup.application.port.in.NicknameAvailabilityUseCase;
+import com.kjh.auth.signup.application.port.in.SignupEmailVerificationUseCase;
+import com.kjh.auth.signup.application.port.out.VerificationEmailSender;
+import com.kjh.auth.signup.application.port.out.EmailLookupPort;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
