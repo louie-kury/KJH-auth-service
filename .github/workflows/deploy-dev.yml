@@ -61,7 +61,7 @@ jobs:
                   if ($key.PSObject.Properties.Name -contains $field) { throw 'Private key in JWKS' }
                 }
               }
-              if (@($jwks.keys | Where-Object { $_.kid -eq $service.environment.AUTH_LOGIN_JWT_ACTIVE_KID }).Count -ne 1) {
+              if (@($jwks.keys | Where-Object { $_.kid -ceq $service.environment.AUTH_LOGIN_JWT_ACTIVE_KID }).Count -ne 1) {
                 throw 'Active kid must identify exactly one public key'
               }
             } catch { throw 'JWT secrets must contain PKCS#8 PEM and public RSA JWKS matching the active kid' }
