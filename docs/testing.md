@@ -141,8 +141,10 @@ try {
 | --- | --- | --- |
 | `clean build` | Windows, JDK 17 | 성공. 테스트 총 241개 중 201개 실행·40개 건너뜀, 실패·오류 0개. 외부 저장소 조건부 테스트는 별도 실행 대상이다. |
 | `LoginIntegrationTests` (`--rerun`) | 임시 MySQL 8.4.13·Redis 8.2.11, 임시 키·계정, 루프백 신뢰 피어, Brevo 모의 처리 | 2개 실행·성공, 건너뜀·실패·오류 0개. V1·V2 적용, 로그인 HTTP·서명·클레임·공개 JWKS·Refresh Token 저장을 확인했다. 테스트 후 전용 컨테이너를 정리했다. |
-| 키 생성 명령 자체 검사 | README의 PowerShell·OpenSSL 명령, 임시 폴더 | 성공. RSA 3072비트 키 생성, 공개 JWKS로 개인키의 SHA256/PKCS#1 서명 검증, 기존 키 덮어쓰기 거부를 확인하고 임시 키를 정리했다. 서버 전용 키는 아직 생성하지 않았다. |
+| 키 생성 명령 자체 검사 | PowerShell·Git Bash/OpenSSL 명령, 임시 폴더 | 성공. RSA 3072비트 키 생성, 공개 JWKS로 개인키의 SHA256/PKCS#1 서명 검증, 기존 키 덮어쓰기 거부를 확인하고 임시 키를 정리했다. README의 현재 등록용 생성 안내는 Git Bash 방식이다. 실제 배포용 키는 생성·등록하지 않았다. |
 | Compose 구성 검사 | 서버와 동일하다고 확인받은 로컬 참고 Compose, Docker Compose v5.6.0 | `config --quiet` 성공. 구성 자체 검사에서 기본 비활성화·빈 신뢰 피어·명시적 JWT 입력 반영·컨테이너 키 경로·읽기 전용 마운트·Windows 호스트 키 경로를 확인했다. 기존 서비스 설정을 보존했다. 컨테이너 시작과 실제 파일 읽기는 검증하지 않았다. |
+| Organization Secrets 자동 주입 | `deploy-dev.yml`의 실제 PowerShell 본문, 모의 Docker·합성 키 내용·임시 폴더 | PowerShell 문법과 10가지 자체 검사 성공. 비활성·Secret 없음의 기존 배포, 활성·Secret 없음 차단, 한쪽 Secret만 있는 경우·잘못된 JSON·쓰기 가능한 마운트·JWKS 개인키 필드·kid 불일치 거부, 비활성 상태의 파일 준비, 동일 키 재사용, 다른 기존 키 보존을 확인했다. 테스트에서 최종 `exit`는 실패 시 예외로 바꿔 검사했으며 실제 Actions·Docker 배포와 암호학적 키 검증은 포함하지 않는다. |
+| 워크플로 YAML 검사 | 기존 Gradle 캐시의 SnakeYAML 2.7 | 중복 키 금지로 파싱 성공. 두 Secret 참조와 PowerShell run 블록을 확인했다. 새 의존성을 추가하지 않았다. |
 | 실제 개발 서버 배포 확인 | `dev` → Windows PC의 `C:\Users\G28\Desktop\docker-compose` | 미실행. 적용 절차와 개발용 식별값은 준비했으며 서버 키 생성·마운트 권한·실제 Gateway 피어·검증 계정과 호출 경로 확인이 남았다. |
 | 실제 Gateway/BFF 연동 | 로컬 Gateway `5b997b2`는 HMAC·추가 클레임 기반이며 BFF 인증·IP 검증 전달이 없다. 로컬 Next.js `bfca5a6`는 기본 화면만 있다. | 미실행. RS256 검증과 BFF·신뢰 전달은 별도 구현 대상이며 현재 일반 Gateway 로그인 경로를 활성화하지 않는다. |
 | EC2 배포 | 개발 서버 검증 후 `main` → EC2 | 미실행. EC2의 Compose·키·식별값과 실제 호출 경로는 후속 확인 대상이다. |

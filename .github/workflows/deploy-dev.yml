@@ -22,8 +22,85 @@ jobs:
           COMPOSE_DIR: ${{ vars.DEV_COMPOSE_DIR }}
           COMPOSE_SERVICE: ${{ vars.COMPOSE_SERVICE || 'auth-service' }}
           DEPLOY_IMAGE: ${{ vars.IMAGE_REPOSITORY || format('{0}/auth', secrets.DOCKER_USERNAME) }}:latest
+          JWT_PRIVATE_KEY_PEM: ${{ secrets.AUTH_DEV_JWT_PRIVATE_KEY_PEM }}
+          JWT_PUBLIC_JWKS: ${{ secrets.AUTH_DEV_JWT_PUBLIC_JWKS }}
         run: |
+          $ErrorActionPreference = 'Stop'
           Set-Location -LiteralPath $env:COMPOSE_DIR -ErrorAction Stop
+          $composeJson = docker compose -f docker-compose.yml config --format json
+          if ($LASTEXITCODE -ne 0) { throw 'Compose configuration failed' }
+          try { $configuration = $composeJson | ConvertFrom-Json }
+          catch { throw 'Cannot parse Compose configuration' }
+          $service = $configuration.services.PSObject.Properties[$env:COMPOSE_SERVICE].Value
+          if ($null -eq $service) { throw 'Compose service is missing' }
+          $hasPrivateKey = -not [string]::IsNullOrWhiteSpace($env:JWT_PRIVATE_KEY_PEM)
+          $hasPublicKeys = -not [string]::IsNullOrWhiteSpace($env:JWT_PUBLIC_JWKS)
+          if ($hasPrivateKey -or $hasPublicKeys -or $service.environment.AUTH_LOGIN_JWT_ENABLED -eq 'true') {
+            if (-not $hasPrivateKey -or -not $hasPublicKeys) {
+              throw 'Both AUTH_DEV_JWT_PRIVATE_KEY_PEM and AUTH_DEV_JWT_PUBLIC_JWKS secrets are required'
+            }
+            $mounts = @($service.volumes | Where-Object { $_.target -eq '/run/auth-keys' })
+            if ($mounts.Count -ne 1 -or $mounts[0].type -ne 'bind' -or -not $mounts[0].read_only -or
+                $service.environment.AUTH_LOGIN_JWT_PRIVATE_KEY_FILE -ne '/run/auth-keys/private.pem' -or
+                $service.environment.AUTH_LOGIN_JWT_PUBLIC_JWKS_FILE -ne '/run/auth-keys/jwks.json') {
+              throw 'JWT key paths and read-only bind mount must match the deployment contract'
+            }
+            try {
+              if ($env:JWT_PRIVATE_KEY_PEM.Trim() -notmatch '\A-----BEGIN PRIVATE KEY-----\s+([A-Za-z0-9+/=\s]+)\s+-----END PRIVATE KEY-----\z') {
+                throw 'Invalid PEM'
+              }
+              $null = [Convert]::FromBase64String($Matches[1])
+              $jwks = $env:JWT_PUBLIC_JWKS | ConvertFrom-Json
+              if ($jwks.keys -isnot [array] -or $jwks.keys.Count -eq 0) { throw 'Missing public keys' }
+              foreach ($key in $jwks.keys) {
+                if ($key.kty -ne 'RSA' -or [string]::IsNullOrWhiteSpace($key.kid) -or
+                    [string]::IsNullOrWhiteSpace($key.n) -or [string]::IsNullOrWhiteSpace($key.e)) {
+                  throw 'Invalid public RSA key'
+                }
+                foreach ($field in @('d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k')) {
+                  if ($key.PSObject.Properties.Name -contains $field) { throw 'Private key in JWKS' }
+                }
+              }
+              if (@($jwks.keys | Where-Object { $_.kid -eq $service.environment.AUTH_LOGIN_JWT_ACTIVE_KID }).Count -ne 1) {
+                throw 'Active kid must identify exactly one public key'
+              }
+            } catch { throw 'JWT secrets must contain PKCS#8 PEM and public RSA JWKS matching the active kid' }
+            $keyDir = [System.IO.Path]::GetFullPath($mounts[0].source)
+            $files = @{
+              'private.pem' = $env:JWT_PRIVATE_KEY_PEM.Trim() + [Environment]::NewLine
+              'jwks.json' = $env:JWT_PUBLIC_JWKS.Trim() + [Environment]::NewLine
+            }
+            foreach ($name in $files.Keys) {
+              $path = Join-Path $keyDir $name
+              if (Test-Path -LiteralPath $path) {
+                $existing = [System.IO.File]::ReadAllText($path).Replace("`r`n", "`n").Trim()
+                if ($existing -cne $files[$name].Replace("`r`n", "`n").Trim()) {
+                  throw 'Existing JWT key files differ from secrets; use the documented key rotation procedure'
+                }
+              }
+            }
+            New-Item -ItemType Directory -Path $keyDir -Force | Out-Null
+            $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+            icacls $keyDir /inheritance:r /grant:r "${identity}:(OI)(CI)F" '*S-1-5-18:(OI)(CI)F' | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'JWT key directory permissions failed' }
+            $created = @()
+            try {
+              foreach ($name in $files.Keys) {
+                $path = Join-Path $keyDir $name
+                if (-not (Test-Path -LiteralPath $path)) {
+                  $stream = [System.IO.File]::Open($path, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write)
+                  $created += $path
+                  try {
+                    $bytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes($files[$name])
+                    $stream.Write($bytes, 0, $bytes.Length)
+                  } finally { $stream.Dispose() }
+                }
+              }
+            } catch {
+              foreach ($path in $created) { Remove-Item -LiteralPath $path -Force }
+              throw 'JWT key file creation failed'
+            }
+          }
           $override = @"
           services:
             ${env:COMPOSE_SERVICE}:

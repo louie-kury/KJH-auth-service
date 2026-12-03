@@ -76,37 +76,59 @@ Brevo HTTP API는 HTTPS로 연결한다. 운영 발송 전에 발신 주소를 �
 
 로컬 참고 파일 `C:\Users\G24\Desktop\dev\compose\compose\docker-compose.yml`의 Auth 설정 변경을 서버의 `docker-compose.yml`에도 반영한다. 이 폴더는 Auth Git 저장소 밖에 있으므로 Auth를 머지하거나 이미지만 갱신해도 Compose 파일 자체는 바뀌지 않는다. 다른 서비스의 설정과 기존 `.env`는 보존한다.
 
-**키 준비:** 개발 서버에서 OpenSSL을 사용할 수 있는 PowerShell로 아래 명령을 한 번 실행한다. `openssl`이 PATH에 없다면 Git for Windows에 포함된 `openssl.exe`의 실제 경로를 `$openssl`에 지정한다. 프로젝트에 있던 `auth-dev-private.pem`은 사용하지 않고 서버 전용 키를 생성한다. 기존 키 파일이 있으면 덮어쓰지 않는다.
+**키 준비:** 개발 서버에서 직접 생성하는 대신 JWT 전용 키를 한 번 생성해 GitHub Organization Secrets로 관리하고 `dev` 자동 배포에서 서버 파일로 주입한다. EC2 접속용 `EC2_SSH_KEY`는 사용하지 않는다. Organization Secrets에서 이 Auth 저장소의 사용을 허용하고 아래 두 항목을 등록한다. PEM·JSON의 실제 내용을 워크플로·이슈·로그에 붙여 넣지 않는다.
 
-```powershell
-$openssl = (Get-Command openssl -ErrorAction Stop).Source
-$keyDir = 'C:\ProgramData\KJH\Auth\keys'
-$privateKey = Join-Path $keyDir 'private.pem'
-$publicJwks = Join-Path $keyDir 'jwks.json'
-if ((Test-Path -LiteralPath $privateKey) -or (Test-Path -LiteralPath $publicJwks)) {
-    throw '기존 키가 있습니다. 덮어쓰지 말고 기존 키와 kid를 확인하세요.'
-}
-New-Item -ItemType Directory -Path $keyDir -Force | Out-Null
-$identity = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
-icacls $keyDir /inheritance:r /grant:r "${identity}:(OI)(CI)F" '*S-1-5-18:(OI)(CI)F' | Out-Null
-if ($LASTEXITCODE -ne 0) { throw '키 디렉터리 권한 설정 실패' }
-& $openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -pkeyopt rsa_keygen_pubexp:65537 -out $privateKey
-if ($LASTEXITCODE -ne 0) { throw 'RSA 키 생성 실패' }
-$modulus = & $openssl rsa -in $privateKey -noout -modulus
-if ($LASTEXITCODE -ne 0) { throw '공개키 추출 실패' }
-$hex = ($modulus -replace '^Modulus=', '').Trim()
-if ($hex -notmatch '^[0-9A-Fa-f]{768}$') { throw '3072비트 RSA modulus 확인 실패' }
-$bytes = New-Object byte[] ($hex.Length / 2)
-for ($i = 0; $i -lt $bytes.Length; $i++) {
-    $bytes[$i] = [Convert]::ToByte($hex.Substring($i * 2, 2), 16)
-}
-$n = [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
-$jwk = [ordered]@{ kty = 'RSA'; use = 'sig'; alg = 'RS256'; kid = 'auth-dev-01'; n = $n; e = 'AQAB' }
-$json = @{ keys = @($jwk) } | ConvertTo-Json -Depth 4
-[System.IO.File]::WriteAllText($publicJwks, $json, (New-Object System.Text.UTF8Encoding($false)))
+| Organization Secret | 값 |
+| --- | --- |
+| `AUTH_DEV_JWT_PRIVATE_KEY_PEM` | 개발 서버 JWT 서명용 PKCS#8 RSA 개인키 PEM 전체 |
+| `AUTH_DEV_JWT_PUBLIC_JWKS` | 같은 개인키의 공개키를 포함한 JWKS JSON 전체. active kid는 `auth-dev-01` |
+
+이미 JWT 전용 키 쌍이 있다면 먼저 용도·kid를 확인해 등록한다. 없다면 **등록 담당자의 Windows PC에서 Git Bash**로 아래 명령을 한 번 실행한다. 프로젝트에 있던 로컬 개발용 `auth-dev-private.pem`은 사용하지 않는다. 생성된 두 파일을 각각 Secret에 등록한 뒤 등록용 파일은 안전한 보관 정책에 따라 정리한다. 키를 메일로 서버에 보내거나 배포마다 재생성하지 않는다.
+
+```bash
+(
+set -euo pipefail
+umask 077
+key_dir="$HOME/auth-dev-jwt"
+kid="auth-dev-01"
+
+if [[ -e "$key_dir/private.pem" || -e "$key_dir/jwks.json" ]]; then
+  echo "기존 키가 있습니다. 덮어쓰지 않고 중단합니다." >&2
+  exit 1
+fi
+
+mkdir -p "$key_dir"
+identity="$(/c/Windows/System32/whoami.exe | tr -d '\r')"
+MSYS_NO_PATHCONV=1 icacls.exe "$(cygpath -w "$key_dir")" /inheritance:r /grant:r "${identity}:(OI)(CI)F" '*S-1-5-18:(OI)(CI)F' >/dev/null
+
+openssl genpkey -algorithm RSA \
+  -pkeyopt rsa_keygen_bits:3072 \
+  -pkeyopt rsa_keygen_pubexp:65537 \
+  -out "$key_dir/private.pem"
+
+hex="$(openssl rsa -in "$key_dir/private.pem" -noout -modulus)"
+hex="${hex#Modulus=}"
+hex="${hex//$'\r'/}"
+[[ ${#hex} -eq 768 && "$hex" =~ ^[0-9A-Fa-f]+$ ]] || { echo "공개키 추출 실패" >&2; exit 1; }
+
+n="$(
+  for ((i=0; i<${#hex}; i+=2)); do
+    printf '%b' "\\x${hex:i:2}"
+  done | openssl base64 -A | tr '+/' '-_' | tr -d '='
+)"
+printf '{"keys":[{"kty":"RSA","use":"sig","alg":"RS256","kid":"%s","n":"%s","e":"AQAB"}]}\n' \
+  "$kid" "$n" > "$key_dir/jwks.json"
+
+openssl pkey -in "$key_dir/private.pem" -check -noout
+echo "Secret 등록용 파일 위치: $(cygpath -w "$key_dir")"
+)
 ```
 
-Docker Desktop의 파일 읽기 계정이 실행 계정과 다르면 해당 계정에 필요한 읽기 권한을 별도로 부여한다. 키 내용을 출력하지 않으며 백업에도 같은 접근 제한을 적용한다.
+배포 워크플로는 서버의 Compose를 해석해 `/run/auth-keys` 읽기 전용 bind mount의 실제 호스트 폴더에 `private.pem`·`jwks.json`을 만든다. 현재 `.env`의 키 폴더는 `C:/ProgramData/KJH/Auth/keys`다. self-hosted Windows Runner는 이 파일을 마운트하는 Docker Desktop과 같은 서버 PC에서 실행해야 한다. Runner 계정과 SYSTEM에 폴더 권한을 부여하며 Docker Desktop의 파일 읽기 계정이 다르면 해당 계정에도 필요한 읽기 권한을 별도로 부여한다.
+
+두 Secret이 없고 로그인이 `false`면 키 주입을 건너뛰고 기존 배포를 유지한다. 두 Secret을 등록하면 `false`에서도 파일을 미리 준비할 수 있다. 한쪽 Secret만 있거나 로그인 활성화 시 Secret이 없으면 배포를 중단한다. 기본 PEM·공개 JWKS 형식과 active kid를 검사하며, 실제 RSA 키 강도·개인키와 공개키의 일치는 Auth 활성화 시 기존 시작 검증에서 확인한다.
+
+서버에 같은 내용의 파일이 있으면 재사용하고, 내용이 다르면 덮어쓰지 않고 배포를 중단한다. 줄바꿈과 끝 공백을 제외한 파일 내용 비교이므로 JSON 서식 변경도 차이로 판단한다. 키 교체는 [기존 교체 절차](docs/security.md#로그인-jwt-설정과-키-교체)에 따라 별도로 진행한다. 이 자동 주입은 `dev` 개발 서버 대상이며 `main` EC2 배포에는 아직 추가하지 않았다.
 
 **Compose 입력:** 서버 Compose의 `auth-service`에 다음 환경 변수와 볼륨을 추가한다. 파일 경로는 컨테이너 안의 경로다. 기본값 `false`를 유지하므로 키·피어 준비 전에 로그인은 열리지 않는다. 기본 키 디렉터리가 없으면 Compose가 빈 폴더를 만들 수 있으며, 활성화 시 키가 없으면 Auth 시작이 실패한다.
 
@@ -140,7 +162,7 @@ AUTH_LOGIN_TRUSTED_PEERS=
 
 Gateway/BFF의 호출자 인증·IP 검증·외부 헤더 재설정이 준비된 뒤 확인한 단일 IP를 `AUTH_LOGIN_TRUSTED_PEERS`에 넣고 키·DB·Redis 설정과 함께 확인한 다음 `AUTH_LOGIN_JWT_ENABLED=true`로 변경한다. 현재 Gateway는 이 조건을 충족하지 않으므로 일반 Gateway 경로는 아직 신뢰·활성화하지 않는다. Gateway 재생성으로 컨테이너 IP가 바뀌면 이 값을 갱신하고 Auth를 재생성한다. 서버에서 `docker compose config --quiet`로 문법을 확인하고 `docker compose up -d --no-deps --force-recreate auth-service`로 적용한다. 비밀값이 포함되는 전체 Compose 설정이나 컨테이너 환경을 출력하지 않는다.
 
-이후 `dev` 머지 시 Actions는 새 이미지를 가져와 Auth를 갱신한다. 서버 Compose·`.env`·키는 별도로 유지된다. 현재 Gateway에는 RS256 검증과 검증된 IP 전달이 없고 Next.js에도 BFF가 없으므로 브라우저 로그인 전체 흐름은 아직 검증할 수 없다. 이 단계에서는 합의된 격리 검증 호출로 Auth만 확인하며, 신뢰 IP 검증을 해제해 우회하지 않는다.
+이후 `dev` 머지 시 Actions는 Secret에서 키 파일을 준비하고 새 이미지를 가져와 Auth를 갱신한다. 서버 Compose·`.env` 자체는 별도로 유지한다. 현재 Gateway에는 RS256 검증과 검증된 IP 전달이 없고 Next.js에도 BFF가 없으므로 브라우저 로그인 전체 흐름은 아직 검증할 수 없다. 이 단계에서는 합의된 격리 검증 호출로 Auth만 확인하며, 신뢰 IP 검증을 해제해 우회하지 않는다.
 
 ### Swagger UI와 OpenAPI
 
