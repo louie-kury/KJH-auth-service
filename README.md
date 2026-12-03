@@ -61,6 +61,87 @@ Brevo HTTP API는 HTTPS로 연결한다. 운영 발송 전에 발신 주소를 �
 
 로그인과 JWKS 조회는 기본 실행에서 비활성화돼 있다. 사용하려면 `svc_identity`에 Flyway V1 마이그레이션을 적용하고 MySQL·Redis 연결을 구성한다. 배포 환경에서 `AUTH_LOGIN_JWT_ENABLED=true`와 `AUTH_LOGIN_TRUSTED_PEERS`, JWT 발급자·대상, 서명 키 파일을 설정한다. 신뢰 피어에는 Auth Service에 직접 연결하는 서버의 주소를 지정한다. BFF가 직접 연결하면 BFF의 주소를, Gateway를 경유하면 Gateway의 주소를 지정한다. 개인키 파일은 비밀 저장소에서 읽기 전용으로 주입한다. [로그인 설정](docs/security.md#로그인-jwt-설정과-키-교체) · [호출 계약](docs/api.md#로그인-auth-001)
 
+### 로그인·JWKS 배포 준비 (#35)
+
+배포별 issuer·audience·active kid, Auth에 직접 연결하는 피어와 키 파일의 호스트·컨테이너 경로를 먼저 확정한다. `JWT_SECRET`은 이 RS256 발급 설정을 대신하지 않는다. 기존 Compose에 `AUTH_LOGIN_JWT_*` 환경 변수와 키 파일 마운트가 없다면 이미지 갱신만으로 로그인은 활성화되지 않는다.
+
+1. [배포 입력과 키 주입](docs/security.md#로그인jwks-배포-준비-35)에 따라 키를 외부에서 준비하고 읽기 전용으로 연결한다.
+2. MySQL의 기존 V1·V2 적용 상태와 Redis 연결을 확인한 뒤 로그인 환경 변수를 설정하고 Auth를 재생성한다. 이 작업을 위해 배포 DB에서 통합 테스트나 자동 마이그레이션을 실행하지 않는다.
+3. [Gateway 인계 계약](docs/api.md#gateway-로그인jwks-인계-35)과 실제 신뢰 호출 경로를 대조한다.
+4. [검증과 결과 기록](docs/testing.md#로그인jwks-배포-검증-35)에 따라 로컬 테스트와 실제 배포 확인을 구분한다. 배포 확인 전에는 #35 완료로 판단하지 않는다.
+
+#### 개발 서버 PC 적용
+
+#35는 `feat/35-login-jwks-deployment`에서 작업하고 `dev`에 먼저 머지해 Windows 서버 PC에서 검증한다. 이후 `main`으로 반영해 EC2에 배포한다. 현재 개발 서버의 Compose 폴더는 `C:\Users\G28\Desktop\docker-compose`이며 GitHub Actions의 `DEV_COMPOSE_DIR`도 이 폴더를 가리켜야 한다. `main`의 `PROD_COMPOSE_DIR`과 구분한다.
+
+로컬 참고 파일 `C:\Users\G24\Desktop\dev\compose\compose\docker-compose.yml`의 Auth 설정 변경을 서버의 `docker-compose.yml`에도 반영한다. 이 폴더는 Auth Git 저장소 밖에 있으므로 Auth를 머지하거나 이미지만 갱신해도 Compose 파일 자체는 바뀌지 않는다. 다른 서비스의 설정과 기존 `.env`는 보존한다.
+
+**키 준비:** 개발 서버에서 OpenSSL을 사용할 수 있는 PowerShell로 아래 명령을 한 번 실행한다. `openssl`이 PATH에 없다면 Git for Windows에 포함된 `openssl.exe`의 실제 경로를 `$openssl`에 지정한다. 프로젝트에 있던 `auth-dev-private.pem`은 사용하지 않고 서버 전용 키를 생성한다. 기존 키 파일이 있으면 덮어쓰지 않는다.
+
+```powershell
+$openssl = (Get-Command openssl -ErrorAction Stop).Source
+$keyDir = 'C:\ProgramData\KJH\Auth\keys'
+$privateKey = Join-Path $keyDir 'private.pem'
+$publicJwks = Join-Path $keyDir 'jwks.json'
+if ((Test-Path -LiteralPath $privateKey) -or (Test-Path -LiteralPath $publicJwks)) {
+    throw '기존 키가 있습니다. 덮어쓰지 말고 기존 키와 kid를 확인하세요.'
+}
+New-Item -ItemType Directory -Path $keyDir -Force | Out-Null
+$identity = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+icacls $keyDir /inheritance:r /grant:r "${identity}:(OI)(CI)F" '*S-1-5-18:(OI)(CI)F' | Out-Null
+if ($LASTEXITCODE -ne 0) { throw '키 디렉터리 권한 설정 실패' }
+& $openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -pkeyopt rsa_keygen_pubexp:65537 -out $privateKey
+if ($LASTEXITCODE -ne 0) { throw 'RSA 키 생성 실패' }
+$modulus = & $openssl rsa -in $privateKey -noout -modulus
+if ($LASTEXITCODE -ne 0) { throw '공개키 추출 실패' }
+$hex = ($modulus -replace '^Modulus=', '').Trim()
+if ($hex -notmatch '^[0-9A-Fa-f]{768}$') { throw '3072비트 RSA modulus 확인 실패' }
+$bytes = New-Object byte[] ($hex.Length / 2)
+for ($i = 0; $i -lt $bytes.Length; $i++) {
+    $bytes[$i] = [Convert]::ToByte($hex.Substring($i * 2, 2), 16)
+}
+$n = [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+$jwk = [ordered]@{ kty = 'RSA'; use = 'sig'; alg = 'RS256'; kid = 'auth-dev-01'; n = $n; e = 'AQAB' }
+$json = @{ keys = @($jwk) } | ConvertTo-Json -Depth 4
+[System.IO.File]::WriteAllText($publicJwks, $json, (New-Object System.Text.UTF8Encoding($false)))
+```
+
+Docker Desktop의 파일 읽기 계정이 실행 계정과 다르면 해당 계정에 필요한 읽기 권한을 별도로 부여한다. 키 내용을 출력하지 않으며 백업에도 같은 접근 제한을 적용한다.
+
+**Compose 입력:** 서버 Compose의 `auth-service`에 다음 환경 변수와 볼륨을 추가한다. 파일 경로는 컨테이너 안의 경로다. 기본값 `false`를 유지하므로 키·피어 준비 전에 로그인은 열리지 않는다. 기본 키 디렉터리가 없으면 Compose가 빈 폴더를 만들 수 있으며, 활성화 시 키가 없으면 Auth 시작이 실패한다.
+
+```yaml
+      AUTH_LOGIN_JWT_ENABLED: ${AUTH_LOGIN_JWT_ENABLED:-false}
+      AUTH_LOGIN_TRUSTED_PEERS: ${AUTH_LOGIN_TRUSTED_PEERS:-}
+      AUTH_LOGIN_JWT_ISSUER: ${AUTH_LOGIN_JWT_ISSUER:-}
+      AUTH_LOGIN_JWT_AUDIENCE: ${AUTH_LOGIN_JWT_AUDIENCE:-}
+      AUTH_LOGIN_JWT_ACTIVE_KID: ${AUTH_LOGIN_JWT_ACTIVE_KID:-}
+      AUTH_LOGIN_JWT_PRIVATE_KEY_FILE: /run/auth-keys/private.pem
+      AUTH_LOGIN_JWT_PUBLIC_JWKS_FILE: /run/auth-keys/jwks.json
+    volumes:
+      - type: bind
+        source: ${AUTH_LOGIN_JWT_KEY_DIR:-./auth-keys}
+        target: /run/auth-keys
+        read_only: true
+```
+
+서버 Compose의 `.env`에는 아래 **개발 환경 전용 값**을 추가한다. issuer는 HTTPS 형식의 발급자 식별자다. `example.invalid`는 실제 웹사이트나 JWKS 접속 주소로 사용하지 않으며 DNS·서버 외부 IP가 없어도 이 식별값을 사용할 수 있다. Gateway의 기대 issuer·audience도 동일하게 맞춘다. EC2에서는 환경별 issuer·audience·kid와 별도 키를 정한다.
+
+```dotenv
+AUTH_LOGIN_JWT_ENABLED=false
+AUTH_LOGIN_JWT_ISSUER=https://auth.dev.example.invalid
+AUTH_LOGIN_JWT_AUDIENCE=gateway-dev
+AUTH_LOGIN_JWT_ACTIVE_KID=auth-dev-01
+AUTH_LOGIN_JWT_KEY_DIR=C:/ProgramData/KJH/Auth/keys
+AUTH_LOGIN_TRUSTED_PEERS=
+```
+
+**피어와 활성화:** 서버 Compose 폴더에서 `docker compose ps -q gateway`로 컨테이너 ID를 얻고 `docker inspect <ID> --format '{{json .NetworkSettings.Networks}}'`로 Auth와 통신하는 네트워크의 Gateway 컨테이너 IP를 확인한다. 현재 참고 Compose는 단일 기본 네트워크를 사용한다. 여러 네트워크가 있다면 실제 직접 연결 피어를 확인한 뒤 지정한다. 서버 외부 IP나 `gateway`라는 이름을 넣거나 전체 공유 네트워크를 신뢰하지 않는다.
+
+Gateway/BFF의 호출자 인증·IP 검증·외부 헤더 재설정이 준비된 뒤 확인한 단일 IP를 `AUTH_LOGIN_TRUSTED_PEERS`에 넣고 키·DB·Redis 설정과 함께 확인한 다음 `AUTH_LOGIN_JWT_ENABLED=true`로 변경한다. 현재 Gateway는 이 조건을 충족하지 않으므로 일반 Gateway 경로는 아직 신뢰·활성화하지 않는다. Gateway 재생성으로 컨테이너 IP가 바뀌면 이 값을 갱신하고 Auth를 재생성한다. 서버에서 `docker compose config --quiet`로 문법을 확인하고 `docker compose up -d --no-deps --force-recreate auth-service`로 적용한다. 비밀값이 포함되는 전체 Compose 설정이나 컨테이너 환경을 출력하지 않는다.
+
+이후 `dev` 머지 시 Actions는 새 이미지를 가져와 Auth를 갱신한다. 서버 Compose·`.env`·키는 별도로 유지된다. 현재 Gateway에는 RS256 검증과 검증된 IP 전달이 없고 Next.js에도 BFF가 없으므로 브라우저 로그인 전체 흐름은 아직 검증할 수 없다. 이 단계에서는 합의된 격리 검증 호출로 Auth만 확인하며, 신뢰 IP 검증을 해제해 우회하지 않는다.
+
 ### Swagger UI와 OpenAPI
 
 Swagger UI와 OpenAPI JSON은 기본 비활성화 상태이며 `local` 프로필에서 활성화된다. `docker` 프로필에서는 Gateway 통합 Swagger가 조회할 `/api/docs`만 활성화하고 Auth 자체 Swagger UI는 비활성화한다. Gateway에서는 `/auth-service/api/docs`로 명세를 조회한다. 로컬에서 확인하려면 위의 MySQL·Redis·이메일 인증 실행 설정을 준비하고 다음과 같이 실행한다. VS Code의 `Auth Service` 실행 구성은 `local` 프로필을 사용한다.
