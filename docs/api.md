@@ -377,6 +377,28 @@ JSON 이외의 요청은 `415 Unsupported Media Type`과 공통 오류 본문을
 - **가입 성공:** MySQL 커밋 후 증명을 소비하고 처리권과 함께 삭제한다. Redis 삭제에 실패해도 가입 성공 응답은 유지한다. 이후 같은 증명으로 요청하면, 유효한 증명과 처리권이 남아 있을 때는 `503 SERVICE_UNAVAILABLE`, 증명이 소비·삭제됐을 때는 `400 EMAIL_VERIFICATION_PROOF_INVALID`를 반환한다. `409 EMAIL_ALREADY_EXISTS`는 유효한 증명으로 처리권을 얻은 뒤 MySQL 이메일 고유 제약과 충돌할 때 반환한다.
 - **처리권이 남은 경우:** 서버 종료, 처리권 획득 응답 유실 또는 실패 후 해제 장애로 처리권이 남으면 기존 TTL 동안 재시도가 `503`으로 거부될 수 있다. Redis 복구 후 이메일을 다시 인증한다. 가입 성공 후 삭제 장애로 처리권이 남은 경우에도 재시도가 `503`으로 거부될 수 있지만, 가입 성공은 유지된다.
 
+## Gateway 로그인·JWKS 인계 (#35)
+
+이 표는 현재 Auth 발급·공개키 제공 계약이다. Gateway 검증·공개 API 목록·사용자 ID 전달과 BFF 구현은 별도 작업이다.
+
+| 항목 | 현재 계약 |
+| --- | --- |
+| 로그인 | `POST /api/auth/login`, JSON 문자열 `loginId`·`password`. `AUTH_LOGIN_JWT_ENABLED=true`와 신뢰 피어·키 설정이 필요하다. |
+| 응답 | 성공 200, `Cache-Control: no-store`, `data.accessToken`·`data.refreshToken`. 두 토큰은 BFF 서버에서 보관하며 브라우저에 반환하지 않는다. |
+| 서명·키 선택 | RS256, JWT 헤더 `kid`로 신뢰한 JWKS의 공개 RSA 키를 선택한다. |
+| 클레임 | `iss`는 합의한 HTTPS issuer, `aud`는 합의한 audience를 담은 배열, `sub`는 `account.uuid` 문자열, `iat`·`exp`는 발급·만료 시각이다. `exp - iat`는 900초다. |
+| 내부 JWKS | `GET /.well-known/jwks.json`, 로그인 기능 활성화 시 표준 `keys` 객체와 공개키만 반환한다. 내부 Compose 주소 후보는 `http://auth-service:8080/.well-known/jwks.json`이며 실제 네트워크에서 연결 가능 여부를 확인한다. |
+| 경로 공개 범위 | 로그인은 최종 사용자의 자격 증명을 받지만 Auth 직접 호출은 신뢰 피어·검증된 IP가 필요하다. 내부 JWKS 조회는 사용자 Access Token 없이 제공되며 Gateway의 외부 공개 라우트 추가를 의미하지 않는다. |
+| 실패 | 잘못된 자격 증명 401, 신뢰 피어·IP 실패 403, 요청 제한 429, 저장소·서명 실패 503. 상세 입력 오류와 응답은 아래 로그인 계약을 따른다. |
+
+Gateway는 설정된 JWKS 주소로 키를 조회하고 RS256·서명·issuer·audience·만료를 검증한다. 실제 issuer·audience·active kid·JWKS 주소·신뢰 피어는 배포 환경 확정값으로 함께 전달한다. Docker 프로필의 통합 OpenAPI에서 JWKS 작업을 제외해도 실제 내부 JWKS 엔드포인트는 활성화 조건에 따라 존재한다.
+
+이번 개발 서버의 준비값은 issuer `https://auth.dev.example.invalid`, audience `gateway-dev`, active kid `auth-dev-01`이다. issuer는 식별값이며 실제 JWKS 접속 주소와 다르다. 내부 JWKS 주소 후보와 네트워크 접근성은 서버에서 별도로 확인한다. 기본 비활성화를 유지하며 서버 키·피어·호출 경로 준비 후 활성화한다. [설정 적용 절차](../README.md#개발-서버-pc-적용)
+
+확인한 Gateway 로컬 구현은 Access Token을 HMAC 공유키로 검증하고 `type=access`·`loginId`·`jti`를 요구한다. Auth의 현재 JWT는 RS256이며 해당 세 필드를 발급하지 않으므로 설정값만 바꿔서는 호환되지 않는다. Gateway의 JWKS 조회·RS256 검증·필수 클레임 검사와 폐기 조회 계약을 별도 작업에서 맞춰야 한다. `X-Internal-Token` 발급은 Gateway→업무 서비스의 별도 계약이며 Access Token 검증 방식 변경과 구분한다. Auth가 Gateway에 맞춰 임의의 클레임이나 다른 서명 방식을 추가하지 않는다.
+
+현재 JWT에는 `sid`가 없으며 세션 확인·Refresh Token 갱신·Rotation·로그아웃·즉시 차단은 후속 구현이다. #35 배포 확인을 해당 기능의 완료로 해석하지 않는다. Gateway 경유 로그인에는 [BFF 인증과 IP 전달](#로그인-ip-전달)이 별도로 준비되어야 한다.
+
 ## 로그인 (AUTH-001)
 
 `POST /api/auth/login`
