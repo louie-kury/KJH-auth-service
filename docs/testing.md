@@ -103,6 +103,53 @@ Auth 단위·웹·Redis 테스트와 실제 Gateway·BFF 연동 검증을 구분
 
 설정 테스트만으로 실제 등록 성공을 판단하지 않는다. 서버 배포 후 새 `auth-service` 인스턴스의 `UP` 상태와 등록 호스트·포트, 재시작 후 등록 갱신을 확인한다. 배포 이미지·시점·결과를 기록하고 Gateway 명세 조회·Swagger 표시는 [#30](https://github.com/louie-kury/KJH-auth-service/issues/30)에서 확인한다.
 
+### 로그인·JWKS 배포 검증 (#35)
+
+로컬 검사와 배포 확인은 별도로 기록한다. `LoginJwtConfigTest`는 외부 PKCS#8 PEM·공개 JWKS 로딩과 잘못된 설정의 시작 실패를, `RsaJwtSignerTest`는 서명·클레임과 키 검증을 확인한다. `LoginClientIpTest`·`LoginControllerTest`는 신뢰 피어·전달 IP·HTTP 오류 계약을 확인한다. 기본 검사는 저장소 루트에서 JDK 17로 `.\gradlew.bat clean build`를 실행한다.
+
+실제 MySQL·Redis를 사용하는 검사는 아래 [JPA 조회·로그인 통합 테스트](#jpa-조회로그인-통합-테스트-auth-001)의 **빈 전용 DB와 전용 Redis**를 준비한 뒤 실행한다. 배포 DB를 대상으로 실행하지 않는다. 서명 키와 검증 계정은 테스트가 생성·정리하며 Brevo 발송은 모의 처리한다.
+
+```powershell
+$env:AUTH001_TEST_MYSQL_PORT = '33306'
+$env:AUTH001_TEST_REDIS_PORT = '36379'
+try {
+    .\gradlew.bat test --rerun --tests com.kjh.auth.login.adapter.in.web.LoginIntegrationTests
+} finally {
+    Remove-Item Env:AUTH001_TEST_MYSQL_PORT
+    Remove-Item Env:AUTH001_TEST_REDIS_PORT
+}
+```
+
+`LoginIntegrationTests`는 정상 로그인·401·403·429, JWKS 공개키와 발급 JWT의 서명·클레임, Refresh Token 해시 저장을 검사한다. 로컬 루프백 신뢰 피어로 실행하므로 실제 Gateway/BFF 호출 경로를 검증한 결과로 보고하지 않는다.
+
+배포 환경에서는 다음을 확인한다.
+
+1. 대상 환경·이미지 digest·검증 시각, 합의한 issuer·audience·kid, 키 파일 경로와 읽기 전용 마운트, 신뢰 피어를 기록한다. 키 내용·비밀값은 기록하지 않는다.
+2. Gateway와 같은 내부 네트워크에서 합의한 JWKS 주소에 접속해 200과 공개 RSA 키만 있는 `keys` 배열을 확인한다. 개인키 필드 `d`·`p`·`q`·`dp`·`dq`·`qi`·`oth`가 없고 active kid가 포함되어야 한다.
+3. 합의된 신뢰 호출 경로의 격리 계정으로 정상 로그인 200과 `Cache-Control: no-store`, 잘못된 비밀번호의 `401 INVALID_CREDENTIALS`를 확인한다. 검증 호출도 기존 IP별 10초/3회 한도의 영향을 받으므로 연속 호출 결과를 자격 증명 오류와 혼동하지 않는다.
+4. 발급 토큰을 외부 JWT 분석 사이트에 보내지 않고 메모리에서 검증한다. 내부 JWKS의 같은 kid로 RS256 서명을 확인하고 `iss`·`aud`·`sub(account.uuid)`·`iat`·`exp`, 900초 수명을 확인한다. 단순 디코딩만으로 서명 검증을 대신하지 않는다.
+5. 미신뢰 피어 또는 전달 IP 누락·변조 요청의 거부를 확인한다. BFF 인증·외부 헤더 제거·IP 검증은 Gateway/BFF 측 근거도 확인한다. 구현되지 않은 경로는 미검증으로 남긴다.
+6. 응답 본문·Authorization·쿠키·비밀번호·토큰·개인키를 결과에 남기지 않는다. 검증 계정과 생성된 Refresh Token의 정리 절차를 따르고, 검증용으로 허용한 임시 접근은 회수한다.
+
+결과는 `검사 / 환경·이미지 / 기대 결과 / 관찰 결과 / 통과·실패·미실행 / 미실행 사유`로 기록한다. Gateway JWT 검증·사용자 ID 전달, BFF 토큰 보관, 세션·갱신·로그아웃은 Auth 단독 확인과 구분한다. 대상 환경·키 주입·신뢰 호출 경로가 확정되지 않았거나 실제 배포 검증이 남았다면 #35의 해당 완료 기준은 미완료다.
+
+#### #35 로컬 확인 기록 (2026-12-03)
+
+애플리케이션 코드 기준 커밋 `a5ea819`, 작업 브랜치 `feat/35-login-jwks-deployment`에서 JDK 17.0.20.1로 확인했다. 애플리케이션 코드·기본 활성화 설정은 변경하지 않았다. 이후 `1d46946`에서 개발 서버 적용 절차와 비밀 파일 제외 설정을 기록했다. 외부 Compose 변경은 Auth Git 커밋에 포함되지 않으며 서버 반영이 별도로 필요하다.
+
+| 검사 | 환경 | 결과 |
+| --- | --- | --- |
+| `clean build` | Windows, JDK 17 | 성공. 테스트 총 241개 중 201개 실행·40개 건너뜀, 실패·오류 0개. 외부 저장소 조건부 테스트는 별도 실행 대상이다. |
+| `LoginIntegrationTests` (`--rerun`) | 임시 MySQL 8.4.13·Redis 8.2.11, 임시 키·계정, 루프백 신뢰 피어, Brevo 모의 처리 | 2개 실행·성공, 건너뜀·실패·오류 0개. V1·V2 적용, 로그인 HTTP·서명·클레임·공개 JWKS·Refresh Token 저장을 확인했다. 테스트 후 전용 컨테이너를 정리했다. |
+| 키 생성 명령 자체 검사 | PowerShell·Git Bash/OpenSSL 명령, 임시 폴더 | 성공. RSA 3072비트 키 생성, 공개 JWKS로 개인키의 SHA256/PKCS#1 서명 검증, 기존 키 덮어쓰기 거부를 확인하고 임시 키를 정리했다. README의 현재 등록용 생성 안내는 Git Bash 방식이다. 실제 배포용 키는 생성·등록하지 않았다. |
+| Compose 구성 검사 | 서버와 동일하다고 확인받은 로컬 참고 Compose, Docker Compose v5.6.0 | `config --quiet` 성공. 구성 자체 검사에서 기본 비활성화·빈 신뢰 피어·명시적 JWT 입력 반영·컨테이너 키 경로·읽기 전용 마운트·Windows 호스트 키 경로를 확인했다. 기존 서비스 설정을 보존했다. 컨테이너 시작과 실제 파일 읽기는 검증하지 않았다. |
+| Organization Secrets 자동 주입 | `deploy-dev.yml`의 실제 PowerShell 본문, 모의 Docker·합성 키 내용·임시 폴더 | PowerShell 문법과 10가지 자체 검사 성공. 비활성·Secret 없음의 기존 배포, 활성·Secret 없음 차단, 한쪽 Secret만 있는 경우·잘못된 JSON·쓰기 가능한 마운트·JWKS 개인키 필드·kid 불일치 거부, 비활성 상태의 파일 준비, 동일 키 재사용, 다른 기존 키 보존을 확인했다. 테스트에서 최종 `exit`는 실패 시 예외로 바꿔 검사했으며 실제 Actions·Docker 배포와 암호학적 키 검증은 포함하지 않는다. |
+| PR #36 kid 대소문자 회귀 검사 | 실제 PowerShell 본문, 모의 Docker·합성 키 내용·임시 폴더 | 4가지 검사 성공. 기존 `-eq`가 대소문자 불일치를 허용해 파일을 만드는 버그를 재현했다. `-ceq` 수정 후 불일치는 디렉터리·키 파일 생성과 배포 호출 전에 거부하고, 정확한 kid는 허용했다. 대소문자만 다른 kid 두 개 중 정확히 일치하는 키 하나를 선택하는 경우도 확인했다. 최종 `exit`는 예외로 치환했으며 실제 서버 검증은 아니다. |
+| 워크플로 YAML 검사 | 기존 Gradle 캐시의 SnakeYAML 2.7 | 중복 키 금지로 파싱 성공. 두 Secret 참조와 PowerShell run 블록을 확인했다. 새 의존성을 추가하지 않았다. |
+| 실제 개발 서버 배포 확인 | `dev` → Windows PC의 `C:\Users\G28\Desktop\docker-compose` | 미실행. 적용 절차와 개발용 식별값은 준비했으며 서버 키 생성·마운트 권한·실제 Gateway 피어·검증 계정과 호출 경로 확인이 남았다. |
+| 실제 Gateway/BFF 연동 | 로컬 Gateway `5b997b2`는 HMAC·추가 클레임 기반이며 BFF 인증·IP 검증 전달이 없다. 로컬 Next.js `bfca5a6`는 기본 화면만 있다. | 미실행. RS256 검증과 BFF·신뢰 전달은 별도 구현 대상이며 현재 일반 Gateway 로그인 경로를 활성화하지 않는다. |
+| EC2 배포 | 개발 서버 검증 후 `main` → EC2 | 미실행. EC2의 Compose·키·식별값과 실제 호출 경로는 후속 확인 대상이다. |
+
 ### Flyway 실행 기준
 
 | 환경 | 실행 기준 |

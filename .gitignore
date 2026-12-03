@@ -1,2 +1,4 @@
 /.gradle/
 /build/
+/.env
+/auth-dev-private.pem
