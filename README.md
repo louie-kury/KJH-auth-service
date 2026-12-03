@@ -59,7 +59,7 @@ $env:SPRING_PROFILES_ACTIVE = 'local'
 
 Git Bash, macOS와 Linux에서는 `SPRING_PROFILES_ACTIVE=local sh ./gradlew bootRun`을 실행한다. 기본 포트 기준 Swagger UI는 `http://localhost:8080/swagger-ui/index.html`, OpenAPI JSON은 `http://localhost:8080/api/docs`에서 확인한다.
 
-문서에는 `/api/auth/**` API와 `/.well-known/jwks.json` 조회를 포함한다. 로그인과 JWKS 명세는 항상 표시하지만 실제 호출은 `AUTH_LOGIN_JWT_ENABLED=true`와 로그인 실행 설정이 필요하다. Swagger UI의 요청 실행은 실제 API를 호출하므로 발송·가입 같은 작업도 실제로 수행된다. 운영에서는 `local` 프로필을 활성화하지 않는다.
+로컬 문서에는 `/api/auth/**` API와 `/.well-known/jwks.json` 조회를 포함한다. `docker` 프로필에서는 Gateway가 라우팅하는 `/api/auth/**` 명세만 제공하고 내부 조회용 JWKS 작업은 제외한다. JWT 기능이 활성화되면 JWKS 실제 엔드포인트는 유지한다. 로컬에서는 로그인과 JWKS 명세를 항상 표시하지만 실제 호출은 `AUTH_LOGIN_JWT_ENABLED=true`와 로그인 실행 설정이 필요하다. Swagger UI의 요청 실행은 실제 API를 호출하므로 발송·가입 같은 작업도 실제로 수행된다. 운영에서는 `local` 프로필을 활성화하지 않는다.
 
 ## 문서 안내
 
