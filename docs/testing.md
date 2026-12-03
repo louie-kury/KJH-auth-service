@@ -93,6 +93,16 @@ Auth 단위·웹·Redis 테스트와 실제 Gateway·BFF 연동 검증을 구분
 
 아래는 통합 테스트 환경과 실행 방법이다. 환경 변수로 테스트를 활성화할 때는 `--rerun`을 사용하고 결과에서 실행과 건너뜀을 확인한다.
 
+### Eureka 등록 설정
+
+`EurekaConfigTest`는 기본·`local` 프로필의 Eureka 비활성화와 `docker` 프로필의 등록 서버·서비스 이름·호스트·포트 설정을 검증한다. Docker 설정 검사에서는 Eureka Client를 Mock으로 대체하고 자동 등록을 비활성화해 외부 Eureka에 접속하지 않는다. `OpenApiConfigTest`도 Eureka를 비활성화해 명세 검증을 외부 서비스 발견과 분리한다.
+
+```powershell
+.\gradlew.bat test --tests com.kjh.auth.config.EurekaConfigTest --tests com.kjh.auth.config.OpenApiConfigTest
+```
+
+설정 테스트만으로 실제 등록 성공을 판단하지 않는다. 서버 배포 후 새 `auth-service` 인스턴스의 `UP` 상태와 등록 호스트·포트, 재시작 후 등록 갱신을 확인한다. 배포 이미지·시점·결과를 기록하고 Gateway 명세 조회·Swagger 표시는 [#30](https://github.com/louie-kury/KJH-auth-service/issues/30)에서 확인한다.
+
 ### Flyway 실행 기준
 
 | 환경 | 실행 기준 |

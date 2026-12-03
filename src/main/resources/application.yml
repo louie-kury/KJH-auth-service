@@ -5,7 +5,7 @@ spring:
   config:
     import: optional:file:.env[.properties]
   application:
-    name: louie-kury-auth-service
+    name: auth-service
   datasource:
     url: ${MYSQL_URL}
     username: ${MYSQL_USERNAME}
@@ -35,6 +35,9 @@ spring:
       include-binding-errors: never
   jackson:
     time-zone: Asia/Seoul
+eureka:
+  client:
+    enabled: false
 springdoc:
   override-with-generic-response: false
   api-docs:
@@ -73,6 +76,15 @@ spring:
   config:
     activate:
       on-profile: docker
+eureka:
+  client:
+    enabled: true
+    register-with-eureka: true
+    fetch-registry: false
+    service-url:
+      defaultZone: ${EUREKA_CLIENT_SERVICEURL_DEFAULTZONE}
+  instance:
+    hostname: ${EUREKA_INSTANCE_HOSTNAME:auth-service}
 springdoc:
   api-docs:
     enabled: true
