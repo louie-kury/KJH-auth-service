@@ -141,14 +141,33 @@ try {
 | --- | --- | --- |
 | `clean build` | Windows, JDK 17 | 성공. 테스트 총 241개 중 201개 실행·40개 건너뜀, 실패·오류 0개. 외부 저장소 조건부 테스트는 별도 실행 대상이다. |
 | `LoginIntegrationTests` (`--rerun`) | 임시 MySQL 8.4.13·Redis 8.2.11, 임시 키·계정, 루프백 신뢰 피어, Brevo 모의 처리 | 2개 실행·성공, 건너뜀·실패·오류 0개. V1·V2 적용, 로그인 HTTP·서명·클레임·공개 JWKS·Refresh Token 저장을 확인했다. 테스트 후 전용 컨테이너를 정리했다. |
-| 키 생성 명령 자체 검사 | PowerShell·Git Bash/OpenSSL 명령, 임시 폴더 | 성공. RSA 3072비트 키 생성, 공개 JWKS로 개인키의 SHA256/PKCS#1 서명 검증, 기존 키 덮어쓰기 거부를 확인하고 임시 키를 정리했다. README의 현재 등록용 생성 안내는 Git Bash 방식이다. 실제 배포용 키는 생성·등록하지 않았다. |
+| 키 생성 명령 자체 검사 | PowerShell·Git Bash/OpenSSL 명령, 임시 폴더 | 성공. RSA 3072비트 키 생성, 공개 JWKS로 개인키의 SHA256/PKCS#1 서명 검증, 기존 키 덮어쓰기 거부를 확인하고 임시 키를 정리했다. README의 현재 등록용 생성 안내는 Git Bash 방식이다. 이후 실제 개발 배포용 키 생성·Secret 등록·주입도 진행했으며 아래 실환경 기록과 구분한다. |
 | Compose 구성 검사 | 서버와 동일하다고 확인받은 로컬 참고 Compose, Docker Compose v5.6.0 | `config --quiet` 성공. 구성 자체 검사에서 기본 비활성화·빈 신뢰 피어·명시적 JWT 입력 반영·컨테이너 키 경로·읽기 전용 마운트·Windows 호스트 키 경로를 확인했다. 기존 서비스 설정을 보존했다. 컨테이너 시작과 실제 파일 읽기는 검증하지 않았다. |
 | Organization Secrets 자동 주입 | `deploy-dev.yml`의 실제 PowerShell 본문, 모의 Docker·합성 키 내용·임시 폴더 | PowerShell 문법과 10가지 자체 검사 성공. 비활성·Secret 없음의 기존 배포, 활성·Secret 없음 차단, 한쪽 Secret만 있는 경우·잘못된 JSON·쓰기 가능한 마운트·JWKS 개인키 필드·kid 불일치 거부, 비활성 상태의 파일 준비, 동일 키 재사용, 다른 기존 키 보존을 확인했다. 테스트에서 최종 `exit`는 실패 시 예외로 바꿔 검사했으며 실제 Actions·Docker 배포와 암호학적 키 검증은 포함하지 않는다. |
 | PR #36 kid 대소문자 회귀 검사 | 실제 PowerShell 본문, 모의 Docker·합성 키 내용·임시 폴더 | 4가지 검사 성공. 기존 `-eq`가 대소문자 불일치를 허용해 파일을 만드는 버그를 재현했다. `-ceq` 수정 후 불일치는 디렉터리·키 파일 생성과 배포 호출 전에 거부하고, 정확한 kid는 허용했다. 대소문자만 다른 kid 두 개 중 정확히 일치하는 키 하나를 선택하는 경우도 확인했다. 최종 `exit`는 예외로 치환했으며 실제 서버 검증은 아니다. |
 | 워크플로 YAML 검사 | 기존 Gradle 캐시의 SnakeYAML 2.7 | 중복 키 금지로 파싱 성공. 두 Secret 참조와 PowerShell run 블록을 확인했다. 새 의존성을 추가하지 않았다. |
-| 실제 개발 서버 배포 확인 | `dev` → Windows PC의 `C:\Users\G28\Desktop\docker-compose` | 미실행. 적용 절차와 개발용 식별값은 준비했으며 서버 키 생성·마운트 권한·실제 Gateway 피어·검증 계정과 호출 경로 확인이 남았다. |
+| 실제 개발 서버 배포 확인 | `dev` → Windows PC의 `C:\Users\G28\Desktop\docker-compose` | 완료. PR #36 머지 후 Actions 재실행으로 배포가 성공했다. 사용자 실행 결과로 키 파일 읽기·정상/실패 로그인·내부 JWKS·JWT 검증과 비활성화 복구를 확인했다. 근거와 검증 경로는 아래 실환경 기록을 따른다. |
 | 실제 Gateway/BFF 연동 | 로컬 Gateway `5b997b2`는 HMAC·추가 클레임 기반이며 BFF 인증·IP 검증 전달이 없다. 로컬 Next.js `bfca5a6`는 기본 화면만 있다. | 미실행. RS256 검증과 BFF·신뢰 전달은 별도 구현 대상이며 현재 일반 Gateway 로그인 경로를 활성화하지 않는다. |
 | EC2 배포 | 개발 서버 검증 후 `main` → EC2 | 미실행. EC2의 Compose·키·식별값과 실제 호출 경로는 후속 확인 대상이다. |
+
+#### #35 개발 배포 서버 확인 기록 (2026-12-03)
+
+대상은 **G28 Windows 개발 배포 서버**이며 Compose 폴더는 `C:\Users\G28\Desktop\docker-compose`다. 내 PC(G24)·EC2와 구분한다. 구현은 [PR #36](https://github.com/louie-kury/KJH-auth-service/pull/36)에서 `dev`로 머지됐다. 배포 대상 커밋은 `8bccbfc1233d818a2d39ff298d5f9a593a2a2e82`, 이미지는 개발 배포의 `auth:latest` 태그다. 이미지 digest는 이 기록에서 확인하지 않았다.
+
+GitHub Actions의 빌드·테스트·이미지 게시와 개발 서버 배포 성공은 API로 직접 확인했다. 서버 명령은 사용자가 배포 서버에서 실행했으며, 아래 서버 검증 결과는 대화로 전달받은 출력에 근거한다. 계정 아이디·비밀번호·UUID·토큰·개인키 내용은 기록하지 않는다.
+
+| 항목 | 실행 조건과 확인 결과 |
+| --- | --- |
+| 키 준비·주입 | 내 PC에서 새 RSA 3072비트 JWT 전용 키 쌍을 생성하고 서명 일치를 검증했다. 사용자가 `AUTH_DEV_JWT_PRIVATE_KEY_PEM`·`AUTH_DEV_JWT_PUBLIC_JWKS` 등록 완료를 알렸다. 최초 배포는 기존 서버 파일과 Secret 내용 차이로 중단됐으며 덮어쓰지 않았다. 사용자가 기존 파일을 백업한 뒤 [Actions 실행 47038757461](https://github.com/louie-kury/KJH-auth-service/actions/runs/47038757461)의 실패한 작업을 재실행해 두 번째 시도에서 성공했다. |
+| 파일·마운트 | 호스트의 `C:\ProgramData\KJH\Auth\keys`를 컨테이너 `/run/auth-keys`에 읽기 전용으로 연결했다. 사용자가 컨테이너 내부 `private.pem`·`jwks.json`의 `test -r` 두 건 모두 성공했다고 전달했다. |
+| 검증 경로 | `AUTH_LOGIN_JWT_ENABLED=true`, `AUTH_LOGIN_TRUSTED_PEERS=127.0.0.1`로 일시 활성화했다. 검증용 curl 컨테이너가 Auth 컨테이너의 네트워크를 공유해 `127.0.0.1:8080`으로 직접 호출하고 지정한 검증용 `X-Client-IP`를 전달했다. 실제 Gateway/BFF 신뢰 전달을 검증한 경로는 아니다. |
+| 로그인 | 사용자 관리 테스트 계정으로 정상 로그인 HTTP 200, 무작위 잘못된 비밀번호로 HTTP 401·`INVALID_CREDENTIALS`를 확인했다. 비밀번호는 가림 입력 후 메모리에서 JSON으로 전달했으며 명령 인수나 출력에 넣지 않았다. |
+| 공개키 조회 | 루프백의 `/.well-known/jwks.json` HTTP 200을 확인했다. 이어 Auth와 같은 Compose 네트워크의 검증용 컨테이너에서 `http://auth-service:8080/.well-known/jwks.json`을 조회해 공개키 전용이며 JWT의 kid와 일치하는 키로 서명을 검증했다. |
+| JWT | 사용자가 검증 스크립트의 성공 출력을 전달했다. RS256 서명·kid `auth-dev-01`·issuer `https://auth.dev.example.invalid`·audience `gateway-dev`·DB에서 확인한 테스트 계정 `account.uuid`와 sub 일치·iat/exp 시각 유효성·900초 수명이 모두 통과했다. |
+| 검증 명령 자체 검사 | 로그인 안내 명령은 모의 응답으로 정상/잘못된 비밀번호·토큰 누락·요청 제한과 Unicode/따옴표/역슬래시 JSON 처리를 확인했다. JWT 안내 명령은 메모리상의 RSA 테스트 키·모의 Docker로 정상 서명·서명 변조·issuer/계정 UUID/kid 불일치·만료·수명 오류·JWKS 개인키 필드 거부 8건을 검증했다. 이 자체 검사와 위 실제 서버 결과를 구분한다. |
+| 검증 후 복구 | 사용자에게 `.env`의 로그인 비활성화와 신뢰 피어 초기화를 안내했다. 사용자가 Auth 재생성 후 `AUTH_LOGIN_JWT_ENABLED` 출력 `false`를 전달해 비활성화 복구를 확인했다. 검증 스크립트는 Access Token 변수를 초기화하며, 기존 테스트 계정은 삭제하지 않는다. 로그인으로 저장된 Refresh Token 해시는 별도 삭제하지 않고 기존 7일 만료 정책을 따른다. |
+
+#35의 Auth 측 배포 준비·키 주입·토큰 발급·공개키 제공 검증은 완료했다. Gateway의 RS256 검증·BFF 인증·검증된 IP 전달, Next.js BFF, EC2 적용은 별도 후속 작업이다. 일반 Gateway 경로는 아직 활성화하지 않으며 실제 Gateway 피어 주소는 해당 연동 구현에서 확정한다.
 
 ### Flyway 실행 기준
 
