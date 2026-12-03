@@ -1,0 +1,235 @@
+# 인증 서비스 테스트
+
+기본 테스트의 컨텍스트 검사는 외부 의존성을 모의 처리하고 DB 자동 설정을 제외해 이메일 인증·보호자 가입·아이디와 닉네임 중복 확인 API 경로의 등록을 확인한다. 실행 명령은 [개발 워크플로](workflow.md#로컬-검증)를 참고한다. 표는 현재 기능과 향후 기능에 적용할 검증 기준이다.
+
+| 대상 | 관찰 가능한 검증 결과 |
+| --- | --- |
+| 로그인 (AUTH-001) | 유효한 자격 증명의 성공, 잘못된 자격 증명의 거부, 존재·부재 계정 실패 응답의 일관성 |
+| 인증 검증 (AUTH-002) | 유효한 JWT에서 추출한 사용자 ID의 전달, JWT 누락·만료·위조 시 Gateway의 거부, 유효한 JWT로 접근해도 서비스 권한이 없으면 대상 서비스가 거부하는지 확인 |
+| 세션 갱신 (AUTH-003) | 유효한 Refresh Token으로 갱신하고 Rotation과 재사용 탐지를 확인한다. 동시 갱신의 세부 사례는 정책 확정 후 정한다. |
+| 로그아웃 (AUTH-004) | 현재 세션과 Refresh Token을 폐기하고, 로그아웃 직후 기존 Access Token으로 보내는 이후 보호 요청이 거부되는지 확인한다. 반복 요청은 확정된 계약에 따라 검증한다. 아직 구현되지 않았다. |
+| 보호자 가입 및 중복 확인 (AUTH-005, AUTH-012, AUTH-014) | 아이디·닉네임별 사용 가능 여부, 확인한 값을 바꾸면 재확인, 필수 입력과 닉네임 길이 경계, CAREGIVER 자동 부여, 최종 가입에서 아이디·닉네임·이메일 중복 거부 |
+| 가입용 이메일 인증 (AUTH-006) | 인증번호 발송·검증과 만료·제한, 동시 검증 시 증명값 한 번 발급, 이메일·목적에 묶인 Redis 증명값과 TTL 확인 |
+| 보호자 가입 트랜잭션 (AUTH-005) | 누락·만료·이메일 불일치·소비된 증명 거부, 중복 수정·저장/해싱 실패 후 증명 보존과 재시도, 증명 검증 장애 `503`, 고유값·동일 증명 동시 가입 한 건 성공, 세 테이블 전체 롤백, User Service 프로필 생성 전에도 `svc_identity` 커밋 시 성공 |
+| 가입 증명 처리권 (AUTH-005) | 한 요청만 해싱·저장, 소유자만 해제·소비, 원래 증명 TTL 유지·처리권에 잔여 TTL 적용, 실패 후 해제와 재시도, 획득 응답 유실·해제 장애 시 남은 TTL 동안 `503`, 커밋 후 소비 장애에도 성공 및 처리권 유지. 유효한 증명과 처리권이 남으면 `503`, 소비·삭제 후 `400`, 처리권 획득 뒤 DB 이메일 고유 제약 충돌 시 `409`. 폐기 전 처리권을 얻은 가입은 완료 가능 |
+| 이메일 인증 및 복구 (AUTH-006, AUTH-007, AUTH-009, AUTH-010) | 인증번호 만료, 가입 이메일로 아이디 찾기, 이메일 인증 후 비밀번호 재설정, 재설정 후 기존 세션의 동작은 정책 확정 후 검증 |
+| 소셜 로그인 (AUTH-008) | 네이버·카카오 연동, 기존 계정 안내 및 로그인 페이지 이동, 신규 닉네임 생성과 변경 |
+| 회원 탈퇴 (AUTH-011) | 탈퇴 직후 새 로그인과 같은 이메일 재가입 거부. 기존 세션은 정책 확정 후 검증. |
+| 비밀번호 및 로그인 보호 | Unicode NFC 정규화와 코드 포인트 15~64자 경계, 이모지·공백 허용, 제어 문자와 공백만 있는 값 거부, 대소문자 구분 없이 아이디와 같은 비밀번호 거부, 붙여넣기와 자동 완성, 무작위 솔트, 더미 해시와 동일 실패 응답, 재해싱과 Redis 기반 요청 제한 |
+| 키 운영 (JWKS) | 정상 교체 구간의 유효 토큰 처리, 알 수 없는 키와 조회 실패 시 승인된 재조회·거부 동작, 긴급 폐기 후 허용 지연 내 거부 |
+
+- 증명 폐기는 정상·반복·만료·소비·부재의 동일 성공, 다른 목적 보존, 폐기 후 가입 거부, 형식·출처·본문 오류, Redis 장애와 결과 불명확의 503을 검증한다. 코드·제한 카운터 미변경과 이미 증명 검증을 마친 가입의 완료 허용도 확인한다.
+
+## 세션 식별과 상태 확인의 후속 검증 기준
+
+아래는 [합의된 구조](architecture.md#세션-식별과-상태-확인)의 향후 수용 시나리오다. 현재 테스트가 구현·통과했다는 의미는 아니다.
+
+| 검증 항목 | 기준 |
+| --- | --- |
+| JWT 발급 | 로그인마다 Auth가 새 세션 ID를 발급하고 JWT의 sid와 일치하는지, 기존 sub·RS256·15분 만료 계약을 유지하는지 확인한다. |
+| BFF 보관·쿠키 | BFF가 별도의 세션 ID를 쿠키로 제공하고 그 ID로 Redis에서 토큰·Auth 세션 ID를 조회하는지 확인한다. 브라우저 본문·쿠키에 토큰을 제공하지 않고 HttpOnly·Secure·SameSite=Lax·Path=/·Domain 미지정, 절대 만료와 CSRF 토큰·요청 출처 검증이 적용되는지 확인한다. |
+| 로그인 경합 | 같은 계정의 동시 로그인에도 활성 세션은 하나이며, 종료된 이전 세션의 요청이 현재 세션을 종료하거나 되살리지 않는지 실제 Redis에서 검증한다. |
+| 만료 경계 | 최초 로그인부터 7일의 절대 만료 경계와 조회·갱신 시 TTL 비연장, JWT가 유효해도 세션 만료 시 거부하는지 확인한다. |
+| Gateway 확인 | Gateway가 JWT 검증 후 매 보호 요청에서 Auth 내부 API를 호출하고, 세션의 소유 계정·현재 활성 여부·만료를 모두 확인하는지 검증한다. |
+| 오류별 BFF 처리 | 종료·만료·부재·계정 불일치 시 보호 요청 401, 상태 확인 장애·시간 초과 시 503을 확인한다. 장애만으로 BFF 세션·토큰을 삭제하지 않는지도 확인한다. |
+| 종료·내부 접근 | 세션 종료 반영 후 확인하는 요청의 즉시 거부, 외부의 상태 확인 API 직접 접근 차단과 내부 호출자 인증을 검증한다. |
+| 갱신 재시도 | 같은 토큰·작업 키는 최초 성공부터 60초 동안 동일 결과·추가 Rotation 없음. 다른 작업 키·기간 경과·이전 세션·임의 토큰의 결과를 구분한다. |
+| 암호화 재응답 | 암호화 결과의 최대 60초 보관·원자적 반영, 재시도의 TTL 비연장, 종료·만료 시 재응답 제한을 검증한다. |
+| BFF 경합 | 같은 세션의 갱신 하나만 실행, 결과 공유, 세대 비교, 지연 응답의 최신 토큰 덮어쓰기·로그아웃 후 복원 금지를 검증한다. |
+| 로그아웃 반복 | 종료·만료·부재의 동일 성공, 이전 세션과 현재 세션 분리, 응답 유실 재시도, 503 시 성공 처리·BFF 삭제 금지를 검증한다. |
+| 전환·복구 | 기존 토큰 전환·상태 유실·과거 백업 복원 시 재로그인, 실제 failover 중 종료 세션 부활 방지를 검증한다. |
+| 응답 컨벤션 | 세션 확인 API의 필수 필드 검증, 전용 비밀값·네트워크 접근 제한, active·reason과 기존 응답 형식, 내부 400·403·503의 Gateway 503 변환을 검증한다. |
+| 시간 제한·연결 | Gateway→Auth 세션 확인의 연결 200ms·전체 500ms 초기 제한, 자동 재시도 없음, HTTP 연결 재사용, 세션 종료 401·Access Token 만료·503에 따른 BFF 동작 구분을 검증한다. |
+
+- Redis 처리권이 만료된 뒤 이전 소유자의 해제·결과 저장이 새 처리권이나 최신 토큰에 영향을 주지 않는지 검증한다. 메모리 잠금만 사용한 단일 인스턴스 검증으로 분산 동시성 보장을 보고하지 않는다.
+
+### 갱신·로그아웃 HTTP 계약 검증
+
+아래는 합의한 계약을 구현할 때 검증할 시나리오다. 이번 문서 변경에서 실행한 테스트 결과가 아니다.
+
+| 구분 | 확인할 결과 |
+| --- | --- |
+| 본문 경계 | 16 KiB 허용·초과 413, 잘못된 JSON·객체 아님 400, 미디어 타입 오류 415 |
+| 필드 형식 | 토큰 누락·타입·길이·Base64URL 형식 오류 400, 유효한 43자 표현 허용 |
+| UUID | 갱신 작업 키 필수·UUID 검증, Auth 세션 ID·JWT sid·내부 요청 값 일치 |
+| 형식과 부재 | 정상 형식의 미등록 토큰은 갱신 401 SESSION_INVALID, 로그아웃 200 data=null |
+| 상태와 재사용 | 종료·만료의 SESSION_* 사유, 재사용 401 SESSION_COMPROMISED, 이전 세션이 현재 세션에 영향 없음 |
+| 갱신 처리 중 | 동일 작업은 409 REFRESH_IN_PROGRESS. BFF가 세션·토큰·같은 작업 키 보존 |
+| 장애·신뢰 | 호출자 검증 실패 403, 저장소·서명·암호화 장애 503. 부재·성공으로 변환하지 않음 |
+| 오류 컨벤션 | HTTP와 code 일치, errorCode 분기, 필드별 details, 제출 토큰·비밀값 비노출 |
+
+### 최종 합의 정책의 검증 기준
+
+| 항목 | 검증 시나리오 | 선택 이유 |
+| --- | --- | --- |
+| 갱신 재시도 | 1회 2초·최대 두 번·200ms/500ms, 같은 키 유지, 60초 초과 중단 | 제한된 복구 기회와 과도한 재요청 방지 |
+| 작업 보존 | 프로세스 재시작·처리권 만료 후 미완료 키·토큰 세대로 작업 재개 | 다른 키의 오래된 토큰 제출에 따른 잘못된 재사용 탐지 방지 |
+| 처리권 | 10초 만료 뒤 이전 소유자 해제·저장 거부 | TTL만으로는 늦은 작업을 막지 못함 |
+| 암호화 | AES-256-GCM 변조·다른 작업 연결 거부, 키 교체 중 60초 결과 재응답 | 결과 기밀성·무결성과 재시도 가용성 |
+| 보존 기간 | 현재·사용된 토큰 해시·종료 기록은 원래 세션 만료까지, 결과는 60초 | 재사용·종료 사유 구분과 민감 결과의 최소 보관 |
+| 전환·복구 | 점검·재로그인, 보존 불확실한 failover의 503 차단·전체 세션 무효화·확인 후 재개 | 과거 인증 상태 부활 방지 |
+
+Auth 단위·웹·Redis 테스트와 실제 Gateway·BFF 연동 검증을 구분해 결과를 보고한다.
+
+## 테스트 작성 기준
+
+| 테스트 대상 | 검증 범위 |
+| --- | --- |
+| 도메인 | 값과 상태의 불변식, 허용된 상태 변경, 잘못된 입력의 거부 |
+| 애플리케이션 | 입력 포트를 통한 정상·실패·경계 동작, 출력 포트 결과에 따른 업무 처리 |
+| 웹 경계 | 입력 해석과 검증, HTTP 상태·헤더·본문, 예외와 오류 코드 매핑 |
+| 저장소 통합 | 실제 저장소의 조회·제약·원자성·롤백·동시성 동작 |
+| 외부 연동 | 요청·응답 변환, 장애 처리, 계약상 필요한 타임아웃·재시도 동작 |
+
+- 테스트는 관찰 가능한 결과와 계약을 기준으로 작성한다.
+- 호출 순서와 호출 횟수는 원자성, 중복 실행 방지 등 기대 동작에 필요한 경우 검증한다.
+- 단위 테스트는 출력 포트의 Fake·Mock을 활용해 필요한 조건을 제어한다.
+- 시간에 의존하는 테스트는 고정된 `Clock` 등으로 현재 시각을 제어한다. 실제 저장소의 TTL은 해당 저장소 환경에서 별도로 검증한다.
+- 정상·실패·경계 조건은 변경 범위와 회귀 위험에 맞춰 선택한다.
+- 테스트 데이터는 격리하고 생성한 자원의 정리 또는 만료 방법을 마련한다.
+- 명령, 환경, 통과·실패·건너뜀과 미검증 범위를 기록한다. 단위·모의 테스트만으로 실제 저장소·공급자 검증을 보고하지 않는다.
+
+## 환경과 도구 결정
+
+아래는 통합 테스트 환경과 실행 방법이다. 환경 변수로 테스트를 활성화할 때는 `--rerun`을 사용하고 결과에서 실행과 건너뜀을 확인한다.
+
+### Flyway 실행 기준
+
+| 환경 | 실행 기준 |
+| --- | --- |
+| 기본 애플리케이션 설정 | `application.yml`의 `spring.flyway.enabled=false`를 따른다. |
+| 보호자 가입 통합 테스트(AUTH-005) | 테스트 설정의 `spring.flyway.enabled=true`로 임시 MySQL에 V1, V2 마이그레이션을 순서대로 적용한다. |
+| JPA 조회·로그인 커밋 통합 테스트 | `AUTH001_TEST_MYSQL_PORT`의 격리된 MySQL에 Flyway로 V1, V2를 적용하고 JPA 매핑을 검증한다. |
+| 저장소 접속 테스트 | Flyway와 SQL 초기화를 비활성화하고 연결·배포 이메일 스키마를 읽기 전용으로 확인한다. |
+
+기본 설정의 비활성화는 운영 배포의 마이그레이션 절차를 정한 것이 아니다. 운영에서는 승인된 배포 절차와 실행 환경 설정을 따른다.
+
+기본 테스트는 다음 외부 저장소 테스트를 건너뛴다. 저장소 루트의 `.env`에 MySQL과 Redis 연결 정보를 설정하고, 테스트 전용 환경을 사용한다. 인증번호 통합 테스트는 Brevo 호출을 모의 처리하며 실행마다 고유 접두어의 Redis 테스트 키를 생성한다. 키는 최대 1시간 뒤 만료된다. 접속 테스트는 MySQL 연결·버전과 `information_schema`의 이메일 컬럼·고유 인덱스를 `SELECT`로 확인하고 Redis `PING`·`INFO`를 수행한다. `account.email`의 `varchar(254)`, `NOT NULL`, `utf8mb4_0900_ai_ci`와 전체 이메일 컬럼만 포함한 `uk_account_email` 고유 인덱스를 확인하며 DDL이나 데이터 변경은 수행하지 않는다.
+
+가입 이메일 차단은 다음 경계를 구분해 검증한다.
+
+- `EmailVerificationIntegrationTests`는 실제 Redis와 HTTP 경로를 사용하지만 이메일 조회 포트와 Brevo 발송은 모의 처리한다. 이 결과만으로 실제 MySQL 이메일 조회를 검증했다고 보고하지 않는다.
+- `CaregiverSignupIntegrationTests`는 아래 임시 MySQL·Redis 환경에서 실제 이메일 조회와 가입 고유 제약을 검증하며, Brevo 발송은 모의 처리한다. 신규 이메일의 정상 발송·증명 발급, 기존·탈퇴 이메일의 발송·증명 발급 거부, 발송 후 가입된 이메일의 올바른 코드 검증 거부와 증명 미발급을 확인한다.
+- 이메일 로컬 파트와 도메인의 대소문자 변형을 같은 주소로 조회·인증·가입 처리하는지 확인한다. `+tag`와 점은 보존하며, V2 적용 후 실제 DB 조회·고유 제약도 같은 비교 기준인지 검증한다.
+
+Windows PowerShell에서 각각 실행한다.
+
+```powershell
+$env:AUTH006_INTEGRATION_TEST = 'true'
+.\gradlew.bat test --rerun --tests com.kjh.auth.signup.adapter.in.web.EmailVerificationIntegrationTests
+Remove-Item Env:AUTH006_INTEGRATION_TEST
+
+$env:AUTH_STORAGE_CONNECTION_TEST = 'true'
+.\gradlew.bat test --rerun --tests com.kjh.auth.DeployedStorageConnectionTests
+Remove-Item Env:AUTH_STORAGE_CONNECTION_TEST
+```
+
+Git Bash에서 각각 실행한다.
+
+```bash
+AUTH006_INTEGRATION_TEST=true ./gradlew test --rerun --tests com.kjh.auth.signup.adapter.in.web.EmailVerificationIntegrationTests
+AUTH_STORAGE_CONNECTION_TEST=true ./gradlew test --rerun --tests com.kjh.auth.DeployedStorageConnectionTests
+```
+
+- 호출자 계약, 빌드·CI와 실제 의존성을 확인해 단위·통합·계약 테스트를 나눈다. 저장 원자성·경합·키 교체·장애 복구에 필요한 실제 환경과 격리 방법을 정하고, 재현 가능한 명령은 [워크플로](workflow.md#로컬-검증)에 기록한다.
+
+### 보호자 회원가입 통합 테스트 (AUTH-005)
+
+저장소 루트에서 Docker와 JDK 17을 사용해 실행한다. 임시 MySQL 8.4.13 컨테이너가 빈 `svc_identity` 스키마를 만들고, 테스트 시작 시 Flyway가 V1, V2를 순서대로 적용한다. Redis 8.2.11도 전용 컨테이너로 실행한다. 아래 명령은 로컬 포트 `33306`과 `36379`를 사용하고 종료 시 컨테이너를 정리한다.
+
+Windows PowerShell에서 실행한다.
+
+```powershell
+$mysql = $null
+$redis = $null
+try {
+    $mysql = docker run -d --rm -p 127.0.0.1:33306:3306 -e MYSQL_ROOT_PASSWORD=local-root -e MYSQL_DATABASE=svc_identity -e MYSQL_USER=auth005 -e MYSQL_PASSWORD=local-test mysql:8.4.13
+    if ($LASTEXITCODE -ne 0) { throw 'MySQL 컨테이너 시작 실패' }
+    $redis = docker run -d --rm -p 127.0.0.1:36379:6379 redis:8.2.11
+    if ($LASTEXITCODE -ne 0) { throw 'Redis 컨테이너 시작 실패' }
+    for ($attempt = 0; $attempt -lt 60; $attempt++) {
+        docker exec -e MYSQL_PWD=local-test $mysql mysql -h127.0.0.1 -uauth005 svc_identity -e 'SELECT 1' 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) { break }
+        Start-Sleep -Seconds 1
+    }
+    if ($attempt -eq 60) { throw 'MySQL 준비 시간 초과' }
+    for ($attempt = 0; $attempt -lt 60; $attempt++) {
+        $redisPing = docker exec $redis redis-cli PING 2>$null
+        if ($LASTEXITCODE -eq 0 -and $redisPing -eq 'PONG') { break }
+        Start-Sleep -Seconds 1
+    }
+    if ($attempt -eq 60) { throw 'Redis 준비 시간 초과' }
+    $env:AUTH005_INTEGRATION_TEST = 'true'
+    $env:AUTH005_MYSQL_URL = 'jdbc:mysql://127.0.0.1:33306/svc_identity?allowPublicKeyRetrieval=true&sslMode=DISABLED'
+    $env:AUTH005_MYSQL_USERNAME = 'auth005'
+    $env:AUTH005_MYSQL_PASSWORD = 'local-test'
+    $env:AUTH005_REDIS_PORT = '36379'
+    .\gradlew.bat test --rerun --tests com.kjh.auth.signup.adapter.in.web.CaregiverSignupIntegrationTests
+    if ($LASTEXITCODE -ne 0) { throw 'AUTH-005 통합 테스트 실패' }
+} finally {
+    Remove-Item Env:AUTH005_INTEGRATION_TEST, Env:AUTH005_MYSQL_URL, Env:AUTH005_MYSQL_USERNAME, Env:AUTH005_MYSQL_PASSWORD, Env:AUTH005_REDIS_PORT -ErrorAction SilentlyContinue
+    if ($redis) { docker stop $redis | Out-Null }
+    if ($mysql) { docker stop $mysql | Out-Null }
+}
+```
+
+Git Bash에서 실행한다.
+
+```bash
+(
+  set -e
+  mysql=''
+  redis=''
+  cleanup() {
+    if [ -n "$redis" ]; then docker stop "$redis" >/dev/null || true; fi
+    if [ -n "$mysql" ]; then docker stop "$mysql" >/dev/null || true; fi
+  }
+  trap cleanup EXIT
+  mysql=$(docker run -d --rm -p 127.0.0.1:33306:3306 -e MYSQL_ROOT_PASSWORD=local-root -e MYSQL_DATABASE=svc_identity -e MYSQL_USER=auth005 -e MYSQL_PASSWORD=local-test mysql:8.4.13)
+  redis=$(docker run -d --rm -p 127.0.0.1:36379:6379 redis:8.2.11)
+  for ((attempt = 0; attempt < 60; attempt++)); do
+    if docker exec -e MYSQL_PWD=local-test "$mysql" mysql -h127.0.0.1 -uauth005 svc_identity -e 'SELECT 1' >/dev/null 2>&1; then break; fi
+    sleep 1
+  done
+  if [ "$attempt" -eq 60 ]; then printf '%s\n' 'MySQL 준비 시간 초과' >&2; exit 1; fi
+  for ((attempt = 0; attempt < 60; attempt++)); do
+    if [ "$(docker exec "$redis" redis-cli PING 2>/dev/null)" = 'PONG' ]; then break; fi
+    sleep 1
+  done
+  if [ "$attempt" -eq 60 ]; then printf '%s\n' 'Redis 준비 시간 초과' >&2; exit 1; fi
+  AUTH005_INTEGRATION_TEST=true \
+    AUTH005_MYSQL_URL='jdbc:mysql://127.0.0.1:33306/svc_identity?allowPublicKeyRetrieval=true&sslMode=DISABLED' \
+    AUTH005_MYSQL_USERNAME=auth005 AUTH005_MYSQL_PASSWORD=local-test AUTH005_REDIS_PORT=36379 \
+    ./gradlew test --rerun --tests com.kjh.auth.signup.adapter.in.web.CaregiverSignupIntegrationTests
+)
+```
+
+기능 범위는 [요구사항](requirements.md), 정상·거부 조건은 [보안](security.md)과 [API 계약](api.md)을 기준으로 확정한다.
+
+### JPA 조회·로그인 통합 테스트 (AUTH-001)
+
+위와 같은 임시 MySQL 8.4.13 환경을 사용하되, 빈 `svc_identity` DB와 테스트 계정 `auth001` / `auth001_test_password`를 준비한다. `AUTH001_TEST_MYSQL_PORT`는 해당 MySQL의 로컬 포트다. 아래 테스트는 Flyway로 V1, V2를 적용하고 테스트 데이터를 추가·삭제하므로 배포 DB에 연결하지 않는다.
+
+- `JpaLookupIntegrationTests`는 실제 JPA 조회로 이메일·아이디·닉네임의 비교 기준과 로그인 자격 증명·상태 조회를 검증한다. 로그인 조회가 계정 ID·UUID, 비밀번호 해시, 활성 상태 비교 결과, 삭제 시각을 단일 SELECT로 읽는지도 확인한다.
+- 같은 테스트에서 격리 DB의 `account.status` 콜레이션을 `utf8mb4_0900_bin`과 `utf8mb4_0900_ai_ci`로 각각 바꾸고, `Active` 상태의 조회·커밋 결과가 기존 SQL 판정과 일치하는지 확인한다. 테스트 후 V1의 `utf8mb4_0900_bin`으로 복원하므로 테이블 변경 권한이 필요하며 전용 테스트 DB에서만 실행한다.
+- `MysqlLoginCredentialCommitIntegrationTests`는 JPA 커밋·재검증, 갱신 실패 시 롤백과 잠금 해제, 동시 재해싱과 계정·자격 증명 변경 경합을 검증한다. 실패 주입용 트리거를 생성하므로 테스트 계정에 `TRIGGER` 권한이 필요하다. 바이너리 로그가 활성화된 전용 테스트 MySQL은 시작 시 `--log-bin-trust-function-creators=1`을 지정한다. 운영 설정에 적용하지 않는다.
+- `LoginIntegrationTests`는 MySQL과 Redis를 사용해 로그인 HTTP 계약과 토큰 저장을 검증한다. Redis 8.2.11 전용 인스턴스의 로컬 포트를 `AUTH001_TEST_REDIS_PORT`에 설정한다. 가입 메일 발송 Bean은 테스트에서 대체하므로 Brevo API 키와 발신 주소가 필요 없다. 서명 키는 테스트에서 생성·정리한다.
+
+Windows PowerShell에서 준비한 MySQL 포트를 설정한 뒤 저장소 테스트를 실행한다.
+
+```powershell
+$env:AUTH001_TEST_MYSQL_PORT = '33306'
+try {
+    .\gradlew.bat test --rerun --tests com.kjh.auth.account.adapter.out.mysql.JpaLookupIntegrationTests --tests com.kjh.auth.account.adapter.out.mysql.MysqlLoginCredentialCommitIntegrationTests
+} finally {
+    Remove-Item Env:AUTH001_TEST_MYSQL_PORT
+}
+```
+
+로그인 HTTP 통합 테스트는 위 환경 변수와 `AUTH001_TEST_REDIS_PORT`를 함께 설정한 뒤 `.\gradlew.bat test --rerun --tests com.kjh.auth.login.adapter.in.web.LoginIntegrationTests`로 실행한다. Git Bash에서도 같은 환경 변수를 설정하고 `./gradlew test --rerun --tests com.kjh.auth.login.adapter.in.web.LoginIntegrationTests`로 실행한다. 환경 변수만 변경하면 Gradle이 `UP-TO-DATE`로 판단해 이전의 건너뛴 결과가 남을 수 있으므로 `--rerun`으로 테스트를 다시 실행한다. 테스트 후 환경 변수와 임시 컨테이너를 정리한다.
+
+로그인 Redis 전용 테스트는 격리된 Redis 8.2.11의 로컬 포트를 `AUTH001_TEST_REDIS_PORT`에 설정하고 다음 클래스들을 `--rerun --tests`로 실행한다. 테스트 결과에서 실행과 건너뜀을 확인한다.
+
+- `com.kjh.auth.login.adapter.out.redis.RedisLoginRateLimiterIntegrationTests`
+- `com.kjh.auth.login.adapter.out.redis.RedisRefreshTokenStoreIntegrationTests`
+- `com.kjh.auth.login.adapter.out.redis.RedisRefreshTokenNoReplayIntegrationTests`

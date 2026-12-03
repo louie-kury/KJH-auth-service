@@ -1,0 +1,78 @@
+server:
+  forward-headers-strategy: none
+  port: 8080
+spring:
+  config:
+    import: optional:file:.env[.properties]
+  application:
+    name: louie-kury-auth-service
+  datasource:
+    url: ${MYSQL_URL}
+    username: ${MYSQL_USERNAME}
+    password: ${MYSQL_PASSWORD}
+    hikari:
+      data-source-properties:
+        connectionTimeZone: "+09:00"
+        forceConnectionTimeZoneToSession: true
+  sql:
+    init:
+      mode: never
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: false
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+  web:
+    error:
+      include-message: never
+      include-stacktrace: never
+      include-binding-errors: never
+  jackson:
+    time-zone: Asia/Seoul
+springdoc:
+  override-with-generic-response: false
+  api-docs:
+    path: /api/docs
+    enabled: false
+  swagger-ui:
+    enabled: false
+  paths-to-match:
+    - /api/auth/**
+    - /.well-known/jwks.json
+logging:
+  level:
+    org.hibernate.orm.jdbc.error: "OFF"
+    org.hibernate.orm.jdbc.warn: "OFF"
+  pattern:
+    dateformat: yyyy-MM-dd'T'HH:mm:ss.SSSXXX,Asia/Seoul
+auth:
+  login:
+    trusted-peers: ${AUTH_LOGIN_TRUSTED_PEERS:}
+    jwt:
+      enabled: ${AUTH_LOGIN_JWT_ENABLED:false}
+      issuer: ${AUTH_LOGIN_JWT_ISSUER:}
+      audience: ${AUTH_LOGIN_JWT_AUDIENCE:}
+      active-kid: ${AUTH_LOGIN_JWT_ACTIVE_KID:}
+      private-key-file: ${AUTH_LOGIN_JWT_PRIVATE_KEY_FILE:}
+      public-jwks-file: ${AUTH_LOGIN_JWT_PUBLIC_JWKS_FILE:}
+  signup:
+    email:
+      from: ${BREVO_SENDER_EMAIL:}
+      brevo-api-key: ${BREVO_API_KEY:}
+      hmac-key: ${VERIFICATION_CODE_HMAC_KEY:}
+      trusted-gateway: ${AUTH_SIGNUP_EMAIL_TRUSTED_GATEWAY:}
+      global-send-limit-per-minute: ${AUTH_SIGNUP_EMAIL_GLOBAL_SEND_LIMIT_PER_MINUTE:100}
+---
+spring:
+  config:
+    activate:
+      on-profile: docker
+springdoc:
+  api-docs:
+    enabled: true
