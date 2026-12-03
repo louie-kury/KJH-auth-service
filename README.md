@@ -50,14 +50,14 @@ Brevo HTTP API는 HTTPS로 연결한다. 운영 발송 전에 발신 주소를 �
 
 ### Swagger UI와 OpenAPI
 
-Swagger UI와 OpenAPI JSON은 기본 비활성화 상태이며 `local` 프로필에서 활성화된다. 로컬에서 확인하려면 위의 MySQL·Redis·이메일 인증 실행 설정을 준비하고 다음과 같이 실행한다. VS Code의 `Auth Service` 실행 구성은 `local` 프로필을 사용한다.
+Swagger UI와 OpenAPI JSON은 기본 비활성화 상태이며 `local` 프로필에서 활성화된다. `docker` 프로필에서는 Gateway 통합 Swagger가 조회할 `/api/docs`만 활성화하고 Auth 자체 Swagger UI는 비활성화한다. Gateway에서는 `/auth-service/api/docs`로 명세를 조회한다. 로컬에서 확인하려면 위의 MySQL·Redis·이메일 인증 실행 설정을 준비하고 다음과 같이 실행한다. VS Code의 `Auth Service` 실행 구성은 `local` 프로필을 사용한다.
 
 ```powershell
 $env:SPRING_PROFILES_ACTIVE = 'local'
 .\gradlew.bat bootRun
 ```
 
-Git Bash, macOS와 Linux에서는 `SPRING_PROFILES_ACTIVE=local sh ./gradlew bootRun`을 실행한다. 기본 포트 기준 Swagger UI는 `http://localhost:8080/swagger-ui/index.html`, OpenAPI JSON은 `http://localhost:8080/v3/api-docs`에서 확인한다.
+Git Bash, macOS와 Linux에서는 `SPRING_PROFILES_ACTIVE=local sh ./gradlew bootRun`을 실행한다. 기본 포트 기준 Swagger UI는 `http://localhost:8080/swagger-ui/index.html`, OpenAPI JSON은 `http://localhost:8080/api/docs`에서 확인한다.
 
 문서에는 `/api/auth/**` API와 `/.well-known/jwks.json` 조회를 포함한다. 로그인과 JWKS 명세는 항상 표시하지만 실제 호출은 `AUTH_LOGIN_JWT_ENABLED=true`와 로그인 실행 설정이 필요하다. Swagger UI의 요청 실행은 실제 API를 호출하므로 발송·가입 같은 작업도 실제로 수행된다. 운영에서는 `local` 프로필을 활성화하지 않는다.
 
