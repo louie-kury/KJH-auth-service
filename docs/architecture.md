@@ -83,18 +83,18 @@ com.kjh.auth
 
 ## Gateway·BFF 연동 결정과 후속 작업
 
-아래는 합의한 목표 구성이다. 경로 변경 외의 연동 및 세션 기능은 아직 구현되지 않았다.
+아래는 합의한 목표 구성이다. Auth 경로와 Eureka 등록 설정은 구현했으며 JWT·BFF 연동 및 세션 기능은 후속 작업이다.
 
 - 브라우저는 Vercel의 Next.js BFF를 거쳐 AWS Gateway에 접속한다. Gateway는 외부 `/auth-service/api/auth/**`에서 서비스명 접두사를 제거해 Auth Service의 `/api/auth/**`로 라우팅한다. 기존 `/api/v1/auth/**` 직접 호출처는 없으며 기존 경로는 제거했다.
 - Gateway는 로그인, 가입, 가입 이메일 인증, 로그인 아이디·닉네임 중복 확인을 Access Token 없이 허용한다. 다른 보호 요청은 Auth Service의 RS256 JWT를 신뢰하는 JWKS로 검증하고 `iss`, `aud`, 만료를 확인한다. JWKS는 Auth Service의 `/.well-known/jwks.json`에서 제공하며 Gateway는 신뢰된 내부 연결로 조회한다. 현재 Gateway의 인증 API 라우트는 이 경로를 포함하지 않으므로 조회 경로와 주소 설정은 후속 작업이다. 클라이언트가 보낸 신원·권한 헤더는 제거하며 검증한 `sub`를 전달한다. 내부 서비스는 Gateway 우회 접근을 차단하고 자체 권한을 검증한다.
 - BFF와 Gateway는 HTTPS와 서버 간 비밀값으로 통신한다. BFF는 Vercel에서 신뢰할 수 있게 확인한 사용자 IP를 전달하고, Gateway는 인증된 BFF의 값만 받아 Auth Service에 전달한다. 비밀값 교체, 실제 사용자 IP 확인, AWS 접근 제한과 피어 신뢰는 배포 환경에서 검증한다.
-- Gateway는 Eureka의 `auth-service`를 조회한다. Auth Service의 Eureka 등록 구현, 환경별 서버 주소와 인스턴스 접근 주소는 후속 작업이다. 현재 애플리케이션 이름은 `louie-kury-auth-service`이며 Eureka 클라이언트는 구현되지 않았다.
+- Gateway는 Eureka의 `auth-service`를 조회한다. Auth Service는 같은 서비스 이름으로 `docker` 프로필에서 Eureka에 등록하며 기본·`local` 실행에서는 등록하지 않는다. 등록 서버는 `EUREKA_CLIENT_SERVICEURL_DEFAULTZONE`, Gateway가 접근할 호스트는 `EUREKA_INSTANCE_HOSTNAME`, 포트는 `SERVER_PORT`로 주입한다. Auth는 다른 서비스를 조회하지 않으므로 registry fetch를 비활성화한다. 실제 서버의 새 인스턴스 `UP` 등록과 Gateway 접근은 배포 후 검증한다.
 - BFF는 브라우저에 BFF가 별도로 생성한 세션 ID 쿠키만 제공하고 토큰은 기존 Redis에 보관한다. 세션은 비활동 만료 없이 로그인부터 최대 7일 유지한다. 세션 키·접근 권한을 분리하고 안전한 연결을 사용한다. 세션 조회 부하나 장애 영향 분리가 필요하면 Redis를 분리한다.
 - 계정당 활성 세션은 하나다. 새 로그인 성공 시 기존 세션을 종료하고 사용자에게 안내한다. 로그아웃·세션 교체 시 Refresh Token을 폐기하고 Gateway에서 Access Token을 즉시 차단한다. Gateway가 세션 상태를 확인할 수 없으면 보호 요청에 503을 반환하며 장애만으로 세션을 삭제하지 않는다.
 - Refresh Token Rotation과 재사용 탐지를 적용한다. 활성 세션에서 재사용이 감지되면 해당 세션을 종료한다. 이미 종료된 이전 세션의 토큰은 거부하되 현재 세션은 유지한다. 정상 동시 갱신은 BFF가 조율하며 응답 유실은 같은 작업 키로 60초 동안 재시도하는 계약을 따른다.
 - 로그인 IP 한도는 10초당 200회로 완화하는 초기안을 두고, 계정별로 15분 내 인증 10회 실패 시 15분 동안 추가 시도를 제한한다. 성공 시 실패 횟수를 초기화하고 존재하지 않는 아이디에도 동일한 제한과 응답을 적용한다. 부하 테스트 후 IP 한도를 조정한다. 현재 구현의 10초당 3회 제한과는 다르다.
 
-후속 작업은 Gateway의 공개 경로·JWT·세션 검사, BFF 세션·IP 전달, Auth Service의 로그인 제한·단일 세션·갱신·폐기·Rotation·Eureka 등록, 저장소 장애 및 동시성 검증이다. JWKS 캐시·장애 정책, 계정 제한의 경합 처리, Redis 고가용성, 구체적인 네트워크 주소와 BFF 세션 정리 방식은 구현 전에 확정한다.
+후속 작업은 Gateway의 공개 경로·JWT·세션 검사, BFF 세션·IP 전달, Auth Service의 로그인 제한·단일 세션·갱신·폐기·Rotation, Eureka 배포 연동, 저장소 장애 및 동시성 검증이다. JWKS 캐시·장애 정책, 계정 제한의 경합 처리, Redis 고가용성, 구체적인 네트워크 주소와 BFF 세션 정리 방식은 구현 전에 확정한다.
 
 ## 세션 식별과 상태 확인
 

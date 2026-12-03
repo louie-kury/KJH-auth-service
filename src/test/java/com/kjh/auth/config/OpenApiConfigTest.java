@@ -47,7 +47,7 @@ class OpenApiConfigTest {
             .withBean(LoginUseCase.class, () -> mock(LoginUseCase.class))
             .withBean(JwtPublicKeys.class, () -> mock(JwtPublicKeys.class))
             .withBean(Clock.class, Clock::systemUTC)
-            .withPropertyValues("spring.config.import=", "auth.login.jwt.enabled=false",
+            .withPropertyValues("spring.config.import=", "eureka.client.enabled=false", "auth.login.jwt.enabled=false",
                     "auth.login.trusted-peers=127.0.0.1");
 
     @Test

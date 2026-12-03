@@ -16,6 +16,19 @@ macOS와 Linux에서는 `sh ./gradlew bootRun`을 실행한다. 빌드와 테스
 
 기본 빌드는 외부 저장소 통합 테스트를 건너뛴다. Redis 인증 흐름과 MySQL·Redis 접속 검증의 실행 방법과 격리 조건은 [외부 저장소 테스트](docs/testing.md#환경과-도구-결정)를 참고한다.
 
+### Eureka 등록
+
+서비스 이름은 `auth-service`다. 기본·`local` 프로필에서는 Eureka를 비활성화하며 `docker` 프로필에서만 등록한다. Spring Boot BOM은 4.1.2로 강제해 전이 의존성에 의해 실행 버전이 바뀌지 않도록 하고 Spring Cloud 2025.1.4를 사용한다.
+
+| 환경 변수 | Docker 배포 설정 |
+| --- | --- |
+| `SPRING_PROFILES_ACTIVE` | `docker` |
+| `EUREKA_CLIENT_SERVICEURL_DEFAULTZONE` | 필수. 예: `http://eureka:8761/eureka/` |
+| `EUREKA_INSTANCE_HOSTNAME` | Gateway가 접근할 호스트 이름. 기본값 `auth-service` |
+| `SERVER_PORT` | Auth 수신·등록 포트. 기본값 `8080` |
+
+기존 Compose의 환경 변수를 그대로 사용한다. Auth는 호스트 이름으로 등록하며 서비스 목록은 가져오지 않는다. 배포 후 Eureka의 새 인스턴스가 `UP`이고 등록 주소가 Gateway에서 접근 가능한지 확인한다. Gateway의 `/auth-service/api/docs`와 통합 Swagger 검증은 [#30](https://github.com/louie-kury/KJH-auth-service/issues/30)에서 추적한다. 이 설정은 로그인·JWT 기능을 활성화하지 않는다.
+
 ### 보호자 가입 이메일 인증
 
 저장소 루트의 `.env`를 Spring Config Data로 읽는다. MySQL은 `MYSQL_URL`(JDBC 형식), `MYSQL_USERNAME`, `MYSQL_PASSWORD`, Redis는 `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`를 사용한다. 이메일 인증 API는 기본 실행에서 활성화된다.
