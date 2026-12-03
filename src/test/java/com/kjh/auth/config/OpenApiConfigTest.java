@@ -29,6 +29,7 @@ import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -55,7 +56,7 @@ class OpenApiConfigTest {
             assertThat(context).hasNotFailed();
             var mvc = MockMvcBuilders.webAppContextSetup(context).build();
 
-            mvc.perform(get("/v3/api-docs")).andExpect(status().isNotFound());
+            mvc.perform(get("/api/docs")).andExpect(status().isNotFound());
             mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isNotFound());
         });
     }
@@ -66,9 +67,42 @@ class OpenApiConfigTest {
             assertThat(context).hasNotFailed();
             var mvc = MockMvcBuilders.webAppContextSetup(context).build();
 
-            mvc.perform(get("/v3/api-docs")).andExpect(status().isOk());
+            mvc.perform(get("/api/docs")).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.paths['/.well-known/jwks.json'].get").exists());
+            mvc.perform(get("/v3/api-docs")).andExpect(status().isNotFound());
             mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
         });
+    }
+
+    @Test
+    void enablesDocumentationWithoutSwaggerUiWithDockerProfile() {
+        contextRunner.withPropertyValues("spring.profiles.active=docker").run(context -> {
+            assertThat(context).hasNotFailed();
+            var mvc = MockMvcBuilders.webAppContextSetup(context).build();
+
+            mvc.perform(get("/api/docs")).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.info.title").value("KJH Auth API"))
+                    .andExpect(jsonPath("$.paths['/api/auth/login'].post").exists())
+                    .andExpect(jsonPath("$.paths['/.well-known/jwks.json']").doesNotExist());
+            mvc.perform(get("/v3/api-docs")).andExpect(status().isNotFound());
+            mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isNotFound());
+        });
+    }
+
+    @Test
+    void hidesJwksDocumentationButPreservesEndpointWithDockerProfile() {
+        contextRunner.withPropertyValues("spring.profiles.active=docker", "auth.login.jwt.enabled=true")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    when(context.getBean(JwtPublicKeys.class).publicJwks()).thenReturn(Map.of("keys", List.of()));
+                    var mvc = MockMvcBuilders.webAppContextSetup(context).build();
+
+                    mvc.perform(get("/api/docs")).andExpect(status().isOk())
+                            .andExpect(jsonPath("$.paths['/api/auth/login'].post").exists())
+                            .andExpect(jsonPath("$.paths['/.well-known/jwks.json']").doesNotExist());
+                    mvc.perform(get("/.well-known/jwks.json")).andExpect(status().isOk())
+                            .andExpect(jsonPath("$.keys").isArray());
+                });
     }
 
     @Test
@@ -80,7 +114,7 @@ class OpenApiConfigTest {
 
                     mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk())
                             .andExpect(content().contentTypeCompatibleWith("text/html"));
-                    mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                    mvc.perform(get("/api/docs")).andExpect(status().isOk())
                             .andExpect(jsonPath("$.info.title").value("KJH Auth API"))
                             .andExpect(jsonPath("$.paths['/api/auth/signup/caregiver'].post.requestBody.content['application/json'].schema['$ref']")
                                     .value("#/components/schemas/CaregiverSignupRequest"))
@@ -117,7 +151,7 @@ class OpenApiConfigTest {
                 .run(context -> {
                     assertThat(context).hasNotFailed();
                     var documentation = MockMvcBuilders.webAppContextSetup(context).build()
-                            .perform(get("/v3/api-docs")).andExpect(status().isOk());
+                            .perform(get("/api/docs")).andExpect(status().isOk());
                     var endpoints = Map.of(
                             "caregiver", List.of("CaregiverSignupRequest", "201", "CaregiverSignupSuccess"),
                             "login-id/check", List.of("LoginIdCheckRequest", "200", "AvailabilitySuccess"),
@@ -172,7 +206,7 @@ class OpenApiConfigTest {
         contextRunner.withPropertyValues("springdoc.api-docs.enabled=true").run(context -> {
             assertThat(context).hasNotFailed();
             var result = MockMvcBuilders.webAppContextSetup(context).build()
-                    .perform(get("/v3/api-docs")).andExpect(status().isOk())
+                    .perform(get("/api/docs")).andExpect(status().isOk())
                     .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['429'].headers['Retry-After'].schema.example")
                             .value(10))
                     .andReturn().getResponse().getContentAsString();
@@ -200,7 +234,7 @@ class OpenApiConfigTest {
                     assertThat(context).hasNotFailed();
                     var mvc = MockMvcBuilders.webAppContextSetup(context).build();
 
-                    mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                    mvc.perform(get("/api/docs")).andExpect(status().isOk())
                             .andExpect(jsonPath("$.components.schemas.LoginRequest.properties.loginId.example").value("caregiver01"))
                             .andExpect(jsonPath("$.components.schemas.LoginResponse.required")
                                     .value(org.hamcrest.Matchers.containsInAnyOrder("accessToken", "refreshToken")))
@@ -258,7 +292,7 @@ class OpenApiConfigTest {
                 .run(context -> {
                     assertThat(context).hasNotFailed();
                     var mvc = MockMvcBuilders.webAppContextSetup(context).build();
-                    var documentation = mvc.perform(get("/v3/api-docs")).andExpect(status().isOk());
+                    var documentation = mvc.perform(get("/api/docs")).andExpect(status().isOk());
 
                     for (String path : List.of("/api/auth/login", "/api/auth/signup/caregiver",
                             "/api/auth/signup/login-id/check", "/api/auth/signup/nickname/check",

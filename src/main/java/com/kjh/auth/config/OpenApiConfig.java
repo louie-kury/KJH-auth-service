@@ -15,9 +15,11 @@ import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springdoc.core.models.MethodAttributes;
 import org.springdoc.core.service.OperationService;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 
 import java.util.Locale;
 import java.util.Map;
@@ -41,23 +43,28 @@ class OpenApiConfig {
     }
 
     @Bean
-    @ConditionalOnProperty(name = "auth.login.jwt.enabled", havingValue = "false", matchIfMissing = true)
-    OpenApiCustomizer disabledLoginDocumentation(ObjectProvider<OperationService> operationService) {
+    OpenApiCustomizer authDocumentation(ObjectProvider<OperationService> operationService,
+            @Value("${auth.login.jwt.enabled:false}") boolean loginEnabled, Environment environment) {
         return openApi -> {
             if (openApi.getPaths() == null) {
                 openApi.setPaths(new Paths());
             }
-            var attributes = new MethodAttributes("application/json", "application/json",
-                    new String[0], new String[0], new String[0], null, Locale.getDefault());
-            var login = new io.swagger.v3.oas.models.Operation().operationId("login").addTagsItem("login-controller");
-            var jwks = new io.swagger.v3.oas.models.Operation().operationId("jwks").addTagsItem("jwks-controller");
-            var parser = operationService.getObject();
-            parser.parse(LoginApiDocumentation.class.getAnnotation(io.swagger.v3.oas.annotations.Operation.class),
-                    login, openApi, attributes);
-            parser.parse(JwksApiDocumentation.class.getAnnotation(io.swagger.v3.oas.annotations.Operation.class),
-                    jwks, openApi, attributes);
-            openApi.getPaths().putIfAbsent("/api/auth/login", new PathItem().post(login));
-            openApi.getPaths().putIfAbsent("/.well-known/jwks.json", new PathItem().get(jwks));
+            if (!loginEnabled) {
+                var attributes = new MethodAttributes("application/json", "application/json",
+                        new String[0], new String[0], new String[0], null, Locale.getDefault());
+                var login = new io.swagger.v3.oas.models.Operation().operationId("login").addTagsItem("login-controller");
+                var jwks = new io.swagger.v3.oas.models.Operation().operationId("jwks").addTagsItem("jwks-controller");
+                var parser = operationService.getObject();
+                parser.parse(LoginApiDocumentation.class.getAnnotation(io.swagger.v3.oas.annotations.Operation.class),
+                        login, openApi, attributes);
+                parser.parse(JwksApiDocumentation.class.getAnnotation(io.swagger.v3.oas.annotations.Operation.class),
+                        jwks, openApi, attributes);
+                openApi.getPaths().putIfAbsent("/api/auth/login", new PathItem().post(login));
+                openApi.getPaths().putIfAbsent("/.well-known/jwks.json", new PathItem().get(jwks));
+            }
+            if (environment.acceptsProfiles(Profiles.of("docker"))) {
+                openApi.getPaths().remove("/.well-known/jwks.json");
+            }
         };
     }
 
