@@ -5,7 +5,6 @@ import com.kjh.auth.account.adapter.out.mysql.MysqlLoginCredentialCommit;
 import com.kjh.auth.account.adapter.out.mysql.MysqlLoginCredentialLookup;
 import com.kjh.auth.account.adapter.out.mysql.LoginCredentialRepository;
 import com.kjh.auth.account.adapter.out.mysql.AccountRepository;
-import com.kjh.auth.login.adapter.out.redis.RedisLoginRateLimiter;
 import com.kjh.auth.login.adapter.out.redis.RedisRefreshTokenStore;
 import com.kjh.auth.login.application.port.in.LoginUseCase;
 import com.kjh.auth.login.application.port.out.AccessTokenIssuer;
@@ -18,7 +17,6 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import java.time.Clock;
@@ -27,7 +25,7 @@ import java.time.Clock;
 @ConditionalOnProperty(name = "auth.login.jwt.enabled", havingValue = "true")
 class LoginConfig {
     @Bean
-    LoginUseCase loginUseCase(StringRedisTemplate redis, AccountRepository accounts, PlatformTransactionManager transactions,
+    LoginUseCase loginUseCase(AccountRepository accounts, PlatformTransactionManager transactions,
             LoginCredentialRepository loginCredentials, AccessTokenIssuer accessTokens,
             @Qualifier("refreshTokenRedisClient") RedisClient refreshRedis) {
         var passwordHash = new Argon2PasswordHashAdapter();
@@ -35,6 +33,6 @@ class LoginConfig {
                 passwordHash);
         var finalization = new LoginFinalization(new MysqlLoginCredentialCommit(accounts, loginCredentials, transactions),
                 new RefreshTokenGenerator(Clock.systemUTC()), new RedisRefreshTokenStore(refreshRedis));
-        return new LoginService(new RedisLoginRateLimiter(redis), credentials, accessTokens, finalization);
+        return new LoginService(credentials, accessTokens, finalization);
     }
 }

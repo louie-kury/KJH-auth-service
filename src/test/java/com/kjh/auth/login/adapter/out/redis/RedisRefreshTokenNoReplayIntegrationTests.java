@@ -121,8 +121,8 @@ class RedisRefreshTokenNoReplayIntegrationTests {
         when(credentials.verify(LOGIN_ID, PASSWORD)).thenReturn(Optional.of(verified));
         LoginCredentialCommit database = accepted -> true;
         var finalization = new LoginFinalization(database, generator, store);
-        var service = new LoginService(ip -> 0, credentials, uuid -> "test-access-token", finalization);
-        return MockMvcBuilders.standaloneSetup(new LoginController(service, JsonMapper.builder().build(), PROXY_IP))
+        var service = new LoginService(credentials, uuid -> "test-access-token", finalization);
+        return MockMvcBuilders.standaloneSetup(new LoginController(service, JsonMapper.builder().build()))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
     }
 

@@ -56,7 +56,6 @@ logging:
     dateformat: yyyy-MM-dd'T'HH:mm:ss.SSSXXX,Asia/Seoul
 auth:
   login:
-    trusted-peers: ${AUTH_LOGIN_TRUSTED_PEERS:}
     jwt:
       enabled: ${AUTH_LOGIN_JWT_ENABLED:false}
       issuer: ${AUTH_LOGIN_JWT_ISSUER:}
