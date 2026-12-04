@@ -7,7 +7,7 @@
 - 보호자 가입 비밀번호는 Spring Security Crypto와 Bouncy Castle을 사용해 Argon2id로 해싱한다. 메모리 19 MiB, 반복 2회, 병렬도 1을 사용하며, 비밀번호마다 무작위 솔트 16바이트를 생성하고 해시 32바이트를 계산한다.
 - 로그인 아이디는 대소문자를 구분하지 않는다. 로그인 비밀번호에도 Unicode NFC 정규화를 적용하며 대소문자와 앞뒤 공백을 보존한다. 향후 비밀번호 재설정에도 NFC 정규화를 적용한다. 로그인에 성공한 뒤 기존 해시가 현재 정책에 맞지 않으면 재해싱한다.
 - 아이디가 존재하지 않거나 저장된 비밀번호 해시가 없으면 현재 Argon2id 비용을 사용한 더미 해시를 검증한다. 아이디 미존재와 비밀번호 불일치에 동일한 외부 오류를 반환한다. `ACTIVE`이며 `deleted_at`이 비어 있는 계정만 로그인할 수 있다.
-- 신뢰한 직접 연결 피어에서 전달받은 클라이언트 IP별로 최근 10초에 최대 3회 로그인 요청을 허용한다. Redis에서 시간 조회, 만료 항목 제거, 한도 확인과 카운터 갱신을 원자적으로 처리한다. 초과 시 429를 반환하고 Redis 처리 실패 시 503으로 요청을 차단한다. [로그인 IP 전달 계약](api.md#로그인-ip-전달)
+- 로그인 요청의 출처·IP 처리와 호출 제한은 [로그인 API 계약](api.md#로그인-ip-전달)을 따른다. 계정·비밀번호 검증과 토큰 발급·저장 장애 처리는 유지한다.
 
 ## 토큰과 서비스 신뢰
 
@@ -72,16 +72,16 @@
 | issuer·audience | issuer는 HTTPS URL이며 Gateway의 기대 `iss`와 문자열이 일치해야 한다. audience도 Gateway의 기대 `aud`와 일치시킨다. 내부 HTTP JWKS 주소를 issuer로 사용하지 않는다. |
 | active kid·공개키 | active kid가 공개 JWKS에 있고 해당 개인키와 일치해야 한다. RSA 2048비트 이상, 공개키만 포함하고 kid는 고유해야 한다. |
 | 키 파일·권한 | 개인키는 PKCS#8 PEM으로 외부 비밀 저장소에서 공급한다. 실제 호스트 경로와 컨테이너 경로, 실행 계정의 읽기 권한을 확인한다. |
-| 신뢰 피어·호출 경로 | 실제 소켓 피어의 IP 또는 필요한 최소 CIDR을 지정한다. Gateway 호스트 이름은 이 설정값으로 사용할 수 없다. 공유 Docker 네트워크 전체를 신뢰 범위로 넓히지 않는다. |
+| 호출 경로 | Auth 직접 호출과 Gateway 경유를 구분한다. Auth 로그인 계약과 Gateway의 현재 접근 제한을 각각 확인한다. |
 | 검증 환경·계정 | 격리 계정과 합의된 호출 경로를 사용한다. 계정 생성·정리 절차를 정하고 배포 DB에 테스트 fixture를 넣지 않는다. |
 
 키 원본은 저장소와 Docker 빌드 컨텍스트 밖에 보관한다. 키 전용 디렉터리·파일의 읽기 전용 bind mount 또는 배포 환경의 secret 파일 주입을 사용하며, `AUTH_LOGIN_JWT_PRIVATE_KEY_FILE`·`AUTH_LOGIN_JWT_PUBLIC_JWKS_FILE`에는 **컨테이너 안의 파일 경로**를 지정한다. 호스트 파일의 존재와 컨테이너 실행 계정의 읽기 권한을 배포 전에 확인한다. `read_only` 마운트는 호스트 파일의 접근 권한 설정을 대신하지 않는다.
 
-Compose에는 위 표의 환경별 값과 기존 환경 변수 표의 일곱 입력을 연결한다. `AUTH_LOGIN_JWT_ENABLED`는 준비가 끝난 환경에서만 `true`로 설정하며 기본 `false`를 유지한다. 개인키 본문을 환경 변수에 넣거나 Dockerfile에 복사하지 않는다. `JWT_SECRET`·`INTERNAL_AUTH_SECRET`을 설정했다는 이유만으로 RS256 발급이나 BFF 인증·IP 전달이 준비됐다고 판단하지 않는다. 비밀값이 포함될 수 있는 전체 `docker compose config` 결과와 요청·응답 본문을 검증 기록에 저장하지 않는다.
+Compose에는 위 표의 환경별 값과 기존 환경 변수 표의 여섯 입력을 연결한다. `AUTH_LOGIN_JWT_ENABLED`는 준비가 끝난 환경에서만 `true`로 설정하며 기본 `false`를 유지한다. 개인키 본문을 환경 변수에 넣거나 Dockerfile에 복사하지 않는다. `JWT_SECRET`·`INTERNAL_AUTH_SECRET`을 설정했다는 이유만으로 RS256 발급이 준비됐다고 판단하지 않는다. 비밀값이 포함될 수 있는 전체 `docker compose config` 결과와 요청·응답 본문을 검증 기록에 저장하지 않는다.
 
-Gateway 경유 시 BFF 인증과 외부 `X-Client-IP` 제거·검증·재설정은 Gateway/BFF 구현에서 확인한다. 준비되지 않았다면 해당 경로의 배포 검증은 미완료로 남긴다. Auth의 피어 검증을 끄거나 브라우저에 토큰·서버 간 비밀값을 전달해 우회하지 않는다. [현재 호출 계약](api.md#로그인-ip-전달)
+Auth 로그인은 [현재 호출 계약](api.md#로그인-ip-전달)을 따른다. Gateway의 BFF 전용 제한은 이번 Auth 변경에 포함하지 않으므로, Gateway 경유 Swagger·Postman 직접 로그인 허용은 Gateway에서 별도로 변경·검증한다.
 
-개발 서버는 `dev` 머지 후 Windows Compose에서 먼저 검증하고, 이후 `main` 머지로 EC2에 배포한다. 키 생성·권한·마운트·환경 변수의 적용 순서는 [개발 서버 PC 적용](../README.md#개발-서버-pc-적용)을 따른다. 서버 외부 IP는 JWT 식별값이나 키 생성의 필수 입력이 아니다. 신뢰 피어는 컨테이너 통신에서 관찰한 직접 연결 주소를 기준으로 정하며, 공유 네트워크의 IP 변경 시 다시 확인한다. 개발용 키와 식별값을 EC2 설정으로 그대로 복사하지 않는다.
+개발 서버는 `dev` 머지 후 Windows Compose에서 먼저 검증하고, 이후 `main` 머지로 EC2에 배포한다. 키 생성·권한·마운트·환경 변수의 적용 순서는 [개발 서버 PC 적용](../README.md#개발-서버-pc-적용)을 따른다. 서버 외부 IP는 JWT 식별값이나 키 생성의 필수 입력이 아니다. 개발용 키와 식별값을 EC2 설정으로 그대로 복사하지 않는다.
 
 개발 서버의 키 원본은 Organization Secrets `AUTH_DEV_JWT_PRIVATE_KEY_PEM`·`AUTH_DEV_JWT_PUBLIC_JWKS`로 관리한다. Auth 저장소의 Secret 사용 권한을 허용하면 기존 `secrets: inherit` 호출로 Windows 배포 작업에 전달된다. Secret 값은 실행 환경 변수로만 전달하고 파일·오류·Compose 설정 내용을 로그로 출력하지 않는다. 워크플로는 기본 PEM·공개키 형식과 active kid를 확인한 뒤 Compose에 지정된 읽기 전용 마운트의 호스트 폴더에 없는 파일만 생성한다. 같은 파일은 재사용하며 다른 내용은 덮어쓰지 않는다. RSA 강도·유효성과 개인키·공개키의 일치는 Auth 시작 검증을 따른다. 이 자동화는 초기 주입과 같은 키의 재배포를 대상으로 하며 키 교체와 EC2 주입은 별도 작업이다.
 
@@ -94,7 +94,6 @@ Auth Service는 자격 증명을 검증한 뒤 Access JWT를 먼저 서명한다
 | 환경 변수 | 설정 |
 | --- | --- |
 | `AUTH_LOGIN_JWT_ENABLED` | 기본값 `false`. `true`면 `POST /api/auth/login`과 `GET /.well-known/jwks.json`을 활성화한다. |
-| `AUTH_LOGIN_TRUSTED_PEERS` | 로그인 활성화 시 필수. Auth Service에 직접 연결하는 신뢰 피어의 IPv4·IPv6 주소 또는 CIDR을 쉼표로 구분한다. BFF가 직접 연결하면 BFF, Gateway를 경유하면 Gateway의 피어를 지정한다. `/0`은 허용하지 않는다. |
 | `AUTH_LOGIN_JWT_ISSUER` | 배포 환경의 Auth Service HTTPS 발급자 URL. |
 | `AUTH_LOGIN_JWT_AUDIENCE` | 배포 환경의 Gateway 대상 식별자. |
 | `AUTH_LOGIN_JWT_ACTIVE_KID` | 현재 서명에 사용할 키 ID. 공개 JWKS의 `kid` 중 하나여야 한다. |
