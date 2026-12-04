@@ -59,7 +59,7 @@ Brevo HTTP API는 HTTPS로 연결한다. 운영 발송 전에 발신 주소를 �
 
 ### 로그인 (AUTH-001)
 
-로그인과 JWKS 조회는 기본 실행에서 비활성화돼 있다. 사용하려면 `svc_identity`에 Flyway V1 마이그레이션을 적용하고 MySQL·Redis 연결을 구성한다. 배포 환경에서 `AUTH_LOGIN_JWT_ENABLED=true`와 `AUTH_LOGIN_TRUSTED_PEERS`, JWT 발급자·대상, 서명 키 파일을 설정한다. 신뢰 피어에는 Auth Service에 직접 연결하는 서버의 주소를 지정한다. BFF가 직접 연결하면 BFF의 주소를, Gateway를 경유하면 Gateway의 주소를 지정한다. 개인키 파일은 비밀 저장소에서 읽기 전용으로 주입한다. [로그인 설정](docs/security.md#로그인-jwt-설정과-키-교체) · [호출 계약](docs/api.md#로그인-auth-001)
+로그인과 JWKS 조회는 기본 실행에서 비활성화돼 있다. 사용하려면 `svc_identity`에 Flyway V1 마이그레이션을 적용하고 MySQL·Redis 연결을 구성한다. 배포 환경에서 `AUTH_LOGIN_JWT_ENABLED=true`와 JWT 발급자·대상, 서명 키 파일을 설정한다. 개인키 파일은 비밀 저장소에서 읽기 전용으로 주입한다. 로그인 출처·IP 처리와 Gateway 경유 조건은 [호출 계약](docs/api.md#로그인-ip-전달), JWT 설정은 [로그인 설정](docs/security.md#로그인-jwt-설정과-키-교체)을 따른다.
 
 ### 로그인·JWKS 배포 준비 (#35)
 
@@ -67,7 +67,7 @@ Brevo HTTP API는 HTTPS로 연결한다. 운영 발송 전에 발신 주소를 �
 
 1. [배포 입력과 키 주입](docs/security.md#로그인jwks-배포-준비-35)에 따라 키를 외부에서 준비하고 읽기 전용으로 연결한다.
 2. MySQL의 기존 V1·V2 적용 상태와 Redis 연결을 확인한 뒤 로그인 환경 변수를 설정하고 Auth를 재생성한다. 이 작업을 위해 배포 DB에서 통합 테스트나 자동 마이그레이션을 실행하지 않는다.
-3. [Gateway 인계 계약](docs/api.md#gateway-로그인jwks-인계-35)과 실제 신뢰 호출 경로를 대조한다.
+3. [Gateway 인계 계약](docs/api.md#gateway-로그인jwks-인계-35)과 실제 호출 경로를 대조한다.
 4. [검증과 결과 기록](docs/testing.md#로그인jwks-배포-검증-35)에 따라 로컬 테스트와 실제 배포 확인을 구분한다. 배포 확인 전에는 #35 완료로 판단하지 않는다.
 
 #### 개발 서버 PC 적용
@@ -130,11 +130,10 @@ echo "Secret 등록용 파일 위치: $(cygpath -w "$key_dir")"
 
 서버에 같은 내용의 파일이 있으면 재사용하고, 내용이 다르면 덮어쓰지 않고 배포를 중단한다. 줄바꿈과 끝 공백을 제외한 파일 내용 비교이므로 JSON 서식 변경도 차이로 판단한다. 키 교체는 [기존 교체 절차](docs/security.md#로그인-jwt-설정과-키-교체)에 따라 별도로 진행한다. 이 자동 주입은 `dev` 개발 서버 대상이며 `main` EC2 배포에는 아직 추가하지 않았다.
 
-**Compose 입력:** 서버 Compose의 `auth-service`에 다음 환경 변수와 볼륨을 추가한다. 파일 경로는 컨테이너 안의 경로다. 기본값 `false`를 유지하므로 키·피어 준비 전에 로그인은 열리지 않는다. 기본 키 디렉터리가 없으면 Compose가 빈 폴더를 만들 수 있으며, 활성화 시 키가 없으면 Auth 시작이 실패한다.
+**Compose 입력:** 서버 Compose의 `auth-service`에 다음 환경 변수와 볼륨을 추가한다. 파일 경로는 컨테이너 안의 경로다. 기본값 `false`를 유지하므로 키 준비 전에 로그인은 열리지 않는다. 기본 키 디렉터리가 없으면 Compose가 빈 폴더를 만들 수 있으며, 활성화 시 키가 없으면 Auth 시작이 실패한다.
 
 ```yaml
       AUTH_LOGIN_JWT_ENABLED: ${AUTH_LOGIN_JWT_ENABLED:-false}
-      AUTH_LOGIN_TRUSTED_PEERS: ${AUTH_LOGIN_TRUSTED_PEERS:-}
       AUTH_LOGIN_JWT_ISSUER: ${AUTH_LOGIN_JWT_ISSUER:-}
       AUTH_LOGIN_JWT_AUDIENCE: ${AUTH_LOGIN_JWT_AUDIENCE:-}
       AUTH_LOGIN_JWT_ACTIVE_KID: ${AUTH_LOGIN_JWT_ACTIVE_KID:-}
@@ -155,14 +154,13 @@ AUTH_LOGIN_JWT_ISSUER=https://auth.dev.example.invalid
 AUTH_LOGIN_JWT_AUDIENCE=gateway-dev
 AUTH_LOGIN_JWT_ACTIVE_KID=auth-dev-01
 AUTH_LOGIN_JWT_KEY_DIR=C:/ProgramData/KJH/Auth/keys
-AUTH_LOGIN_TRUSTED_PEERS=
 ```
 
-**피어와 활성화:** 서버 Compose 폴더에서 `docker compose ps -q gateway`로 컨테이너 ID를 얻고 `docker inspect <ID> --format '{{json .NetworkSettings.Networks}}'`로 Auth와 통신하는 네트워크의 Gateway 컨테이너 IP를 확인한다. 현재 참고 Compose는 단일 기본 네트워크를 사용한다. 여러 네트워크가 있다면 실제 직접 연결 피어를 확인한 뒤 지정한다. 서버 외부 IP나 `gateway`라는 이름을 넣거나 전체 공유 네트워크를 신뢰하지 않는다.
+**활성화:** 배포 서버에서 키·DB·Redis 설정을 확인한 다음 `AUTH_LOGIN_JWT_ENABLED=true`로 변경한다. Auth 로그인 출처·IP 조건은 [현재 호출 계약](docs/api.md#로그인-ip-전달)을 따른다.
 
-Gateway/BFF의 호출자 인증·IP 검증·외부 헤더 재설정이 준비된 뒤 확인한 단일 IP를 `AUTH_LOGIN_TRUSTED_PEERS`에 넣고 키·DB·Redis 설정과 함께 확인한 다음 `AUTH_LOGIN_JWT_ENABLED=true`로 변경한다. 현재 Gateway는 이 조건을 충족하지 않으므로 일반 Gateway 경로는 아직 신뢰·활성화하지 않는다. Gateway 재생성으로 컨테이너 IP가 바뀌면 이 값을 갱신하고 Auth를 재생성한다. 서버에서 `docker compose config --quiet`로 문법을 확인하고 `docker compose up -d --no-deps --force-recreate auth-service`로 적용한다. 비밀값이 포함되는 전체 Compose 설정이나 컨테이너 환경을 출력하지 않는다.
+배포 서버의 Compose 폴더에서 `docker compose config --quiet`로 문법을 확인하고 `docker compose up -d --no-deps --force-recreate auth-service`로 적용한다. 비밀값이 포함되는 전체 Compose 설정이나 컨테이너 환경을 출력하지 않는다. 기존 Compose·환경 파일의 `AUTH_LOGIN_TRUSTED_PEERS`는 새 Auth에서 사용하지 않으며, 이 저장소 변경으로 실제 배포 설정을 수정하지 않는다.
 
-이후 `dev` 머지 시 Actions는 Secret에서 키 파일을 준비하고 새 이미지를 가져와 Auth를 갱신한다. 서버 Compose·`.env` 자체는 별도로 유지한다. 현재 Gateway에는 RS256 검증과 검증된 IP 전달이 없고 Next.js에도 BFF가 없으므로 브라우저 로그인 전체 흐름은 아직 검증할 수 없다. 이 단계에서는 합의된 격리 검증 호출로 Auth만 확인하며, 신뢰 IP 검증을 해제해 우회하지 않는다.
+이후 `dev` 머지 시 Actions는 Secret에서 키 파일을 준비하고 새 이미지를 가져와 Auth를 갱신한다. 서버 Compose·`.env` 자체는 별도로 유지한다. 이번 변경은 Auth만 대상으로 하며 Gateway·실제 BFF 로그인 흐름은 별도로 검증한다.
 
 ### Swagger UI와 OpenAPI
 

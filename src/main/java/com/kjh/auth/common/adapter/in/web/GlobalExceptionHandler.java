@@ -63,7 +63,6 @@ public class GlobalExceptionHandler {
         return switch (exception.error()) {
             case INVALID_CREDENTIALS -> ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new ErrorResponse(
                     401, exception.error().name(), "아이디 또는 비밀번호를 확인해 주세요.", null));
-            case RATE_LIMITED -> error(EmailVerificationErrorCode.RATE_LIMITED, null, exception.retryAfterSeconds());
             case SERVICE_UNAVAILABLE -> error(EmailVerificationErrorCode.SERVICE_UNAVAILABLE, null, 0);
         };
     }

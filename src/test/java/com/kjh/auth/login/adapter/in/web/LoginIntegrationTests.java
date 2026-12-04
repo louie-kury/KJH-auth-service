@@ -57,8 +57,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         "auth.login.jwt.enabled=true",
         "auth.login.jwt.issuer=https://auth.example.test",
         "auth.login.jwt.audience=gateway-test",
-        "auth.login.jwt.active-kid=auth001-test",
-        "auth.login.trusted-peers=127.0.0.1"
+        "auth.login.jwt.active-kid=auth001-test"
 })
 class LoginIntegrationTests {
     private static final String PASSWORD = " A caf\u00e9 test passphrase ";
@@ -117,7 +116,7 @@ class LoginIntegrationTests {
         String refreshKey = null;
         try {
             Instant beforeLogin = Instant.now();
-            var response = login(account.loginId().toUpperCase(Locale.ROOT), " A cafe\u0301 test passphrase ", testIp());
+            var response = login(account.loginId().toUpperCase(Locale.ROOT), " A cafe\u0301 test passphrase ", null);
             Instant afterLogin = Instant.now();
 
             assertThat(response.statusCode()).isEqualTo(200);
@@ -163,13 +162,13 @@ class LoginIntegrationTests {
     }
 
     @Test
-    void protectsTrustedIpBoundaryAndReturnsTheSameUnauthorizedErrorBeforeThrottling() throws Exception {
+    void returnsTheSameUnauthorizedErrorWithoutIpValidationOrThrottling() throws Exception {
         var encoder = new Argon2PasswordEncoder(16, 32, 1, 19_456, 2);
         Account account = createAccount("SUSPENDED", encoder.encode(PASSWORD));
         try {
-            assertThat(login(account.loginId(), PASSWORD, null).statusCode()).isEqualTo(403);
+            assertThat(login(account.loginId(), PASSWORD, null).statusCode()).isEqualTo(401);
 
-            String ip = testIp();
+            String ip = "invalid";
             var inactive = login(account.loginId(), PASSWORD, ip);
             var missing = login("unknown" + account.loginId().substring(5), PASSWORD, ip);
             jdbc.update("UPDATE account SET status = 'ACTIVE' WHERE id = ?", account.id());
@@ -181,11 +180,12 @@ class LoginIntegrationTests {
             assertThat(json.readTree(missing.body())).isEqualTo(json.readTree(inactive.body()));
             assertThat(json.readTree(wrongPassword.body())).isEqualTo(json.readTree(inactive.body()));
 
-            var rateLimited = login(account.loginId(), PASSWORD, ip);
-            assertThat(rateLimited.statusCode()).isEqualTo(429);
-            assertThat(json.readTree(rateLimited.body()).path("errorCode").asString()).isEqualTo("RATE_LIMITED");
-            assertThat(Long.parseLong(rateLimited.headers().firstValue("Retry-After").orElseThrow()))
-                    .isBetween(1L, 10L);
+            for (int attempt = 0; attempt < 5; attempt++) {
+                var repeated = login(account.loginId(), PASSWORD.strip(), ip);
+                assertThat(repeated.statusCode()).isEqualTo(401);
+                assertThat(json.readTree(repeated.body())).isEqualTo(json.readTree(inactive.body()));
+                assertThat(repeated.headers().firstValue("Retry-After")).isEmpty();
+            }
         } finally {
             removeAccount(account);
         }
@@ -227,11 +227,6 @@ class LoginIntegrationTests {
     private void removeAccount(Account account) {
         jdbc.update("DELETE FROM login_credential WHERE account_id = ?", account.id());
         jdbc.update("DELETE FROM account WHERE id = ?", account.id());
-    }
-
-    private static String testIp() {
-        String suffix = UUID.randomUUID().toString().substring(0, 8);
-        return "2001:db8::" + suffix.substring(0, 4) + ":" + suffix.substring(4);
     }
 
     private record Account(long id, UUID uuid, String loginId) {

@@ -7,34 +7,19 @@ import com.kjh.auth.login.application.port.in.dto.LoginCommand;
 import com.kjh.auth.login.application.port.in.dto.LoginResult;
 import com.kjh.auth.login.application.port.out.AccessTokenIssuer;
 import com.kjh.auth.login.application.port.out.LoginCredentialLookup;
-import com.kjh.auth.login.application.port.out.LoginRateLimiter;
 import com.kjh.auth.login.application.service.LoginCredentialVerifier.VerifiedCredentials;
 import com.kjh.auth.login.application.service.RefreshTokenGenerator.IssuedToken;
 
 public final class LoginService implements LoginUseCase {
-    private final LoginRateLimiter rateLimiter;
     private final LoginCredentialVerifier credentials;
     private final AccessTokenIssuer accessTokens;
     private final LoginFinalization finalization;
 
-    public LoginService(LoginRateLimiter rateLimiter, LoginCredentialVerifier credentials,
+    public LoginService(LoginCredentialVerifier credentials,
             AccessTokenIssuer accessTokens, LoginFinalization finalization) {
-        this.rateLimiter = rateLimiter;
         this.credentials = credentials;
         this.accessTokens = accessTokens;
         this.finalization = finalization;
-    }
-
-    @Override
-    public void countRequest(String clientIp) {
-        try {
-            long retryAfter = rateLimiter.retryAfterSeconds(clientIp);
-            if (retryAfter > 0) {
-                throw new LoginException(retryAfter);
-            }
-        } catch (LoginRateLimiter.UnavailableException exception) {
-            throw new LoginException(Error.SERVICE_UNAVAILABLE, exception);
-        }
     }
 
     @Override

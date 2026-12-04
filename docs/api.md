@@ -383,29 +383,29 @@ JSON 이외의 요청은 `415 Unsupported Media Type`과 공통 오류 본문을
 
 | 항목 | 현재 계약 |
 | --- | --- |
-| 로그인 | `POST /api/auth/login`, JSON 문자열 `loginId`·`password`. `AUTH_LOGIN_JWT_ENABLED=true`와 신뢰 피어·키 설정이 필요하다. |
+| 로그인 | `POST /api/auth/login`, JSON 문자열 `loginId`·`password`. `AUTH_LOGIN_JWT_ENABLED=true`와 JWT 키 설정이 필요하다. |
 | 응답 | 성공 200, `Cache-Control: no-store`, `data.accessToken`·`data.refreshToken`. 두 토큰은 BFF 서버에서 보관하며 브라우저에 반환하지 않는다. |
 | 서명·키 선택 | RS256, JWT 헤더 `kid`로 신뢰한 JWKS의 공개 RSA 키를 선택한다. |
 | 클레임 | `iss`는 합의한 HTTPS issuer, `aud`는 합의한 audience를 담은 배열, `sub`는 `account.uuid` 문자열, `iat`·`exp`는 발급·만료 시각이다. `exp - iat`는 900초다. |
 | 내부 JWKS | `GET /.well-known/jwks.json`, 로그인 기능 활성화 시 표준 `keys` 객체와 공개키만 반환한다. 내부 Compose 주소 후보는 `http://auth-service:8080/.well-known/jwks.json`이며 실제 네트워크에서 연결 가능 여부를 확인한다. |
-| 경로 공개 범위 | 로그인은 최종 사용자의 자격 증명을 받지만 Auth 직접 호출은 신뢰 피어·검증된 IP가 필요하다. 내부 JWKS 조회는 사용자 Access Token 없이 제공되며 Gateway의 외부 공개 라우트 추가를 의미하지 않는다. |
-| 실패 | 잘못된 자격 증명 401, 신뢰 피어·IP 실패 403, 요청 제한 429, 저장소·서명 실패 503. 상세 입력 오류와 응답은 아래 로그인 계약을 따른다. |
+| 경로 공개 범위 | 로그인은 자격 증명으로 인증하며 출처·IP 조건은 [로그인 호출 계약](#로그인-ip-전달)을 따른다. 내부 JWKS 조회는 사용자 Access Token 없이 제공되며 Gateway 외부 라우트 추가를 의미하지 않는다. |
+| 실패 | 잘못된 자격 증명 401, 저장소·서명 실패 503. 상세 입력 오류와 응답은 아래 로그인 계약을 따른다. |
 
-Gateway는 설정된 JWKS 주소로 키를 조회하고 RS256·서명·issuer·audience·만료를 검증한다. 실제 issuer·audience·active kid·JWKS 주소·신뢰 피어는 배포 환경 확정값으로 함께 전달한다. Docker 프로필의 통합 OpenAPI에서 JWKS 작업을 제외해도 실제 내부 JWKS 엔드포인트는 활성화 조건에 따라 존재한다.
+Gateway는 설정된 JWKS 주소로 키를 조회하고 RS256·서명·issuer·audience·만료를 검증한다. 실제 issuer·audience·active kid·JWKS 주소는 배포 환경 확정값으로 함께 전달한다. Docker 프로필의 통합 OpenAPI에서 JWKS 작업을 제외해도 실제 내부 JWKS 엔드포인트는 활성화 조건에 따라 존재한다.
 
-이번 개발 서버의 준비값은 issuer `https://auth.dev.example.invalid`, audience `gateway-dev`, active kid `auth-dev-01`이다. issuer는 식별값이며 실제 JWKS 접속 주소와 다르다. 내부 JWKS 주소 후보와 네트워크 접근성은 서버에서 별도로 확인한다. 기본 비활성화를 유지하며 서버 키·피어·호출 경로 준비 후 활성화한다. [설정 적용 절차](../README.md#개발-서버-pc-적용)
+이번 개발 서버의 준비값은 issuer `https://auth.dev.example.invalid`, audience `gateway-dev`, active kid `auth-dev-01`이다. issuer는 식별값이며 실제 JWKS 접속 주소와 다르다. 내부 JWKS 주소 후보와 네트워크 접근성은 서버에서 별도로 확인한다. 기본 비활성화를 유지하며 서버 키·호출 경로 준비 후 활성화한다. [설정 적용 절차](../README.md#개발-서버-pc-적용)
 
 확인한 Gateway 로컬 구현은 Access Token을 HMAC 공유키로 검증하고 `type=access`·`loginId`·`jti`를 요구한다. Auth의 현재 JWT는 RS256이며 해당 세 필드를 발급하지 않으므로 설정값만 바꿔서는 호환되지 않는다. Gateway의 JWKS 조회·RS256 검증·필수 클레임 검사와 폐기 조회 계약을 별도 작업에서 맞춰야 한다. `X-Internal-Token` 발급은 Gateway→업무 서비스의 별도 계약이며 Access Token 검증 방식 변경과 구분한다. Auth가 Gateway에 맞춰 임의의 클레임이나 다른 서명 방식을 추가하지 않는다.
 
-현재 JWT에는 `sid`가 없으며 세션 확인·Refresh Token 갱신·Rotation·로그아웃·즉시 차단은 후속 구현이다. #35 배포 확인을 해당 기능의 완료로 해석하지 않는다. Gateway 경유 로그인에는 [BFF 인증과 IP 전달](#로그인-ip-전달)이 별도로 준비되어야 한다.
+현재 JWT에는 `sid`가 없으며 세션 확인·Refresh Token 갱신·Rotation·로그아웃·즉시 차단은 후속 구현이다. #35 배포 확인을 해당 기능의 완료로 해석하지 않는다. Gateway 경유 호출의 범위는 [로그인 호출 계약](#로그인-ip-전달)을 따른다.
 
 ## 로그인 (AUTH-001)
 
 `POST /api/auth/login`
 
-`AUTH_LOGIN_JWT_ENABLED=true`일 때 로그인과 JWKS 경로를 등록한다. 활성화하려면 `AUTH_LOGIN_TRUSTED_PEERS` 및 JWT 설정이 필요하다. [JWT 설정과 키 교체](security.md#로그인-jwt-설정과-키-교체)
+`AUTH_LOGIN_JWT_ENABLED=true`일 때 로그인과 JWKS 경로를 등록한다. 활성화하려면 JWT 설정이 필요하다. [JWT 설정과 키 교체](security.md#로그인-jwt-설정과-키-교체)
 
-Next.js BFF는 `application/json` 본문에 문자열 `loginId`와 `password`를 전달한다. 본문은 실제 읽은 바이트 기준 최대 16 KiB다.
+호출자는 `application/json` 본문에 문자열 `loginId`와 `password`를 전달한다. 본문은 실제 읽은 바이트 기준 최대 16 KiB다.
 
 - `loginId`는 ASCII 영문과 숫자 4~20자다. 비교 시 대소문자를 구분하지 않는다.
 - `password`는 짝이 없는 UTF-16 서로게이트를 포함하면 `400 VALIDATION_FAILED`로 거부한다. 정상적인 보조 평면 문자는 허용하고, NFC 정규화 시 대소문자와 앞뒤 공백을 보존한다. 가입 비밀번호의 길이와 구성 규칙은 적용하지 않는다.
@@ -420,20 +420,19 @@ Next.js BFF는 `application/json` 본문에 문자열 `loginId`와 `password`를
 | --------- | -------------------------- | ------------------------------------------------------------------------------ |
 | `400`     | `VALIDATION_FAILED`        | 요청 필드 누락·타입·형식 오류, 잘못된 JSON 또는 JSON 객체가 아닌 본문          |
 | `401`     | `INVALID_CREDENTIALS`      | 아이디 또는 비밀번호 불일치, 로그인 불가 계정, 저장 직전 자격 증명 재확인 실패 |
-| `403`     | `REQUEST_SOURCE_UNTRUSTED` | 신뢰 피어 또는 전달 IP 확인 실패                                               |
 | `413`     | `REQUEST_BODY_TOO_LARGE`   | 본문이 16 KiB를 초과함                                                         |
 | `415`     | `UNSUPPORTED_MEDIA_TYPE`   | `Content-Type`이 누락되거나 `application/json`이 아님                          |
-| `429`     | `RATE_LIMITED`             | IP별 요청 한도 초과. `Retry-After`에 재시도까지 남은 초를 반환함               |
 | `503`     | `SERVICE_UNAVAILABLE`      | MySQL·Redis 처리 또는 Access JWT 서명 실패                                     |
 
 Refresh Token의 Redis 저장이 확인되지 않으면 503을 반환하고 토큰을 응답에 포함하지 않는다. 이때 먼저 커밋된 비밀번호 재해싱 결과는 유지한다. [로그인 저장 경계](database.md#로그인-저장-경계-auth-001)
 
 ### 로그인 IP 전달
 
-- **BFF 직접 연결:** BFF는 외부 요청이 보낸 `X-Client-IP`를 제거하고 검증한 클라이언트 IP 리터럴 하나를 설정한다. Auth Service의 `AUTH_LOGIN_TRUSTED_PEERS`에는 직접 연결하는 BFF 피어를 지정한다.
-- **Gateway 경유 목표 구성:** BFF는 확인한 클라이언트 IP를 Gateway에 전달한다. Gateway는 BFF를 인증한 뒤 전달된 IP를 검증하고 `X-Client-IP`를 다시 설정해 Auth Service에 전달한다. Auth Service의 `AUTH_LOGIN_TRUSTED_PEERS`에는 BFF가 아닌 직접 연결하는 Gateway 피어를 지정한다. BFF 인증과 전달은 Gateway의 후속 구현이다.
-- Auth Service는 실제 소켓 피어가 `AUTH_LOGIN_TRUSTED_PEERS`에 지정된 IPv4·IPv6 주소 또는 CIDR에 속할 때 헤더를 사용한다. `/0` 범위는 허용하지 않는다. 신뢰 범위 밖의 피어, 누락·중복된 헤더 또는 유효한 IP 리터럴을 담지 않은 헤더는 403으로 응답한다. 로그인은 직접 연결에서도 실제 연결 IP로 대체하지 않는다.
-- 피어와 전달 IP를 확인한 뒤 본문 파싱 전에 IP별 최근 10초 내 요청 3회 한도를 적용한다. 본문 입력이 잘못된 요청도 한도에 반영한다. 한도를 넘으면 429, Redis 처리에 실패하면 503을 반환한다.
+- 개발·운영 모두에서 로그인 신뢰 피어·클라이언트 IP 검증과 IP별 요청 횟수 제한을 적용하지 않는다. IP별 반복 로그인 시도 방어가 없어지는 점을 인지하고 결정한 정책이다.
+- Auth 로그인은 BFF 전용 헤더나 `X-Client-IP` 없이 처리한다. 피어 주소와 전달 IP 헤더의 누락·오류·중복은 로그인 결과에 영향을 주지 않으며, 해당 값을 신원 확인이나 로그인 한도 계산에 사용하지 않는다. 로그인 전용 403·429 응답은 제거한다.
+- `AUTH_LOGIN_TRUSTED_PEERS`는 더 이상 사용하지 않는다. 로그인·JWKS 활성화와 JWT 설정, 계정·비밀번호 검증, 토큰 발급·저장 장애 처리는 유지한다.
+- 별도 계정별 제한과 AUTH-006 가입 이메일 인증의 신뢰 Gateway·IP 처리·제한은 이번 변경 대상이 아니다.
+- Auth 직접 호출과 Gateway 경유 호출을 구분한다. Gateway의 기존 BFF 전용 제한은 이번 Auth 변경에 포함하지 않으므로 Swagger·Postman의 Gateway 직접 로그인 허용은 별도 변경·검증이 필요하다.
 
 ### 공개 서명 키 조회
 

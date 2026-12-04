@@ -8,7 +8,6 @@ import com.kjh.auth.login.application.port.in.LoginUseCase;
 import com.kjh.auth.login.application.port.in.dto.LoginResult;
 import com.kjh.auth.login.application.port.out.AccessTokenIssuer;
 import com.kjh.auth.login.application.port.out.LoginCredentialLookup;
-import com.kjh.auth.login.application.port.out.LoginRateLimiter;
 import com.kjh.auth.login.application.service.LoginCredentialVerifier;
 import com.kjh.auth.login.application.service.LoginCredentialVerifier.VerifiedCredentials;
 import com.kjh.auth.login.application.service.LoginFinalization;
@@ -45,8 +44,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 class LoginControllerTest {
     private static final String PATH = "/api/auth/login";
-    private static final String PROXY_IP = "192.0.2.1";
-    private static final String CLIENT_IP = "203.0.113.9";
     private static final String PASSWORD = "  Test password  ";
     private static final LoginId LOGIN_ID = new LoginId("TestUser");
     private static final UUID ACCOUNT_UUID = UUID.fromString("12c23385-4df6-4beb-bef5-3985e245f4e4");
@@ -55,17 +52,16 @@ class LoginControllerTest {
             {"loginId":"TestUser","password":"  Test password  "}
             """;
 
-    private final LoginRateLimiter rateLimit = mock(LoginRateLimiter.class);
     private final LoginCredentialVerifier credentials = mock(LoginCredentialVerifier.class);
     private final AccessTokenIssuer signer = mock(AccessTokenIssuer.class);
     private final LoginFinalization finalization = mock(LoginFinalization.class);
-    private final LoginUseCase login = new LoginService(rateLimit, credentials, signer, finalization);
+    private final LoginUseCase login = new LoginService(credentials, signer, finalization);
     private final ObjectMapper json = JsonMapper.builder().build();
-    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new LoginController(login, json, PROXY_IP))
+    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new LoginController(login, json))
             .setControllerAdvice(new GlobalExceptionHandler()).build();
 
     @Test
-    void rejectsInvalidInputAfterCountingTrustedRequests() throws Exception {
+    void rejectsInvalidInputBeforeCredentialLookup() throws Exception {
         mvc.perform(request(MediaType.APPLICATION_JSON, "{"))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errorCode").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.message").value("입력한 정보를 다시 확인해 주세요."));
@@ -82,7 +78,6 @@ class LoginControllerTest {
                 .andExpect(jsonPath("$.errorCode").value("UNSUPPORTED_MEDIA_TYPE"))
                 .andExpect(jsonPath("$.message").value("요청 형식이 올바르지 않습니다. 다시 시도해 주세요."));
 
-        verify(rateLimit, times(4)).retryAfterSeconds(CLIENT_IP);
         verifyNoInteractions(credentials, signer, finalization);
     }
 
@@ -97,7 +92,6 @@ class LoginControllerTest {
                 .andExpect(jsonPath("$.errorCode").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.details[0].field").value("password"));
 
-        verify(rateLimit).retryAfterSeconds(CLIENT_IP);
         verifyNoInteractions(lookup, signer, finalization);
     }
 
@@ -135,12 +129,33 @@ class LoginControllerTest {
         assertThat(response.toString()).doesNotContain("test-access-token", "test-refresh-token");
     }
 
-    @Test
-    void returnsNoTokensWhenRateLimitRedisIsUnavailable() throws Exception {
-        when(rateLimit.retryAfterSeconds(CLIENT_IP)).thenThrow(new LoginRateLimiter.UnavailableException());
+    @ParameterizedTest
+    @ValueSource(strings = {"", "invalid", "203.0.113.9", "203.0.113.9, 203.0.113.10", "duplicate"})
+    void acceptsRepeatedLoginsWithoutTrustingPeerOrIpHeaders(String clientIp) throws Exception {
+        when(credentials.verify(LOGIN_ID, PASSWORD)).thenReturn(Optional.of(VERIFIED));
+        when(signer.issue(ACCOUNT_UUID)).thenReturn("test-access-token");
+        when(finalization.complete(VERIFIED))
+                .thenReturn(new IssuedToken("test-refresh-token", "test-hash", Instant.EPOCH));
 
-        assertUnavailable(mvc.perform(request(MediaType.APPLICATION_JSON, VALID_BODY)));
-        verifyNoInteractions(credentials, signer, finalization);
+        for (int attempt = 0; attempt < 5; attempt++) {
+            var request = request(MediaType.APPLICATION_JSON, VALID_BODY).with(servletRequest -> {
+                servletRequest.setRemoteAddr("192.0.2.99");
+                return servletRequest;
+            });
+            if (!clientIp.isEmpty()) {
+                request.header("X-BFF-Internal-Key", "ignored");
+                request.header("X-Client-IP", clientIp);
+                if (clientIp.equals("duplicate")) {
+                    request.header("X-Client-IP", "203.0.113.10");
+                }
+            }
+            mvc.perform(request).andExpect(status().isOk())
+                    .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                    .andExpect(header().doesNotExist(HttpHeaders.RETRY_AFTER))
+                    .andExpect(jsonPath("$.data.accessToken").value("test-access-token"))
+                    .andExpect(jsonPath("$.data.refreshToken").value("test-refresh-token"));
+        }
+        verify(credentials, times(5)).verify(LOGIN_ID, PASSWORD);
     }
 
     @Test
@@ -174,29 +189,24 @@ class LoginControllerTest {
     }
 
     @Test
-    void disablesLoginWithJwtOffAndFailsStartupWithNoTrustedPeersWhenEnabled() {
+    void registersLoginOnlyWhenJwtIsEnabledWithoutTrustedPeerConfiguration() {
         var context = new ApplicationContextRunner().withUserConfiguration(LoginController.class)
                 .withBean(LoginUseCase.class, () -> login)
-                .withBean(ObjectMapper.class, () -> json)
-                .withPropertyValues("auth.login.trusted-peers=");
+                .withBean(ObjectMapper.class, () -> json);
         context.withPropertyValues("auth.login.jwt.enabled=false")
                 .run(application -> assertThat(application).hasNotFailed().doesNotHaveBean(LoginController.class));
         context.withPropertyValues("auth.login.jwt.enabled=true")
-                .run(application -> assertThat(application.getStartupFailure())
-                        .hasRootCauseInstanceOf(IllegalArgumentException.class));
+                .run(application -> assertThat(application).hasNotFailed().hasSingleBean(LoginController.class));
     }
 
     private static MockHttpServletRequestBuilder request(MediaType mediaType, String body) {
-        return post(PATH).with(request -> {
-            request.setRemoteAddr(PROXY_IP);
-            return request;
-        }).header("X-Client-IP", CLIENT_IP).contentType(mediaType).content(body);
+        return post(PATH).contentType(mediaType).content(body);
     }
 
     private MockMvc withCredentialLookup(LoginCredentialLookup lookup, Argon2PasswordHashAdapter passwords) {
         var verifier = new LoginCredentialVerifier(lookup, passwords, passwords);
-        var service = new LoginService(rateLimit, verifier, signer, finalization);
-        return MockMvcBuilders.standaloneSetup(new LoginController(service, json, PROXY_IP))
+        var service = new LoginService(verifier, signer, finalization);
+        return MockMvcBuilders.standaloneSetup(new LoginController(service, json))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
     }
 

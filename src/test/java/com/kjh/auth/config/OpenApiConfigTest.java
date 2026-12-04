@@ -47,8 +47,7 @@ class OpenApiConfigTest {
             .withBean(LoginUseCase.class, () -> mock(LoginUseCase.class))
             .withBean(JwtPublicKeys.class, () -> mock(JwtPublicKeys.class))
             .withBean(Clock.class, Clock::systemUTC)
-            .withPropertyValues("spring.config.import=", "eureka.client.enabled=false", "auth.login.jwt.enabled=false",
-                    "auth.login.trusted-peers=127.0.0.1");
+            .withPropertyValues("spring.config.import=", "eureka.client.enabled=false", "auth.login.jwt.enabled=false");
 
     @Test
     void disablesDocumentationByDefault() {
@@ -130,8 +129,7 @@ class OpenApiConfigTest {
                                     .value("#/components/schemas/LoginSuccess"))
                             .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['401'].content['application/json'].example.errorCode")
                                     .value("INVALID_CREDENTIALS"))
-                            .andExpect(jsonPath("$.paths['/api/auth/login'].post.parameters[?(@.name == 'X-Client-IP')].required")
-                                    .value(org.hamcrest.Matchers.contains(true)))
+                            .andExpect(jsonPath("$.paths['/api/auth/login'].post.parameters").doesNotExist())
                             .andExpect(jsonPath("$.paths['/.well-known/jwks.json'].get.responses['200'].content['application/json'].schema['$ref']")
                                     .value("#/components/schemas/JwksResponse"))
                             .andExpect(jsonPath("$.components.schemas.JwksResponse.properties.keys.items['$ref']")
@@ -202,13 +200,11 @@ class OpenApiConfigTest {
     }
 
     @Test
-    void documentsCanonicalProofTokensAndLoginRetryTime() {
+    void documentsCanonicalProofTokens() {
         contextRunner.withPropertyValues("springdoc.api-docs.enabled=true").run(context -> {
             assertThat(context).hasNotFailed();
             var result = MockMvcBuilders.webAppContextSetup(context).build()
                     .perform(get("/api/docs")).andExpect(status().isOk())
-                    .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['429'].headers['Retry-After'].schema.example")
-                            .value(10))
                     .andReturn().getResponse().getContentAsString();
 
             String alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -252,8 +248,7 @@ class OpenApiConfigTest {
                                     .value("#/components/schemas/LoginRequest"))
                             .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['200'].content['application/json'].schema['$ref']")
                                     .value("#/components/schemas/LoginSuccess"))
-                            .andExpect(jsonPath("$.paths['/api/auth/login'].post.parameters[?(@.name == 'X-Client-IP')].required")
-                                    .value(org.hamcrest.Matchers.contains(true)))
+                            .andExpect(jsonPath("$.paths['/api/auth/login'].post.parameters").doesNotExist())
                             .andExpect(jsonPath("$.paths['/api/auth/login'].post.requestBody.required").value(true))
                             .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['200'].content['application/json'].example.data.accessToken")
                                     .value("example-access-token"))
@@ -263,14 +258,12 @@ class OpenApiConfigTest {
                                     .value("VALIDATION_FAILED"))
                             .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['401'].content['application/json'].example.errorCode")
                                     .value("INVALID_CREDENTIALS"))
-                            .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['429'].content['application/json'].example.errorCode")
-                                    .value("RATE_LIMITED"))
+                            .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['429']").doesNotExist())
                             .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['503'].content['application/json'].example.errorCode")
                                     .value("SERVICE_UNAVAILABLE"))
                             .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['200'].headers['Cache-Control'].schema.example")
                                     .value("no-store"))
-                            .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['429'].headers['Retry-After']")
-                                    .exists())
+                            .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['403']").doesNotExist())
                             .andExpect(jsonPath("$.paths['/.well-known/jwks.json'].get.responses['200'].content['application/json'].schema['$ref']")
                                     .value("#/components/schemas/JwksResponse"))
                             .andExpect(jsonPath("$.components.schemas.JwksResponse.properties.keys.items['$ref']")
@@ -311,7 +304,7 @@ class OpenApiConfigTest {
                                     .value("#/components/responses/" + response.getValue()));
                         }
                     }
-                    for (String path : List.of("/api/auth/login", "/api/auth/signup/email/code",
+                    for (String path : List.of("/api/auth/signup/email/code",
                             "/api/auth/signup/email/verify", "/api/auth/signup/email/proof/revoke")) {
                         documentation.andExpect(jsonPath("$.paths['" + path + "'].post.responses['403']['$ref']")
                                 .value("#/components/responses/RequestSourceUntrusted"));
