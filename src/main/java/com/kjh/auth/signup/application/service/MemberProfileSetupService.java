@@ -55,8 +55,9 @@ public final class MemberProfileSetupService implements RetryMemberProfilesUseCa
     }
 
     @Override
-    public RetryBatch retryAfter(long afterId, int limit) {
-        var pending = store.pendingAfter(afterId, limit);
+    public RetryBatch retryAfter(long afterId, long upperId, int limit) {
+        long sweepUpperId = upperId == 0 ? store.pendingUpperId() : upperId;
+        var pending = store.pendingAfter(afterId, sweepUpperId, limit);
         long nextId = afterId;
         int failures = 0;
         for (var account : pending) {
@@ -67,7 +68,8 @@ public final class MemberProfileSetupService implements RetryMemberProfilesUseCa
                 failures++;
             }
         }
-        return new RetryBatch(pending.size() < limit ? 0 : nextId, failures);
+        boolean sweepComplete = pending.size() < limit || nextId >= sweepUpperId;
+        return new RetryBatch(sweepComplete ? 0 : nextId, sweepComplete ? 0 : sweepUpperId, failures);
     }
 
     private static CaregiverSignupResult requireNoConflict(CaregiverSignupResult result) {

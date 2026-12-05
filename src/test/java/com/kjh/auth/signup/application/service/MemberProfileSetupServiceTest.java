@@ -90,18 +90,19 @@ class MemberProfileSetupServiceTest {
     @Test
     void retryBatchContinuesAfterOneAccountFailsAndAdvancesTheCursor() {
         ProfileSetupStore batchStore = mock(ProfileSetupStore.class);
-        when(batchStore.pendingAfter(0, 2)).thenReturn(List.of(
+        when(batchStore.pendingAfter(0, 30, 2)).thenReturn(List.of(
                 new ProfileSetupStore.PendingAccount(10, "first"),
                 new ProfileSetupStore.PendingAccount(20, "second")));
         when(batchStore.updateLocked(eq("first"), any())).thenThrow(
                 new CaregiverSignupException(CaregiverSignupException.Error.SERVICE_UNAVAILABLE));
+        when(batchStore.pendingUpperId()).thenReturn(30L);
         var batchService = new MemberProfileSetupService(batchStore, member, passwords);
-        var result = batchService.retryAfter(0, 2);
+        var result = batchService.retryAfter(0, 0, 2);
         assertThat(result.nextId()).isEqualTo(20);
         assertThat(result.failures()).isEqualTo(1);
         verify(batchStore).updateLocked(eq("second"), any());
-        when(batchStore.pendingAfter(20, 2)).thenReturn(List.of());
-        assertThat(batchService.retryAfter(20, 2).nextId()).isZero();
+        when(batchStore.pendingAfter(20, 30, 2)).thenReturn(List.of());
+        assertThat(batchService.retryAfter(20, 30, 2).nextId()).isZero();
     }
 
     private CaregiverSignupCommand command(String nickname) {
@@ -129,7 +130,12 @@ class MemberProfileSetupServiceTest {
         }
 
         @Override
-        public List<PendingAccount> pendingAfter(long afterId, int limit) {
+        public long pendingUpperId() {
+            return 0;
+        }
+
+        @Override
+        public List<PendingAccount> pendingAfter(long afterId, long upperId, int limit) {
             return List.of();
         }
     }

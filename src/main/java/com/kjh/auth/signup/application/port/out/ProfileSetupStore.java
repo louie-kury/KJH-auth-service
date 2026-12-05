@@ -13,7 +13,9 @@ public interface ProfileSetupStore {
     // The account lock covers the callback and state commit, including a bounded Member request.
     CaregiverSignupResult updateLocked(String uuid, UnaryOperator<Setup> operation);
 
-    List<PendingAccount> pendingAfter(long afterId, int limit);
+    long pendingUpperId();
+
+    List<PendingAccount> pendingAfter(long afterId, long upperId, int limit);
 
     record PendingAccount(long id, String uuid) {
     }

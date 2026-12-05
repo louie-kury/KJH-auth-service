@@ -364,3 +364,10 @@ Auth #40 작업 코드, Member `29344e1`, Gateway 로컬 `a02a698` 작업트리�
 가입 이메일 증명은 격리 Redis에 테스트용으로 준비했으며 외부 Brevo 메일 발송은 실행하지 않았다. 개발 PC 배포, Nginx HTTPS, 실제 Eureka 등록·직접 접근 제한, BFF 애플리케이션 연동과 CI는 이번 로컬 검증에 포함하지 않았다. 실제 키·토큰·개인키는 기록하지 않았다. 테스트 JVM은 종료하고 임시 개인키·JWKS는 삭제했다.
 
 최종 JDK 17 `./gradlew.bat clean build` 통과: 262개 중 221개 실행, 41개는 외부 저장소 환경 변수 조건으로 건너뜀, 실패·오류 0. 별도 격리 실행한 위 27개 통합 테스트는 모두 실행·통과했다. `git diff --check` 통과. 이번 작업 전용 MySQL·Redis·MongoDB 컨테이너를 종료해 임시 데이터를 정리했다. 검증 시점에는 CI·배포를 실행하지 않았으며 커밋·푸시·PR을 생성하지 않았다.
+
+### 셀프 리뷰 후속 검증: 재시도 순회 범위
+
+순회 시작 시 최대 ID를 고정하고 범위를 마치면 커서를 초기화하도록 수정했다. 신규 대기 계정이 매 배치마다 증가해도 기존 실패 계정을 다시 시도하는지, 배치 크기와 상한 도달이 일치하는지, DB 오류 시 스케줄러가 기존 범위를 유지하는지 검사했다.
+
+- `./gradlew.bat test --tests '*MemberProfileSetupServiceTest' --tests '*MemberProfileRetryServiceTest'`: 서비스 테스트 7개 통과, 2분 39초.
+- 격리 MySQL 8.4.13에서 `AUTH001_TEST_MYSQL_PORT=33306 ./gradlew.bat test --rerun --tests '*JpaLookupIntegrationTests' --tests '*MemberProfileRetrySchedulerTest'`: JPA 7개·스케줄러 1개 통과, 건너뜀·실패 0, 37초. JPA 검사에는 순회 상한 이후에 생성된 계정이 현재 범위에서 제외되는지 확인하는 테스트를 추가했다.

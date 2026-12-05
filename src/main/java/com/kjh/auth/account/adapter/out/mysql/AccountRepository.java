@@ -15,10 +15,15 @@ public interface AccountRepository extends JpaRepository<AccountEntity, Long> {
     @Query("select account from AccountEntity account where account.uuid = :uuid")
     Optional<AccountEntity> findByUuidForUpdate(@Param("uuid") String uuid);
 
-    @Query("select account from AccountEntity account where account.id > :afterId "
+    @Query("select coalesce(max(account.id), 0) from AccountEntity account "
+            + "where account.profileSetupStatus = 'PENDING' and account.status = 'ACTIVE' "
+            + "and account.deletedAt is null")
+    long findPendingUpperId();
+
+    @Query("select account from AccountEntity account where account.id > :afterId and account.id <= :upperId "
             + "and account.profileSetupStatus = 'PENDING' and account.status = 'ACTIVE' "
             + "and account.deletedAt is null order by account.id")
-    List<AccountEntity> findPendingAfter(@Param("afterId") long afterId,
+    List<AccountEntity> findPendingAfter(@Param("afterId") long afterId, @Param("upperId") long upperId,
             Pageable page);
 
     boolean existsByEmail(String email);

@@ -151,6 +151,32 @@ class JpaLookupIntegrationTests {
     }
 
     @Test
+    void boundsPendingQueriesToTheSweepCapturedBeforeANewAccountArrives() {
+        jdbc.update("UPDATE account SET profile_setup_status = 'PENDING' WHERE id = ?", accountId);
+        long upperId = profileSetups.pendingUpperId();
+        String laterUuid = UUID.randomUUID().toString();
+        try {
+            jdbc.update("""
+                    INSERT INTO account (uuid, status, profile_setup_status, name, phone_number, gender, birth_date,
+                                         address, email, terms_agreed, created_at, updated_at)
+                    VALUES (?, 'ACTIVE', 'PENDING', 'Test User', '01000000000', 'UNKNOWN', '2000-01-01',
+                            'Test Address', ?, TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                    """, laterUuid, laterUuid + "@example.test");
+            long laterId = jdbc.queryForObject("SELECT id FROM account WHERE uuid = ?", Long.class, laterUuid);
+            assertThat(laterId).isGreaterThan(upperId);
+            assertThat(profileSetups.pendingUpperId()).isEqualTo(laterId);
+            assertThat(profileSetups.pendingAfter(0, upperId, 100))
+                    .extracting(com.kjh.auth.signup.application.port.out.ProfileSetupStore.PendingAccount::id)
+                    .contains(accountId).doesNotContain(laterId);
+            assertThat(profileSetups.pendingAfter(accountId, laterId, 100))
+                    .extracting(com.kjh.auth.signup.application.port.out.ProfileSetupStore.PendingAccount::id)
+                    .contains(laterId).doesNotContain(accountId);
+        } finally {
+            jdbc.update("DELETE FROM account WHERE uuid = ?", laterUuid);
+        }
+    }
+
+    @Test
     void requiresCompletedProfileAtBothLoginLookupAndFinalCommit() {
         for (String status : List.of("PENDING", "NICKNAME_CONFLICT", "COMPLETED")) {
             jdbc.update("UPDATE account SET profile_setup_status = ? WHERE id = ?", status, accountId);

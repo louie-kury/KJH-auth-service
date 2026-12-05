@@ -15,6 +15,7 @@ public final class MemberProfileRetryScheduler {
     private static final int BATCH_SIZE = 100;
     private final RetryMemberProfilesUseCase profiles;
     private long afterId;
+    private long upperId;
 
     public MemberProfileRetryScheduler(RetryMemberProfilesUseCase profiles) {
         this.profiles = profiles;
@@ -24,8 +25,9 @@ public final class MemberProfileRetryScheduler {
             fixedDelayString = "${auth.member.retry-delay-ms:15000}")
     public void retryPending() {
         try {
-            var batch = profiles.retryAfter(afterId, BATCH_SIZE);
+            var batch = profiles.retryAfter(afterId, upperId, BATCH_SIZE);
             afterId = batch.nextId();
+            upperId = batch.upperId();
             if (batch.failures() > 0) {
                 LOGGER.warn("Member profile retry could not commit {} attempts; retained for a later sweep",
                         batch.failures());

@@ -62,9 +62,18 @@ public final class ProfileSetupStoreAdapter implements ProfileSetupStore {
     }
 
     @Override
-    public List<PendingAccount> pendingAfter(long afterId, int limit) {
+    public long pendingUpperId() {
         try {
-            return accounts.findPendingAfter(afterId, PageRequest.of(0, limit)).stream()
+            return accounts.findPendingUpperId();
+        } catch (DataAccessException exception) {
+            throw new CaregiverSignupException(Error.SERVICE_UNAVAILABLE);
+        }
+    }
+
+    @Override
+    public List<PendingAccount> pendingAfter(long afterId, long upperId, int limit) {
+        try {
+            return accounts.findPendingAfter(afterId, upperId, PageRequest.of(0, limit)).stream()
                     .map(account -> new PendingAccount(account.id(), account.uuid())).toList();
         } catch (DataAccessException exception) {
             throw new CaregiverSignupException(Error.SERVICE_UNAVAILABLE);

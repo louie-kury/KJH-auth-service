@@ -377,6 +377,9 @@ JSON 이외의 요청은 `415 Unsupported Media Type`과 공통 오류 본문을
 - 계정 행 잠금으로 요청·자동 재시도를 직렬화하고 Member 호출과 상태 커밋을 보호한다. HTTP 연결 제한은 1초, 응답 제한은 2초다. Member 생성 후 Auth 커밋 실패·응답 유실 시 다음 시도의 Member `204`로 완료를 확인한다.
 - 로그인은 `ACTIVE`, 미삭제, `profile_setup_status=COMPLETED`일 때 허용한다. 기존 계정은 V3에서 `COMPLETED`로 표시해 기존 로그인 동작을 유지하지만 Member 프로필은 이관하지 않으므로 조회·수정은 `404 PROFILE_NOT_FOUND`일 수 있다.
 
+
+프로필 자동 재시도는 순회 시작 시 활성·미삭제 대기 계정의 최대 ID를 고정하고 해당 범위만 처리한다. 최대 ID까지 처리했거나 범위 내 남은 계정이 배치 크기보다 적으면 커서와 상한을 초기화한다. 순회 중 추가된 계정은 다음 순회에 포함하므로 신규 대기 계정이 계속 늘어도 앞선 실패 계정으로 돌아온다. 범위 조회에 실패하면 기존 커서와 상한을 유지한다.
+
 ### Member 호출 자격과 설정 (#40)
 
 Auth는 `AUTH_MEMBER_GATEWAY_URL`의 Nginx HTTPS origin으로 호출한다. 로컬 루프백 주소만 HTTP를 허용하며 redirect를 따라가지 않는다. 전용 `AUTH_MEMBER_SERVICE_KEY`를 `X-Auth-Service-Key` 하나에 담는다. 공백·쉼표 없는 출력 가능한 ASCII 32바이트 이상이며 Gateway의 `GATEWAY_AUTH_SERVICE_KEY`와 일치해야 한다. 다른 용도의 키와 분리한다. 값·JWT를 로그에 남기지 않는다.
