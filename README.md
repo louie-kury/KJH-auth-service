@@ -191,3 +191,16 @@ Git Bash, macOS와 Linux에서는 `SPRING_PROFILES_ACTIVE=local sh ./gradlew boo
 | [데이터베이스](docs/database.md) | 스키마, 무결성, 마이그레이션, 복구 |
 | [API 계약](docs/api.md) | 인터페이스, 오류 응답, 호출자 호환성 |
 | [테스트](docs/testing.md) | 검증 범위, 실행 명령, 환경과 데이터 |
+
+### Member 가입 연동 (#40)
+
+새 Auth 실행 전에 V1·V2 이후 [V3](src/main/resources/db/migration/V3__add_member_profile_setup.sql)를 적용한다. 기존 스키마에 Hibernate가 컬럼을 자동 추가하지 않는다. 가입 쓰기 중지, 기존 계정 처리와 롤백 제약은 [V3 적용 순서](docs/database.md#member-프로필-준비-상태와-v3-적용-40)를 따른다.
+
+| 환경 변수 | 의미 |
+| --- | --- |
+| `AUTH_MEMBER_GATEWAY_URL` | Nginx HTTPS origin. 로컬은 `http://127.0.0.1:포트` 허용 |
+| `AUTH_MEMBER_SERVICE_KEY` | Gateway의 `GATEWAY_AUTH_SERVICE_KEY`와 일치하는 전용 키. 다른 자격·서명 키와 분리 |
+| `AUTH_MEMBER_RETRY_ENABLED` | 기본 `true`. 대기 프로필 자동 재시도 |
+| `AUTH_MEMBER_RETRY_DELAY_MS` | 기본 `15000`. 최대 100계정씩 ID 순회 |
+
+미설정 시 프로필 준비는 대기하고 닉네임 조회는 503이다. 가입 응답 201·202·409, 충돌 후 이메일 증명 없는 재개와 로그인 완료 조건은 [API 계약](docs/api.md#저장과-재시도)을 따른다. 기존 계정은 Member로 이관하지 않는다. 실제 키·토큰은 문서·로그에 기록하지 않는다. 이번 변경은 Compose·Nginx·배포 워크플로를 바꾸지 않는다.

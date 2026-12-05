@@ -73,8 +73,7 @@ class CaregiverAccountStoreAdapterTest {
     @ParameterizedTest
     @CsvSource({
             "uk_account_email, EMAIL_ALREADY_EXISTS",
-            "uk_login_id, LOGIN_ID_ALREADY_EXISTS",
-            "uk_profile_nickname, NICKNAME_ALREADY_EXISTS"
+            "uk_login_id, LOGIN_ID_ALREADY_EXISTS"
     })
     void translatesDuplicateConstraintEvenWhenReportedByCommit(String key, Error expected) {
         var duplicate = new SQLException("Duplicate entry 'test' for key 'svc_identity." + key + "'", "23000", 1062);

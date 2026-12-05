@@ -1,6 +1,7 @@
 package com.kjh.auth.account.adapter.out.mysql;
 
 import com.kjh.auth.account.domain.Account;
+import com.kjh.auth.account.domain.ProfileSetupStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -30,8 +31,11 @@ public class AccountEntity {
     @Column(nullable = false, length = 20)
     private String status;
 
+    @Column(name = "profile_setup_status", nullable = false, length = 20)
+    private String profileSetupStatus = "PENDING";
+
     // Let MySQL apply the status column's collation in both login queries.
-    @Formula("case when status = '" + Account.ACTIVE_STATUS + "' then true else false end")
+    @Formula("case when status = '" + Account.ACTIVE_STATUS + "' and profile_setup_status = 'COMPLETED' then true else false end")
     private boolean matchesActiveStatus;
 
     @Column(nullable = false, length = 100)
@@ -77,6 +81,26 @@ public class AccountEntity {
         this.birthDate = birthDate;
         this.address = address;
         this.termsAgreed = termsAgreed;
+    }
+
+    long id() {
+        return id;
+    }
+
+    String email() {
+        return email;
+    }
+
+    boolean activeForProfileSetup() {
+        return Account.ACTIVE_STATUS.equals(status) && deletedAt == null;
+    }
+
+    ProfileSetupStatus profileSetupStatus() {
+        return ProfileSetupStatus.valueOf(profileSetupStatus);
+    }
+
+    void updateProfileSetupStatus(ProfileSetupStatus status) {
+        profileSetupStatus = status.name();
     }
 
     String uuid() {

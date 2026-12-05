@@ -10,7 +10,7 @@
 | 로그아웃 (AUTH-004) | 현재 세션과 Refresh Token을 폐기하고, 로그아웃 직후 기존 Access Token으로 보내는 이후 보호 요청이 거부되는지 확인한다. 반복 요청은 확정된 계약에 따라 검증한다. 아직 구현되지 않았다. |
 | 보호자 가입 및 중복 확인 (AUTH-005, AUTH-012, AUTH-014) | 아이디·닉네임별 사용 가능 여부, 확인한 값을 바꾸면 재확인, 필수 입력과 닉네임 길이 경계, CAREGIVER 자동 부여, 최종 가입에서 아이디·닉네임·이메일 중복 거부 |
 | 가입용 이메일 인증 (AUTH-006) | 인증번호 발송·검증과 만료·제한, 동시 검증 시 증명값 한 번 발급, 이메일·목적에 묶인 Redis 증명값과 TTL 확인 |
-| 보호자 가입 트랜잭션 (AUTH-005) | 누락·만료·이메일 불일치·소비된 증명 거부, 중복 수정·저장/해싱 실패 후 증명 보존과 재시도, 증명 검증 장애 `503`, 고유값·동일 증명 동시 가입 한 건 성공, 세 테이블 전체 롤백, User Service 프로필 생성 전에도 `svc_identity` 커밋 시 성공 |
+| 보호자 가입 트랜잭션 (AUTH-005) | 누락·만료·이메일 불일치·소비된 증명 거부, 중복 수정·저장/해싱 실패 후 증명 보존과 재시도, 증명 검증 장애 `503`, 고유값·동일 증명 동시 가입 한 건 성공, 세 테이블 전체 롤백, MySQL 커밋 후 Member 완료 201·대기 202·충돌 409 |
 | 가입 증명 처리권 (AUTH-005) | 한 요청만 해싱·저장, 소유자만 해제·소비, 원래 증명 TTL 유지·처리권에 잔여 TTL 적용, 실패 후 해제와 재시도, 획득 응답 유실·해제 장애 시 남은 TTL 동안 `503`, 커밋 후 소비 장애에도 성공 및 처리권 유지. 유효한 증명과 처리권이 남으면 `503`, 소비·삭제 후 `400`, 처리권 획득 뒤 DB 이메일 고유 제약 충돌 시 `409`. 폐기 전 처리권을 얻은 가입은 완료 가능 |
 | 이메일 인증 및 복구 (AUTH-006, AUTH-007, AUTH-009, AUTH-010) | 인증번호 만료, 가입 이메일로 아이디 찾기, 이메일 인증 후 비밀번호 재설정, 재설정 후 기존 세션의 동작은 정책 확정 후 검증 |
 | 소셜 로그인 (AUTH-008) | 네이버·카카오 연동, 기존 계정 안내 및 로그인 페이지 이동, 신규 닉네임 생성과 변경 |
@@ -308,3 +308,75 @@ try {
 
 - `com.kjh.auth.login.adapter.out.redis.RedisRefreshTokenStoreIntegrationTests`
 - `com.kjh.auth.login.adapter.out.redis.RedisRefreshTokenNoReplayIntegrationTests`
+
+## 검증 실행 순서
+
+변경 영향에 필요한 검사만 작은 범위부터 실행한다. 저장소에서 요구하는 최종 전체 빌드는 유지한다.
+
+1. **환경 확인:** JDK 17의 실제 실행 경로, 사용 포트, 격리 DB와 필요한 스키마·인덱스, 실행할 JAR를 확인한다. 기존 프로세스를 재사용할지 새로 띄울지 정하고 종료 방법도 준비한다. 배포 DB를 테스트 대상으로 사용하지 않는다.
+2. **컴파일·변경 기능 테스트:** 컴파일과 변경한 기능의 단위·웹 테스트부터 실행한다. 실패하면 통합 서비스를 띄우기 전에 원인을 수정한다.
+3. **저장소 통합 테스트:** 변경에 필요한 MySQL·Redis 등의 통합 테스트를 격리 환경에서 실행한다. 환경 변수 때문에 건너뛴 검사는 통과로 기록하지 않는다.
+4. **실제 서비스 연동:** 검증용 JAR를 임시 디렉터리에 복사해 실행한다. DB 초기화는 서비스 시작 전에 마치며, 시작 시 생성한 유일 인덱스를 실행 중에 삭제하지 않는다. Windows에서는 JDK의 실제 java.exe를 사용하고 실행한 PID를 기록한다. 준비 상태를 확인한 뒤 요청한다.
+5. **종료·최종 빌드:** 테스트 프로세스의 PID와 포트 리스너 종료를 확인하고 임시 자원·키를 정리한다. 최종 코드에 대해 JDK 17과 Gradle Wrapper로 `clean build`를 실행한다. 실행 중인 JAR가 있는 경로를 clean 대상으로 삼지 않는다.
+
+### 명령 작성과 재실행 기준
+
+- Git Bash로 작업할 때는 직접 실행하고 다른 셸 안에 중첩하지 않는다. 긴 절차는 UTF-8 스크립트 파일로 작성하며 구문을 확인한 뒤 실행한다.
+- 실패 시 코드·검증 스크립트·환경 중 원인을 확인하고 수정한 뒤 실패한 검사부터 다시 실행한다. 원인이 불명확한 상태로 전체 절차를 반복하지 않는다.
+- 통과한 검사에 영향을 주는 코드·설정·환경 변경이나 해결되지 않은 우려가 없다면 해당 검사를 반복하지 않는다. 최종 전체 빌드가 통과한 뒤 문서만 수정했다면 문서와 diff를 확인하고 빌드는 다시 실행하지 않는다.
+- 검사별 실행 명령·소요 시간·결과·건너뜀을 기록한다. 동시에 실행한 검사의 시간을 합산해 전체 소요 시간으로 보고하지 않는다.
+
+## Member 가입 연동 검증 (#40)
+
+단위·HTTP 테스트는 기본 `clean build`에 포함한다. `MemberProfileSetupServiceTest`는 응답 유실 후 동일 UUID 재시도, 충돌 저장 후 증명 없는 재개, 대기 닉네임 보존, 잘못된 비밀번호·이메일·계정 상태 거부, 실패 계정 다음으로의 순회를 확인한다. `GatewayMemberProfileAdapterTest`는 전용 키·본문·조회 쿼리, 201/204/409 분류, 네트워크·HTTP 장애와 잘못된 조회 응답을 검사한다. 설정 테스트는 HTTPS origin·로컬 루프백 HTTP·키 형식을 검사한다.
+
+외부 저장소 테스트는 위의 격리 MySQL·Redis 준비 절차를 따른다. V1~V3를 적용하며 배포 DB에서는 실행하지 않는다. Git Bash에서 아래 환경 변수를 격리 포트·계정으로 지정한 뒤 실행한다. 비밀번호 예시는 전용 로컬 컨테이너용이다.
+
+```bash
+AUTH005_INTEGRATION_TEST=true \
+AUTH005_MYSQL_URL='jdbc:mysql://127.0.0.1:33306/svc_identity?allowPublicKeyRetrieval=true&sslMode=DISABLED' \
+AUTH005_MYSQL_USERNAME=auth001 AUTH005_MYSQL_PASSWORD=auth001_test_password AUTH005_REDIS_PORT=36379 \
+AUTH001_TEST_MYSQL_PORT=33306 AUTH001_TEST_REDIS_PORT=36379 \
+./gradlew.bat test --rerun \
+  --tests '*CaregiverSignupIntegrationTests' \
+  --tests '*JpaLookupIntegrationTests' \
+  --tests '*MysqlLoginCredentialCommitIntegrationTests' \
+  --tests '*LoginIntegrationTests'
+```
+
+2026-12-05 로컬 격리 검증: 위 네 클래스 총 27개 테스트 실행, 실패·건너뜀 0. 가입 통합 테스트의 Member는 모의 어댑터이며 MySQL·Redis는 실제 컨테이너다. JPA 테스트는 실제 MySQL 행 잠금의 동시 실행 직렬화와 로그인 조회·최종 커밋의 준비 상태 검사를 확인했다.
+
+실제 서비스 검증은 Gateway·Member JAR와 임시 키, 루프백 포트, 별도 MySQL·Redis·MongoDB를 사용한다. 준비·종료·재실행은 [검증 실행 순서](#검증-실행-순서)를 따른다. 테스트용 가입 증명을 준비한 검증은 실제 이메일 발송 검증과 구분한다.
+
+### 실제 로컬 연동 결과 (2026-12-05)
+
+Auth #40 작업 코드, Member `29344e1`, Gateway 로컬 `a02a698` 작업트리에 있던 기존 실행 JAR를 사용했다. Gateway `a02a698`과 dev 머지 `dcd288c`의 `src`·`build.gradle` diff가 없음을 확인했다. Gateway JAR에 서비스 자격 검증·서비스 JWT 발급 클래스가 포함됐음을 확인했다. Gateway `dev` 머지 `dcd288c`의 개발 PC 배포 결과는 이 로컬 결과와 별개다. Eureka 대신 로컬 SimpleDiscoveryClient에 `lb://auth-service`, `lb://member-service` 인스턴스를 지정했다.
+
+- Gateway 경유 신규 가입 201과 MySQL `COMPLETED`, Member 닉네임 대소문자 중복 조회 통과.
+- Member 닉네임 충돌 409, MySQL에 남은 같은 UUID에서 증명 없이 새 닉네임으로 재개 201 통과.
+- Gateway의 BFF 호출 자격으로 Auth 로그인 200, RS256 Access Token으로 프로필 GET·PATCH 200 통과.
+- Gateway의 Access Token 누락·변조, Member의 잘못된 내부 JWT 서명·대상 서비스 거부 401 통과. 거부 후 프로필 값 보존 확인.
+- 실제 Member JVM을 종료한 뒤 가입 202, 대기 계정 로그인 401, Member 재시작 후 자동 재시도로 같은 UUID가 `COMPLETED`로 변경됨을 확인.
+- MongoDB에서 PATCH의 상태 메시지 반영과 재시도 프로필 1건, MySQL 계정 1건 확인.
+
+검증 환경의 JVM 종료·DB 초기화 문제를 수정한 뒤 위 시나리오 전체를 한 실행에서 통과했다. 실행 JAR 잠금으로 실패한 clean은 서비스 종료 후 재실행해 통과했다.
+
+가입 이메일 증명은 격리 Redis에 테스트용으로 준비했으며 외부 Brevo 메일 발송은 실행하지 않았다. 개발 PC 배포, Nginx HTTPS, 실제 Eureka 등록·직접 접근 제한, BFF 애플리케이션 연동과 CI는 이번 로컬 검증에 포함하지 않았다. 실제 키·토큰·개인키는 기록하지 않았다. 테스트 JVM은 종료하고 임시 개인키·JWKS는 삭제했다.
+
+최종 JDK 17 `./gradlew.bat clean build` 통과: 262개 중 221개 실행, 41개는 외부 저장소 환경 변수 조건으로 건너뜀, 실패·오류 0. 별도 격리 실행한 위 27개 통합 테스트는 모두 실행·통과했다. `git diff --check` 통과. 이번 작업 전용 MySQL·Redis·MongoDB 컨테이너를 종료해 임시 데이터를 정리했다. 검증 시점에는 CI·배포를 실행하지 않았으며 커밋·푸시·PR을 생성하지 않았다.
+
+### 셀프 리뷰 후속 검증: 재시도 순회 범위
+
+순회 시작 시 최대 ID를 고정하고 범위를 마치면 커서를 초기화하도록 수정했다. 신규 대기 계정이 매 배치마다 증가해도 기존 실패 계정을 다시 시도하는지, 배치 크기와 상한 도달이 일치하는지, DB 오류 시 스케줄러가 기존 범위를 유지하는지 검사했다.
+
+- `./gradlew.bat test --tests '*MemberProfileSetupServiceTest' --tests '*MemberProfileRetryServiceTest'`: 서비스 테스트 7개 통과, 2분 39초.
+- 격리 MySQL 8.4.13에서 `AUTH001_TEST_MYSQL_PORT=33306 ./gradlew.bat test --rerun --tests '*JpaLookupIntegrationTests' --tests '*MemberProfileRetrySchedulerTest'`: JPA 7개·스케줄러 1개 통과, 건너뜀·실패 0, 37초. JPA 검사에는 순회 상한 이후에 생성된 계정이 현재 범위에서 제외되는지 확인하는 테스트를 추가했다.
+
+### 셀프 리뷰 후속 검증: 재개 자격 선검사
+
+이메일·활성·미삭제·미완료 조건을 먼저 검사해 재개 불가 요청에는 비밀번호 검증기를 호출하지 않도록 수정했다. 거부 시 계정 상태·닉네임이 유지되는지, 재개 가능한 대기·충돌 계정의 잘못된 비밀번호가 거부되는지, 기존 정상 재개와 가입 HTTP 계약이 유지되는지 확인했다.
+
+- `./gradlew.bat test --tests '*MemberProfileSetupServiceTest' --tests '*CaregiverSignupServiceTest' --tests '*CaregiverSignupControllerTest'`: 55개 통과, 1분 15초.
+- 최종 JDK 17 `./gradlew.bat clean build`: 267개 중 225개 실행·통과, 실패·오류 0, 외부 저장소 조건부 검사 42개 건너뜀, 2분 30초.
+- 재시도 SQL 변경은 앞선 격리 MySQL 테스트에서 검증했고 컨테이너를 종료했다. 이번 후속 수정에서는 실제 Auth·Gateway·Member 전체 연동과 배포 환경 검증을 반복하지 않았다. 외부 API·JWT·DB 스키마는 변경하지 않았다.
+- `git diff --check` 통과. 두 후속 수정은 기존 패키지 구조와 미추적 파일을 보존한다.

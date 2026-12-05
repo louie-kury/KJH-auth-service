@@ -11,6 +11,9 @@ import com.kjh.auth.account.domain.Email;
 import org.mockito.ArgumentCaptor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
+import com.kjh.auth.account.domain.ProfileSetupStatus;
+import com.kjh.auth.signup.adapter.out.http.GatewayMemberProfileAdapter;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -55,6 +58,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 @ExtendWith(OutputCaptureExtension.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "server.address=127.0.0.1",
+        "auth.member.retry-enabled=false",
         "spring.config.import=optional:file:./missing-auth005-test-config.properties",
         "spring.datasource.url=${AUTH005_MYSQL_URL}",
         "spring.datasource.username=${AUTH005_MYSQL_USERNAME}",
@@ -80,6 +84,28 @@ class CaregiverSignupIntegrationTests {
 
     @MockitoBean
     private VerificationEmailSender mail;
+
+    @MockitoBean
+    private GatewayMemberProfileAdapter member;
+
+    @BeforeEach
+    void memberOwnsNicknameUniqueness() {
+        var byUuid = new java.util.concurrent.ConcurrentHashMap<String, String>();
+        var owners = new java.util.concurrent.ConcurrentHashMap<String, String>();
+        when(member.create(anyString(), anyString())).thenAnswer(call -> {
+            String uuid = call.getArgument(0);
+            String nickname = call.getArgument(1);
+            if (byUuid.containsKey(uuid)) {
+                return ProfileSetupStatus.COMPLETED;
+            }
+            String owner = owners.putIfAbsent(nickname.toLowerCase(Locale.ROOT), uuid);
+            if (owner != null && !owner.equals(uuid)) {
+                return ProfileSetupStatus.NICKNAME_CONFLICT;
+            }
+            byUuid.put(uuid, nickname);
+            return ProfileSetupStatus.COMPLETED;
+        });
+    }
 
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     private final JsonMapper json = JsonMapper.builder().build();
@@ -239,7 +265,7 @@ class CaregiverSignupIntegrationTests {
 
         assertThat(new int[]{a.statusCode(), b.statusCode()}).contains(201);
         var rejected = a.statusCode() == 201 ? b : a;
-        assertThat(rejected.statusCode()).isIn(400, 503);
+        assertThat(rejected.statusCode()).isIn(400, 409, 503);
         var created = a.statusCode() == 201 ? a : b;
         assertThat(JsonPath.<Integer>read(created.body(), "$.code")).isEqualTo(201);
         String uuid = JsonPath.read(created.body(), "$.data.uuid");
@@ -259,8 +285,8 @@ class CaregiverSignupIntegrationTests {
                 """, Boolean.class, signup.email())).isTrue();
         assertThat(JsonPath.<String>read(created.body(), "$.data.loginId")).isEqualTo(signup.loginId());
         assertThat(JsonPath.<String>read(created.body(), "$.data.nickname")).isEqualTo(signup.nickname());
-        assertError(rejected, rejected.statusCode(), rejected.statusCode() == 400
-                ? "EMAIL_VERIFICATION_PROOF_INVALID" : "SERVICE_UNAVAILABLE");
+        assertError(rejected, rejected.statusCode(), rejected.statusCode() == 400 ? "EMAIL_VERIFICATION_PROOF_INVALID"
+                : rejected.statusCode() == 409 ? "LOGIN_ID_ALREADY_EXISTS" : "SERVICE_UNAVAILABLE");
         assertThat(redis.hasKey(signup.proofKey())).isFalse();
         String firstHash = readPasswordHash(signup);
 
@@ -276,7 +302,7 @@ class CaregiverSignupIntegrationTests {
     }
 
     @Test
-    void rollsBackTheAccountAndCredentialWhenConcurrentNicknameInsertConflicts(CapturedOutput output) throws Exception {
+    void retainsTheAccountAndResumesTheSameUuidAfterMemberNicknameConflict(CapturedOutput output) throws Exception {
         String nickname = randomNickname();
         Signup first = issueProof(nickname);
         Signup second = issueProof("m" + nickname.substring(1));
@@ -290,16 +316,17 @@ class CaregiverSignupIntegrationTests {
         Signup winner = a.statusCode() == 201 ? first : second;
         Signup loser = a.statusCode() == 409 ? first : second;
         assertThat(readPasswordHash(winner)).startsWith("$argon2id$");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account WHERE email = ?",
-                Integer.class, loser.email())).isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM login_credential WHERE login_id = ?",
-                Integer.class, loser.loginId())).isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_profile WHERE nickname = ?",
-                Integer.class, nickname)).isEqualTo(1);
-        assertThat(redis.hasKey(loser.proofKey())).isTrue();
-        Signup corrected = new Signup(loser.loginId(), randomNickname(), loser.email(), loser.proof(), loser.proofKey());
-        assertThat(send(corrected).statusCode()).isEqualTo(201);
+        String originalUuid = jdbc.queryForObject("SELECT uuid FROM account WHERE email = ?", String.class,
+                loser.email());
+        assertThat(jdbc.queryForObject("SELECT profile_setup_status FROM account WHERE email = ?", String.class,
+                loser.email())).isEqualTo("NICKNAME_CONFLICT");
         assertThat(redis.hasKey(loser.proofKey())).isFalse();
+        Signup corrected = new Signup(loser.loginId(), randomNickname(), loser.email(), "", loser.proofKey());
+        var resumed = send(corrected);
+        assertThat(resumed.statusCode()).isEqualTo(201);
+        assertThat(JsonPath.<String>read(resumed.body(), "$.data.uuid")).isEqualTo(originalUuid);
+        assertThat(jdbc.queryForObject("SELECT profile_setup_status FROM account WHERE email = ?", String.class,
+                loser.email())).isEqualTo("COMPLETED");
         assertThat(output.getAll().toLowerCase(Locale.ROOT).contains(nickname.toLowerCase(Locale.ROOT)))
                 .as("Duplicate nickname must not appear in application logs").isFalse();
     }

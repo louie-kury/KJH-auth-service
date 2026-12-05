@@ -8,7 +8,7 @@
 
 보호자 회원가입, 아이디·닉네임 중복 확인, 이메일 인증번호 발송·검증의 요청 본문은 최대 16 KiB(16,384바이트)다. `Content-Length`가 없어도 서버는 JSON을 파싱하기 전에 실제로 읽은 바이트 수로 한도를 확인한다. 초과 시 `413 Content Too Large`를 반환한다. 오류 본문의 `errorCode`는 `REQUEST_BODY_TOO_LARGE`, `message`는 `요청 내용이 너무 깁니다. 내용을 줄여 다시 시도해 주세요.`이며 `details`는 생략한다.
 
-아이디·닉네임 중복 확인에는 회원가입 테이블이 필요하다. 데이터베이스 및 마이그레이션 준비는 [데이터베이스 운영 기준](database.md#flyway-운영)을 따른다.
+아이디 중복 확인에는 회원가입 테이블이 필요하고, 닉네임 중복 확인에는 Gateway·Member 연결이 필요하다. 데이터베이스 및 마이그레이션 준비는 [데이터베이스 운영 기준](database.md#flyway-운영)을 따른다.
 
 ## 보호자 가입 이메일 인증 (AUTH-006)
 
@@ -260,7 +260,7 @@ JSON 이외의 요청은 `415 Unsupported Media Type`과 공통 오류 본문을
 
 ### 응답
 
-`200 OK` 응답의 `data.available`은 아이디가 사용 가능하면 `true`, 이미 등록되어 있으면 `false`다. MySQL의 아이디 고유 제약과 같은 비교 기준을 사용하므로 `PetCare`가 등록되어 있으면 `petcare`와 `PETCARE`도 `false`다. 조회 이후의 동시 가입은 최종 저장 시 고유 제약으로 처리한다.
+`200 OK` 응답의 `data.available`은 아이디가 사용 가능하면 `true`, 이미 등록되어 있으면 `false`다. MySQL의 아이디 고유 제약과 같은 비교 기준을 사용하므로 `PetCare`가 등록되어 있으면 `petcare`와 `PETCARE`도 `false`다. 조회는 예약이 아니며 생성 시 Member의 유일 인덱스로 최종 판정한다.
 
 ```json
 { "code": 200, "data": { "available": false } }
@@ -291,7 +291,7 @@ JSON 이외의 요청은 `415 Unsupported Media Type`과 공통 오류 본문을
 
 ### 응답
 
-`200 OK` 응답의 `data.available`은 닉네임이 사용 가능하면 `true`, 이미 등록돼 있으면 `false`다. 비교에는 MySQL의 닉네임 고유 제약과 같은 기준을 사용한다. 화면에 표시할 때는 입력한 영문 대소문자를 유지하고 중복 비교 시에는 영문 대소문자를 구분하지 않는다. `Momo`가 등록돼 있으면 `momo`도 `false`다. 조회 이후의 동시 가입은 최종 저장 시 고유 제약으로 처리한다.
+`200 OK` 응답의 `data.available`은 닉네임이 사용 가능하면 `true`, 이미 등록돼 있으면 `false`다. Auth 전용 서비스 자격으로 Gateway를 경유해 Member에서 조회한다. Member의 MongoDB 유일 인덱스와 같은 기준을 사용한다. 화면에 표시할 때는 입력한 영문 대소문자를 유지하고 중복 비교 시에는 영문 대소문자를 구분하지 않는다. `Momo`가 등록돼 있으면 `momo`도 `false`다. 조회는 예약이 아니며 생성 시 Member의 유일 인덱스로 최종 판정한다.
 
 ```json
 { "code": 200, "data": { "available": false } }
@@ -302,7 +302,7 @@ JSON 이외의 요청은 `415 Unsupported Media Type`과 공통 오류 본문을
 | `400`     | `VALIDATION_FAILED`      | `nickname` 누락·타입·형식 오류, 잘못된 JSON 또는 JSON 객체가 아닌 본문 |
 | `413`     | `REQUEST_BODY_TOO_LARGE` | 공통 요청 본문 한도 초과                                               |
 | `415`     | `UNSUPPORTED_MEDIA_TYPE` | `Content-Type`이 누락되거나 `application/json`이 아님                  |
-| `503`     | `SERVICE_UNAVAILABLE`    | MySQL 조회 실패                                                        |
+| `503`     | `SERVICE_UNAVAILABLE`    | Gateway·Member 조회 실패 또는 응답 확인 불가                                                        |
 
 오류 본문에는 숫자 `code`, 문자열 `errorCode`와 `message`를 포함한다. `nickname` 필드 오류에는 `details` 배열에 `field`가 `nickname`인 항목과 `message`를 포함한다. 잘못된 JSON, JSON 객체가 아닌 본문, `415`, `503`에서는 `details`를 생략한다.
 
@@ -314,7 +314,7 @@ JSON 이외의 요청은 `415 Unsupported Media Type`과 공통 오류 본문을
 
 ### 요청
 
-`Content-Type: application/json`인 JSON 객체에 아래 필드를 모두 전달한다. 아이디·닉네임 중복 확인 결과는 프런트엔드의 가입 흐름에 사용하며, 서버에는 이메일 인증 증명값을 제출한다.
+`Content-Type: application/json`인 JSON 객체에 아래 필드를 전달한다. 신규 가입에는 모두 필수이며, 미완료 계정 재개에는 `emailVerificationProof`를 생략할 수 있다. 아이디·닉네임 중복 확인 결과는 프런트엔드의 가입 흐름에 사용하며, 서버에는 이메일 인증 증명값을 제출한다.
 
 | 필드                     | 타입    | 입력 규칙                                                                                                                                                                           |
 | ------------------------ | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -332,7 +332,7 @@ JSON 이외의 요청은 `415 Unsupported Media Type`과 공통 오류 본문을
 
 ### 응답
 
-계정 상태 `ACTIVE`와 사용자 유형 `CAREGIVER`를 서버에서 설정한다. `svc_identity`의 `account`, `login_credential`, `user_profile`이 하나의 트랜잭션으로 커밋되면 `201 Created`를 반환한다. JSON 본문의 `code`는 `201`이며 `data`에는 커밋된 회원 정보가 담긴다.
+계정 상태 `ACTIVE`와 사용자 유형 `CAREGIVER`를 서버에서 설정한다. `svc_identity`의 세 테이블을 `profile_setup_status=PENDING`으로 커밋한 뒤 Gateway를 경유해 Member 프로필을 생성한다. Member가 `201` 또는 기존 UUID의 `204`를 반환하고 `COMPLETED`를 저장하면 `201 Created`다. 일시 장애·응답 유실·연동 미설정은 `PENDING`을 유지하고 `202 Accepted`를 반환한다. 두 응답의 `code`는 HTTP 상태와 같고 `data` 구조는 아래와 같다. 닉네임 충돌은 상태를 `NICKNAME_CONFLICT`로 커밋한 뒤 `409 NICKNAME_ALREADY_EXISTS`다.
 
 | `data` 필드 | 타입   | 의미                                               |
 | ----------- | ------ | -------------------------------------------------- |
@@ -369,13 +369,26 @@ JSON 이외의 요청은 `415 Unsupported Media Type`과 공통 오류 본문을
 
 ### 저장과 재시도
 
-서버는 Redis에서 증명의 목적·이메일·만료 조건을 확인하고 처리권을 원자적으로 획득한다. 그 후 비밀번호를 해싱하고 MySQL에 가입 데이터를 저장한다. 처리권의 수명은 획득 시점에 남은 증명의 TTL이며, 증명의 원래 TTL은 연장하지 않는다.
+- 신규 가입은 Redis 증명의 목적·이메일·만료 조건을 확인하고 처리권을 원자적으로 획득한 뒤 비밀번호를 해싱하고 MySQL에 저장한다. 처리권과 증명의 TTL은 연장하지 않는다. MySQL 커밋 전 실패는 기존 증명·처리권 해제 정책을 유지한다. 이메일·아이디 유일성은 MySQL이 보장한다.
+- MySQL 커밋 후 증명을 소비한다. 소비 실패 시에도 저장된 계정을 유지한다. 이후 Member 생성은 별도 트랜잭션이며 계정 UUID와 초기 닉네임을 전달한다. `user_profile.nickname`은 초기 가입값이며 Member PATCH 이후 현재 닉네임의 원본으로 사용하지 않는다.
+- `PENDING`은 기본 15초 간격의 자동 작업이 같은 UUID·닉네임으로 재시도한다. 계정 ID 기준으로 최대 100개씩 순회하며 실패한 계정 뒤의 계정도 처리한다. 프로세스를 재시작해도 MySQL에서 미완료 상태를 다시 읽는다. 닉네임 충돌은 자동 재시도하지 않는다.
+- 기존 아이디의 재요청은 비밀번호와 정규화한 이메일, 활성·미삭제·미완료 상태를 확인한다. 실패는 `409 LOGIN_ID_ALREADY_EXISTS`다. 이메일·활성·미삭제·미완료 조건을 먼저 확인하고, 거부되는 요청에는 비밀번호 검증을 수행하지 않는다. 완료 계정은 가입으로 변경하지 않는다. 이 경로에서는 이메일 증명을 다시 요구하지 않는다.
+- 충돌 계정은 같은 가입 API에 기존 가입 정보를 보내되 닉네임만 바꿔 이어간다. 증명은 생략하거나 이전 값을 보내도 된다. 저장된 계정 개인정보·비밀번호는 변경하지 않는다. 새로운 증명·계정 UUID를 만들지 않는다. `PENDING` 재요청은 결과가 불확실한 기존 생성의 닉네임을 유지한다.
+- 계정 행 잠금으로 요청·자동 재시도를 직렬화하고 Member 호출과 상태 커밋을 보호한다. HTTP 연결 제한은 1초, 응답 제한은 2초다. Member 생성 후 Auth 커밋 실패·응답 유실 시 다음 시도의 Member `204`로 완료를 확인한다.
+- 로그인은 `ACTIVE`, 미삭제, `profile_setup_status=COMPLETED`일 때 허용한다. 기존 계정은 V3에서 `COMPLETED`로 표시해 기존 로그인 동작을 유지하지만 Member 프로필은 이관하지 않으므로 조회·수정은 `404 PROFILE_NOT_FOUND`일 수 있다.
 
-- **증명 검증:** Redis 장애가 나면 `503 SERVICE_UNAVAILABLE`을 반환한다. 이메일이 다르면 증명을 보존하므로 유효기간 안에 인증한 이메일로 수정해 재요청할 수 있다. 소비됐거나 만료된 증명은 다시 사용할 수 없다.
-- **동시 요청:** 같은 증명을 처리 중이면 해싱과 DB 저장 전에 `503 SERVICE_UNAVAILABLE`을 반환한다.
-- **중복 또는 저장 실패:** 아이디·닉네임·이메일의 유일성은 MySQL 고유 제약으로 보장한다. 중복이나 저장 실패 시 증명과 만료 시각을 유지한다. 해싱 또는 저장에 실패한 뒤 처리권이 해제되면 남은 유효기간 안에 재요청할 수 있다. 아이디·닉네임 중복은 값을 수정해 재시도할 수 있지만, 기존·탈퇴 계정의 이메일로는 가입할 수 없다.
-- **가입 성공:** MySQL 커밋 후 증명을 소비하고 처리권과 함께 삭제한다. Redis 삭제에 실패해도 가입 성공 응답은 유지한다. 이후 같은 증명으로 요청하면, 유효한 증명과 처리권이 남아 있을 때는 `503 SERVICE_UNAVAILABLE`, 증명이 소비·삭제됐을 때는 `400 EMAIL_VERIFICATION_PROOF_INVALID`를 반환한다. `409 EMAIL_ALREADY_EXISTS`는 유효한 증명으로 처리권을 얻은 뒤 MySQL 이메일 고유 제약과 충돌할 때 반환한다.
-- **처리권이 남은 경우:** 서버 종료, 처리권 획득 응답 유실 또는 실패 후 해제 장애로 처리권이 남으면 기존 TTL 동안 재시도가 `503`으로 거부될 수 있다. Redis 복구 후 이메일을 다시 인증한다. 가입 성공 후 삭제 장애로 처리권이 남은 경우에도 재시도가 `503`으로 거부될 수 있지만, 가입 성공은 유지된다.
+
+프로필 자동 재시도는 순회 시작 시 활성·미삭제 대기 계정의 최대 ID를 고정하고 해당 범위만 처리한다. 최대 ID까지 처리했거나 범위 내 남은 계정이 배치 크기보다 적으면 커서와 상한을 초기화한다. 순회 중 추가된 계정은 다음 순회에 포함하므로 신규 대기 계정이 계속 늘어도 앞선 실패 계정으로 돌아온다. 범위 조회에 실패하면 기존 커서와 상한을 유지한다.
+
+### Member 호출 자격과 설정 (#40)
+
+Auth는 `AUTH_MEMBER_GATEWAY_URL`의 Nginx HTTPS origin으로 호출한다. 로컬 루프백 주소만 HTTP를 허용하며 redirect를 따라가지 않는다. 전용 `AUTH_MEMBER_SERVICE_KEY`를 `X-Auth-Service-Key` 하나에 담는다. 공백·쉼표 없는 출력 가능한 ASCII 32바이트 이상이며 Gateway의 `GATEWAY_AUTH_SERVICE_KEY`와 일치해야 한다. 다른 용도의 키와 분리한다. 값·JWT를 로그에 남기지 않는다.
+
+- 생성: `PUT /member-service/api/internal/profiles/{accountId}`, 본문 `{"nickname":"초코보호자"}`.
+- 중복 조회: `GET /member-service/api/internal/nicknames/availability?nickname=Hello`.
+- Auth는 내부 JWT를 만들거나 보관하지 않는다. Gateway가 호출마다 `sub=auth-service`, `aud=["member-service"]`, 생성 `profiles:create` 또는 조회 `nicknames:read`와 60초 수명의 내부 JWT를 발급한다.
+- 연결 설정이 없으면 가입 프로필은 대기하고 닉네임 조회는 `503`이다. 주입한 URL·키의 형식이 잘못되면 시작을 거부한다. 조회 장애·잘못된 응답을 사용 가능으로 처리하지 않는다.
+- `AUTH_MEMBER_RETRY_ENABLED` 기본값은 `true`, `AUTH_MEMBER_RETRY_DELAY_MS`는 `15000`이다. 검증에서만 재시도를 끌 수 있으며 배포에서는 활성화한다.
 
 ## Gateway 로그인·JWKS 인계 (#35)
 

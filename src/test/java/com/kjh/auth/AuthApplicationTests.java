@@ -17,7 +17,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(properties = {
         "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration",
         "spring.flyway.enabled=false",
-        "auth.login.jwt.enabled=false"
+        "auth.login.jwt.enabled=false",
+        "auth.member.retry-enabled=false"
 })
 class AuthApplicationTests {
 
@@ -38,6 +39,9 @@ class AuthApplicationTests {
 
     @MockitoBean
     private EmailLookupPort emails;
+
+    @MockitoBean
+    private com.kjh.auth.signup.application.port.out.ProfileSetupStore profileSetups;
 
     @Autowired
     private RequestMappingHandlerMapping mappings;

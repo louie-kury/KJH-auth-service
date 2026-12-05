@@ -59,6 +59,18 @@ class CaregiverSignupControllerTest {
     }
 
     @Test
+    void pendingSignupReturns202AndResumeMayOmitTheConsumedEmailProof() throws Exception {
+        Map<String, Object> body = validBody();
+        body.remove("emailVerificationProof");
+        when(signup.signup(any())).thenReturn(new CaregiverSignupResult(ACCOUNT_UUID, "PawKeeper", "모모A",
+                com.kjh.auth.account.domain.ProfileSetupStatus.PENDING));
+        submit(body).andExpect(status().isAccepted()).andExpect(jsonPath("$.code").value(202));
+        var captured = ArgumentCaptor.forClass(CaregiverSignupCommand.class);
+        verify(signup).signup(captured.capture());
+        assertThat(captured.getValue().emailVerificationProof()).isNull();
+    }
+
+    @Test
     void mapsValidInputsIncludingSeoulTodayAndReturnsTheCreatedAccount() throws Exception {
         Map<String, Object> body = validBody();
         body.put("name", " \u00a0\u0085홍길동\u0085\u00a0 ");

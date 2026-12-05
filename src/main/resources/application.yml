@@ -55,6 +55,11 @@ logging:
   pattern:
     dateformat: yyyy-MM-dd'T'HH:mm:ss.SSSXXX,Asia/Seoul
 auth:
+  member:
+    gateway-url: ${AUTH_MEMBER_GATEWAY_URL:}
+    service-key: ${AUTH_MEMBER_SERVICE_KEY:}
+    retry-enabled: ${AUTH_MEMBER_RETRY_ENABLED:true}
+    retry-delay-ms: ${AUTH_MEMBER_RETRY_DELAY_MS:15000}
   login:
     jwt:
       enabled: ${AUTH_LOGIN_JWT_ENABLED:false}

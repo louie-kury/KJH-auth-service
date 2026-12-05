@@ -56,7 +56,7 @@ public final class AuthApiSchemas {
     }
 
     @Schema(name = "CaregiverSignupRequest", requiredProperties = {"loginId", "name", "nickname", "password",
-            "phoneNumber", "gender", "birthDate", "address", "termsAgreed", "email", "emailVerificationProof"})
+            "phoneNumber", "gender", "birthDate", "address", "termsAgreed", "email"})
     public record CaregiverSignupRequest(
             @Schema(description = "ASCII 영문·숫자 4~20자, 대소문자 무시 비교",
                     pattern = "^[A-Za-z0-9]{4,20}$", example = "caregiver01") String loginId,
@@ -75,7 +75,7 @@ public final class AuthApiSchemas {
                     maxLength = 255, example = "서울시 예시로 1") String address,
             @Schema(description = "필수 약관 동의: true만 허용", allowableValues = {"true"}) boolean termsAgreed,
             @Schema(description = "발송 요청과 같은 이메일 정규화·검증 기준", example = "user@example.com") String email,
-            @Schema(description = "검증 응답에서 받은 일회용 증명. 인증 이메일·보호자 가입 목적에 묶이며 10분 유효. "
+            @Schema(description = "신규 가입 필수, 미완료 가입 재개 시 생략 가능. 검증 응답에서 받은 일회용 증명. 인증 이메일·보호자 가입 목적에 묶이며 10분 유효. "
                     + "정규 URL-safe Base64를 변경 없이 전달. 예시는 가상 값",
                     pattern = "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$",
                     example = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA") String emailVerificationProof) {

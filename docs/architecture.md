@@ -6,7 +6,7 @@
 
 - MSA에서 Auth Service와 User Service를 별도로 둔다. Auth Service 내부에는 헥사고날 아키텍처를 적용한다.
 - MySQL 영속성에는 Spring Data JPA를 사용한다. 엔티티와 Repository는 출력 어댑터에 두고 애플리케이션 포트를 통해 접근한다. 도메인과 포트에는 JPA 타입을 노출하지 않는다. 테스트 데이터 준비·정리와 DB 결과 검증에는 JDBC를 사용할 수 있다. 결정 배경은 [JPA 전환 ADR](adr/0002-use-jpa-for-mysql.md)을 따른다.
-- Auth Service는 로그인 정보를 관리한다. svc_identity의 user_profile은 닉네임과 사용자 유형을 관리하며, User Service가 관리하는 자체 프로필과 별개다.
+- Auth Service는 로그인 정보를 관리한다. svc_identity의 user_profile은 초기 가입 닉네임과 사용자 유형을 관리한다. 현재 닉네임·유일성·프로필은 Member Service가 관리한다.
 - Auth Service는 로그인에 성공한 호출자에게 JWT를 발급한다. Gateway가 보호 요청의 JWT를 검증하고 사용자 ID를 대상 서비스에 전달하며, 대상 서비스는 접근 권한을 판단한다. Gateway 구현과 연동 방식은 별도 작업이다.
 
 ## 헥사고날 패키지 구조
@@ -68,7 +68,7 @@ com.kjh.auth
 
 - `CaregiverSignupService`는 Redis에서 가입 증명 처리권을 확보하고 저장 포트에 계정과 저장에 필요한 값, 비밀번호 해시를 전달한다. 새 계정은 `ACTIVE`, `CAREGIVER`, 약관 동의 상태로 시작한다.
 - `CaregiverAccountStoreAdapter`는 `account`, `login_credential`, `user_profile`을 독립된 MySQL 트랜잭션에 저장한다. 저장 포트는 커밋이 완료된 뒤 정상 반환한다.
-- Redis 증명값은 MySQL 커밋 후 소비한다. 처리권·재시도·장애 처리는 [보호자 가입 트랜잭션](database.md#보호자-가입-트랜잭션-auth-005)을 따른다.
+- Redis 증명값은 MySQL 커밋 후 소비하고 Member 프로필을 준비한다. 처리권·재시도·장애 처리는 [보호자 가입 트랜잭션](database.md#보호자-가입-트랜잭션-auth-005)을 따른다.
 
 이 경계는 현재 보호자 가입 구현을 설명한다. 다른 유스케이스의 트랜잭션 실행 위치와 전파 방식은 해당 작업의 원자성 요구에 따라 검토한다.
 
@@ -151,3 +151,9 @@ com.kjh.auth
 - 외부 연동이 필요한 경우에는 응답 지연·장애·재시도 시 서비스가 어떻게 동작할지 정하고, 영향을 받는 계약에 반영한다.
 
 동작은 [요구사항](requirements.md), 인증 검증과 키 운영은 [보안](security.md), 상태 저장은 [데이터베이스](database.md)를 참고한다.
+
+## Member 연동 구현 (#40)
+
+가입 애플리케이션의 `MemberProfileSetupService`가 저장 포트와 Member 생성 포트를 조율한다. `signup/adapter/out/http`의 어댑터는 Gateway에 전용 키를 전달하며 닉네임 조회 포트도 구현한다. MySQL 상태·잠금 구현은 공유 계정 출력 어댑터에 둔다. 스케줄러는 `signup/adapter/in/scheduling`에서 재시도 입력 포트를 호출한다. 새 외부 라이브러리는 추가하지 않는다.
+
+가입 세 테이블의 커밋과 Member 생성은 분리한다. 재시도 상태는 MySQL에 영속화하고 같은 UUID의 Member 멱등 생성으로 응답 유실을 복구한다. 계정별 HTTP 시도를 잠금으로 직렬화하는 이유와 비용은 [ADR 0004](adr/0004-member-profile-setup.md)를 따른다. User Service 연동 방식에 관한 이전 미정 항목 중 가입 프로필 생성은 이 계약으로 확정했으며 탈퇴·세션 후속 작업은 포함하지 않는다.

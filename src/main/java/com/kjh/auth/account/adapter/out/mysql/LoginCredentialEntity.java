@@ -48,6 +48,10 @@ public class LoginCredentialEntity {
         this.passwordHash = passwordHash;
     }
 
+    String loginId() {
+        return loginId;
+    }
+
     String passwordHash() {
         return passwordHash;
     }

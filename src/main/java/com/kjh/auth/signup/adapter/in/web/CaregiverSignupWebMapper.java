@@ -43,7 +43,11 @@ final class CaregiverSignupWebMapper {
             errors.add(new FieldError("termsAgreed", "약관에 동의해 주세요."));
         }
         Email email = parse("email", Email::new, EmailVerificationErrorCode.EMAIL_FORMAT_MESSAGE);
-        String proof = string("emailVerificationProof");
+        Object submittedProof = body.get("emailVerificationProof");
+        String proof = submittedProof instanceof String value ? value : null;
+        if (submittedProof != null && !(submittedProof instanceof String)) {
+            errors.add(new FieldError("emailVerificationProof", "이메일 인증 증명값을 확인해 주세요."));
+        }
         if (!errors.isEmpty()) {
             throw new ValidationException(List.copyOf(errors));
         }

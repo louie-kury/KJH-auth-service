@@ -11,9 +11,9 @@ import com.kjh.auth.signup.application.port.in.dto.CaregiverSignupResult;
 
 import jakarta.servlet.http.HttpServletRequest;
 
-import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import com.kjh.auth.account.domain.ProfileSetupStatus;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.ObjectMapper;
 
@@ -34,10 +34,11 @@ public final class CaregiverSignupController {
 
     @CaregiverSignupApiDocumentation
     @PostMapping("/api/auth/signup/caregiver")
-    @ResponseStatus(HttpStatus.CREATED)
-    public SuccessResponse signup(HttpServletRequest request) {
+    public ResponseEntity<SuccessResponse> signup(HttpServletRequest request) {
         CaregiverSignupResult result = signup.signup(
                 new CaregiverSignupWebMapper(bodyReader.read(request)).toCommand(LocalDate.now(clock)));
-        return new SuccessResponse(201, new CaregiverSignupResponse(result.uuid(), result.loginId(), result.nickname()));
+        int status = result.profileSetupStatus() == ProfileSetupStatus.COMPLETED ? 201 : 202;
+        return ResponseEntity.status(status).body(new SuccessResponse(status,
+                new CaregiverSignupResponse(result.uuid(), result.loginId(), result.nickname())));
     }
 }
