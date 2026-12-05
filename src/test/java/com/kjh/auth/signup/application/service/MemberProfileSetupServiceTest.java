@@ -22,7 +22,6 @@ import java.util.function.UnaryOperator;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -72,18 +71,34 @@ class MemberProfileSetupServiceTest {
     }
 
     @Test
-    void rejectsWrongPasswordWrongEmailInactiveAndCompletedWithoutMemberCalls() {
-        for (SetupCase value : List.of(new SetupCase(false, "user@example.test", true, ProfileSetupStatus.PENDING),
-                new SetupCase(true, "other@example.test", true, ProfileSetupStatus.PENDING),
-                new SetupCase(true, "user@example.test", false, ProfileSetupStatus.PENDING),
-                new SetupCase(true, "user@example.test", true, ProfileSetupStatus.COMPLETED))) {
-            when(passwords.matches(anyString(), anyString())).thenReturn(value.passwordMatches());
-            store.setup = new ProfileSetupStore.Setup(store.setup.uuid(), "User123", value.email(), "hash",
+    void rejectsIneligibleResumeWithoutCheckingPasswordOrCallingMember() {
+        for (SetupCase value : List.of(new SetupCase("other@example.test", true, ProfileSetupStatus.PENDING),
+                new SetupCase("user@example.test", false, ProfileSetupStatus.PENDING),
+                new SetupCase("user@example.test", true, ProfileSetupStatus.COMPLETED),
+                new SetupCase("other@example.test", true, ProfileSetupStatus.NICKNAME_CONFLICT),
+                new SetupCase("user@example.test", false, ProfileSetupStatus.NICKNAME_CONFLICT))) {
+            var original = new ProfileSetupStore.Setup(store.setup.uuid(), "User123", value.email(), "hash",
                     "Original", value.status(), value.active());
+            store.setup = original;
             assertThatThrownBy(() -> service.resume(command("Changed")))
                     .isInstanceOfSatisfying(CaregiverSignupException.class, ex -> assertThat(ex.error())
                             .isEqualTo(CaregiverSignupException.Error.LOGIN_ID_ALREADY_EXISTS));
+            assertThat(store.setup).isEqualTo(original);
         }
+        verifyNoInteractions(passwords, member);
+    }
+
+    @Test
+    void rejectsWrongPasswordForEligiblePendingAndConflictedAccounts() {
+        for (ProfileSetupStatus status : List.of(ProfileSetupStatus.PENDING, ProfileSetupStatus.NICKNAME_CONFLICT)) {
+            store.setup = store.setup.withProfile("Original", status);
+            assertThatThrownBy(() -> service.resume(command("Changed")))
+                    .isInstanceOfSatisfying(CaregiverSignupException.class, ex -> assertThat(ex.error())
+                            .isEqualTo(CaregiverSignupException.Error.LOGIN_ID_ALREADY_EXISTS));
+            assertThat(store.setup.status()).isEqualTo(status);
+            assertThat(store.setup.nickname()).isEqualTo("Original");
+        }
+        verify(passwords, times(2)).matches("Example password 123", "hash");
         verifyNoInteractions(member);
     }
 
@@ -111,7 +126,7 @@ class MemberProfileSetupServiceTest {
                 "서울", new Email("user@example.test"), null);
     }
 
-    private record SetupCase(boolean passwordMatches, String email, boolean active, ProfileSetupStatus status) {
+    private record SetupCase(String email, boolean active, ProfileSetupStatus status) {
     }
 
     private static final class MemoryStore implements ProfileSetupStore {

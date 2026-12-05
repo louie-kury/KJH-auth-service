@@ -27,9 +27,11 @@ public final class MemberProfileSetupService implements RetryMemberProfilesUseCa
     public Optional<CaregiverSignupResult> resume(CaregiverSignupCommand command) {
         return store.findUuidByLoginId(command.loginId().value()).map(uuid -> {
             CaregiverSignupResult result = store.updateLocked(uuid, setup -> {
-                boolean matched = passwords.matches(command.password(), setup.passwordHash());
-                if (!matched || !setup.email().equals(command.email().value()) || !setup.active()
+                if (!setup.email().equals(command.email().value()) || !setup.active()
                         || setup.status() == ProfileSetupStatus.COMPLETED) {
+                    throw new CaregiverSignupException(Error.LOGIN_ID_ALREADY_EXISTS);
+                }
+                if (!passwords.matches(command.password(), setup.passwordHash())) {
                     throw new CaregiverSignupException(Error.LOGIN_ID_ALREADY_EXISTS);
                 }
                 // Uncertain creates retain their original nickname until the result is confirmed.

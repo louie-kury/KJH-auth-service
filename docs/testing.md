@@ -371,3 +371,12 @@ Auth #40 작업 코드, Member `29344e1`, Gateway 로컬 `a02a698` 작업트리�
 
 - `./gradlew.bat test --tests '*MemberProfileSetupServiceTest' --tests '*MemberProfileRetryServiceTest'`: 서비스 테스트 7개 통과, 2분 39초.
 - 격리 MySQL 8.4.13에서 `AUTH001_TEST_MYSQL_PORT=33306 ./gradlew.bat test --rerun --tests '*JpaLookupIntegrationTests' --tests '*MemberProfileRetrySchedulerTest'`: JPA 7개·스케줄러 1개 통과, 건너뜀·실패 0, 37초. JPA 검사에는 순회 상한 이후에 생성된 계정이 현재 범위에서 제외되는지 확인하는 테스트를 추가했다.
+
+### 셀프 리뷰 후속 검증: 재개 자격 선검사
+
+이메일·활성·미삭제·미완료 조건을 먼저 검사해 재개 불가 요청에는 비밀번호 검증기를 호출하지 않도록 수정했다. 거부 시 계정 상태·닉네임이 유지되는지, 재개 가능한 대기·충돌 계정의 잘못된 비밀번호가 거부되는지, 기존 정상 재개와 가입 HTTP 계약이 유지되는지 확인했다.
+
+- `./gradlew.bat test --tests '*MemberProfileSetupServiceTest' --tests '*CaregiverSignupServiceTest' --tests '*CaregiverSignupControllerTest'`: 55개 통과, 1분 15초.
+- 최종 JDK 17 `./gradlew.bat clean build`: 267개 중 225개 실행·통과, 실패·오류 0, 외부 저장소 조건부 검사 42개 건너뜀, 2분 30초.
+- 재시도 SQL 변경은 앞선 격리 MySQL 테스트에서 검증했고 컨테이너를 종료했다. 이번 후속 수정에서는 실제 Auth·Gateway·Member 전체 연동과 배포 환경 검증을 반복하지 않았다. 외부 API·JWT·DB 스키마는 변경하지 않았다.
+- `git diff --check` 통과. 두 후속 수정은 기존 패키지 구조와 미추적 파일을 보존한다.
