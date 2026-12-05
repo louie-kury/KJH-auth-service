@@ -32,7 +32,7 @@ public class AccountEntity {
     private String status;
 
     @Column(name = "profile_setup_status", nullable = false, length = 20)
-    private String profileSetupStatus = "COMPLETED";
+    private String profileSetupStatus = "PENDING";
 
     // Let MySQL apply the status column's collation in both login queries.
     @Formula("case when status = '" + Account.ACTIVE_STATUS + "' and profile_setup_status = 'COMPLETED' then true else false end")

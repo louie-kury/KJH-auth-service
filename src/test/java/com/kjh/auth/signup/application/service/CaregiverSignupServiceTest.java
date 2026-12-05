@@ -13,6 +13,7 @@ import com.kjh.auth.account.domain.Gender;
 import com.kjh.auth.account.domain.LoginId;
 import com.kjh.auth.account.domain.Nickname;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.mockito.ArgumentCaptor;
 
 import java.nio.charset.StandardCharsets;
@@ -53,7 +54,13 @@ class CaregiverSignupServiceTest {
     private final SignupEmailProofConsumer proofs = mock(SignupEmailProofConsumer.class);
     private final PasswordHashPort passwords = mock(PasswordHashPort.class);
     private final CaregiverAccountStore accounts = mock(CaregiverAccountStore.class);
-    private final CaregiverSignupService signup = new CaregiverSignupService(proofs, passwords, accounts, CLOCK);
+    private final MemberProfileSetupService profiles = mock(MemberProfileSetupService.class);
+    private final CaregiverSignupService signup = new CaregiverSignupService(proofs, passwords, accounts, CLOCK, profiles);
+
+    @BeforeEach
+    void prepareProfiles() {
+        when(profiles.start(any())).thenAnswer(call -> call.getArgument(0));
+    }
 
     @Test
     void acceptsSeoulTodayAndConsumesEmailBoundProofOnlyAfterSaving() throws Exception {

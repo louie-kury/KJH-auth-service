@@ -20,18 +20,24 @@ public final class CaregiverSignupService implements CaregiverSignupUseCase {
     private final PasswordHashPort passwords;
     private final CaregiverAccountStore accounts;
     private final Clock clock;
+    private final MemberProfileSetupService profiles;
 
     public CaregiverSignupService(SignupEmailProofConsumer proofs, PasswordHashPort passwords,
-            CaregiverAccountStore accounts, Clock clock) {
+            CaregiverAccountStore accounts, Clock clock, MemberProfileSetupService profiles) {
         this.proofs = proofs;
         this.passwords = passwords;
         this.accounts = accounts;
         this.clock = clock;
+        this.profiles = profiles;
     }
 
     @Override
     public CaregiverSignupResult signup(CaregiverSignupCommand command) {
         LocalDate birthDate = CaregiverSignupFields.birthDate(command.birthDate(), LocalDate.now(clock));
+        var resumed = profiles.resume(command);
+        if (resumed.isPresent()) {
+            return resumed.get();
+        }
         String token = command.emailVerificationProof();
         if (!SignupEmailProofToken.isWellFormed(token)) {
             throw new CaregiverSignupException(Error.EMAIL_VERIFICATION_PROOF_INVALID);
@@ -51,6 +57,6 @@ public final class CaregiverSignupService implements CaregiverSignupUseCase {
             throw exception;
         }
         proofs.consume(command.email(), proofHash, owner);
-        return result;
+        return profiles.start(result);
     }
 }

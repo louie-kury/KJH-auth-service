@@ -5,6 +5,7 @@ import com.kjh.auth.signup.application.exception.CaregiverSignupException.Error;
 import com.kjh.auth.signup.application.port.in.dto.CaregiverSignupResult;
 import com.kjh.auth.signup.application.port.out.CaregiverAccountStore;
 import com.kjh.auth.account.domain.Account;
+import com.kjh.auth.account.domain.ProfileSetupStatus;
 import com.kjh.auth.account.domain.LoginId;
 import com.kjh.auth.account.domain.Nickname;
 
@@ -26,8 +27,7 @@ public final class CaregiverAccountStoreAdapter implements CaregiverAccountStore
     private static final Pattern DUPLICATE_KEY = Pattern.compile(" for key '(?:[^'.]+\\.)?([^'.]+)'$");
     private static final Map<String, Error> DUPLICATE_ERRORS = Map.of(
             "uk_account_email", Error.EMAIL_ALREADY_EXISTS,
-            "uk_login_id", Error.LOGIN_ID_ALREADY_EXISTS,
-            "uk_profile_nickname", Error.NICKNAME_ALREADY_EXISTS);
+            "uk_login_id", Error.LOGIN_ID_ALREADY_EXISTS);
 
     private final AccountRepository accounts;
     private final LoginCredentialRepository credentials;
@@ -53,7 +53,8 @@ public final class CaregiverAccountStoreAdapter implements CaregiverAccountStore
                         account.address(), account.termsAgreed()));
                 credentials.save(new LoginCredentialEntity(saved, loginId.value(), passwordHash));
                 profiles.save(new UserProfileEntity(saved, nickname.value(), account.userType()));
-                return new CaregiverSignupResult(uuid, loginId.value(), nickname.value());
+                return new CaregiverSignupResult(uuid, loginId.value(), nickname.value(),
+                        ProfileSetupStatus.PENDING);
             });
         } catch (DataAccessException | TransactionException exception) {
             Error duplicate = duplicateError(exception);

@@ -18,7 +18,7 @@ import java.lang.annotation.Target;
 @Retention(RetentionPolicy.RUNTIME)
 @Operation(
     summary = "보호자 회원가입",
-    description = "보호자 계정을 생성합니다.",
+    description = "보호자 계정과 Member 프로필을 준비합니다. 닉네임 충돌 재개에는 이메일 증명을 다시 요구하지 않습니다.",
     requestBody = @RequestBody(
         required = true,
         content = @Content(
@@ -27,6 +27,9 @@ import java.lang.annotation.Target;
         )
     ),
     responses = {
+        @ApiResponse(responseCode = "202", description = "계정 저장 완료, Member 프로필 준비 중. Auth가 자동 재시도합니다.",
+                content = @Content(mediaType = "application/json",
+                        schema = @Schema(implementation = AuthApiSchemas.CaregiverSignupSuccess.class))),
         @ApiResponse(
             responseCode = "201",
             description = "회원가입 성공",
@@ -68,7 +71,7 @@ import java.lang.annotation.Target;
         ),
         @ApiResponse(
             responseCode = "409",
-            description = "LOGIN_ID_ALREADY_EXISTS 또는 NICKNAME_ALREADY_EXISTS: 값을 바꾼 뒤 유효한 증명으로 다시 시도하세요. "
+            description = "LOGIN_ID_ALREADY_EXISTS: 아이디를 확인하세요. NICKNAME_ALREADY_EXISTS: 같은 계정에서 닉네임만 바꿔 재개하세요. "
                 + "EMAIL_ALREADY_EXISTS: 다른 이메일을 인증하세요.",
             content = @Content(
                 mediaType = "application/json",

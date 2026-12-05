@@ -1,0 +1,75 @@
+package com.kjh.auth.signup.adapter.out.http;
+
+import com.kjh.auth.account.domain.ProfileSetupStatus;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestClient;
+
+import java.io.IOException;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.anything;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.headerDoesNotExist;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withNoContent;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
+
+class GatewayMemberProfileAdapterTest {
+    private static final String UUID = "550e8400-e29b-41d4-a716-446655440000";
+    private static final String KEY = "dedicated-local-test-service-key-12345";
+    private final RestClient.Builder builder = RestClient.builder().baseUrl("https://gateway.example.test");
+    private final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+    private final GatewayMemberProfileAdapter gateway = new GatewayMemberProfileAdapter(builder.build(), KEY, true);
+
+    @Test
+    void createsViaGatewayUsingOnlyTheDedicatedServiceCredential() {
+        server.expect(requestTo("https://gateway.example.test/member-service/api/internal/profiles/" + UUID))
+                .andExpect(method(HttpMethod.PUT)).andExpect(header("X-Auth-Service-Key", KEY))
+                .andExpect(headerDoesNotExist("Authorization")).andExpect(headerDoesNotExist("X-Internal-Token"))
+                .andExpect(content().json("{\"nickname\":\"초코보호자\"}"))
+                .andRespond(withStatus(HttpStatus.CREATED));
+        assertThat(gateway.create(UUID, "초코보호자")).isEqualTo(ProfileSetupStatus.COMPLETED);
+        server.verify();
+    }
+
+    @Test
+    void confirmsAnExistingUuidFrom204WithoutReplacingTheProfile() {
+        server.expect(anything()).andRespond(withNoContent());
+        assertThat(gateway.create(UUID, "Changed")).isEqualTo(ProfileSetupStatus.COMPLETED);
+    }
+
+    @Test
+    void onlyTheContractedConflictAllowsChoosingAnotherNickname() {
+        server.expect(anything()).andRespond(withStatus(HttpStatus.CONFLICT)
+                .contentType(MediaType.APPLICATION_JSON).body("""
+                        {"code":409,"errorCode":"NICKNAME_ALREADY_EXISTS","message":"사용 중입니다."}
+                        """));
+        assertThat(gateway.create(UUID, "Used")).isEqualTo(ProfileSetupStatus.NICKNAME_CONFLICT);
+    }
+
+    @Test
+    void uncertainAndRejectedRequestsRemainPending() {
+        for (HttpStatus status : new HttpStatus[]{HttpStatus.FORBIDDEN, HttpStatus.UNAUTHORIZED,
+                HttpStatus.SERVICE_UNAVAILABLE, HttpStatus.INTERNAL_SERVER_ERROR, HttpStatus.OK, HttpStatus.FOUND}) {
+            server.expect(anything()).andRespond(withStatus(status));
+            assertThat(gateway.create(UUID, "Used")).isEqualTo(ProfileSetupStatus.PENDING);
+            server.reset();
+        }
+        server.expect(anything()).andRespond(withException(new IOException("simulated lost response")));
+        assertThat(gateway.create(UUID, "Used")).isEqualTo(ProfileSetupStatus.PENDING);
+    }
+
+    @Test
+    void missingConfigurationNeverCallsAnUntrustedDefaultDestination() {
+        var unconfigured = new GatewayMemberProfileAdapter(builder.build(), "", false);
+        assertThat(unconfigured.create(UUID, "Hello")).isEqualTo(ProfileSetupStatus.PENDING);
+        server.verify();
+    }
+}

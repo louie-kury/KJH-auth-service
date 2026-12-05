@@ -10,7 +10,7 @@
 | 로그아웃 (AUTH-004) | 현재 세션과 Refresh Token을 폐기하고, 로그아웃 직후 기존 Access Token으로 보내는 이후 보호 요청이 거부되는지 확인한다. 반복 요청은 확정된 계약에 따라 검증한다. 아직 구현되지 않았다. |
 | 보호자 가입 및 중복 확인 (AUTH-005, AUTH-012, AUTH-014) | 아이디·닉네임별 사용 가능 여부, 확인한 값을 바꾸면 재확인, 필수 입력과 닉네임 길이 경계, CAREGIVER 자동 부여, 최종 가입에서 아이디·닉네임·이메일 중복 거부 |
 | 가입용 이메일 인증 (AUTH-006) | 인증번호 발송·검증과 만료·제한, 동시 검증 시 증명값 한 번 발급, 이메일·목적에 묶인 Redis 증명값과 TTL 확인 |
-| 보호자 가입 트랜잭션 (AUTH-005) | 누락·만료·이메일 불일치·소비된 증명 거부, 중복 수정·저장/해싱 실패 후 증명 보존과 재시도, 증명 검증 장애 `503`, 고유값·동일 증명 동시 가입 한 건 성공, 세 테이블 전체 롤백, User Service 프로필 생성 전에도 `svc_identity` 커밋 시 성공 |
+| 보호자 가입 트랜잭션 (AUTH-005) | 누락·만료·이메일 불일치·소비된 증명 거부, 중복 수정·저장/해싱 실패 후 증명 보존과 재시도, 증명 검증 장애 `503`, 고유값·동일 증명 동시 가입 한 건 성공, 세 테이블 전체 롤백, MySQL 커밋 후 Member 완료 201·대기 202·충돌 409 |
 | 가입 증명 처리권 (AUTH-005) | 한 요청만 해싱·저장, 소유자만 해제·소비, 원래 증명 TTL 유지·처리권에 잔여 TTL 적용, 실패 후 해제와 재시도, 획득 응답 유실·해제 장애 시 남은 TTL 동안 `503`, 커밋 후 소비 장애에도 성공 및 처리권 유지. 유효한 증명과 처리권이 남으면 `503`, 소비·삭제 후 `400`, 처리권 획득 뒤 DB 이메일 고유 제약 충돌 시 `409`. 폐기 전 처리권을 얻은 가입은 완료 가능 |
 | 이메일 인증 및 복구 (AUTH-006, AUTH-007, AUTH-009, AUTH-010) | 인증번호 만료, 가입 이메일로 아이디 찾기, 이메일 인증 후 비밀번호 재설정, 재설정 후 기존 세션의 동작은 정책 확정 후 검증 |
 | 소셜 로그인 (AUTH-008) | 네이버·카카오 연동, 기존 계정 안내 및 로그인 페이지 이동, 신규 닉네임 생성과 변경 |
@@ -308,3 +308,42 @@ try {
 
 - `com.kjh.auth.login.adapter.out.redis.RedisRefreshTokenStoreIntegrationTests`
 - `com.kjh.auth.login.adapter.out.redis.RedisRefreshTokenNoReplayIntegrationTests`
+
+## Member 가입 연동 검증 (#40)
+
+단위·HTTP 테스트는 기본 `clean build`에 포함한다. `MemberProfileSetupServiceTest`는 응답 유실 후 동일 UUID 재시도, 충돌 저장 후 증명 없는 재개, 대기 닉네임 보존, 잘못된 비밀번호·이메일·계정 상태 거부, 실패 계정 다음으로의 순회를 확인한다. `GatewayMemberProfileAdapterTest`는 전용 키·본문·조회 쿼리, 201/204/409 분류, 네트워크·HTTP 장애와 잘못된 조회 응답을 검사한다. 설정 테스트는 HTTPS origin·로컬 루프백 HTTP·키 형식을 검사한다.
+
+외부 저장소 테스트는 위의 격리 MySQL·Redis 준비 절차를 따른다. V1~V3를 적용하며 배포 DB에서는 실행하지 않는다. Git Bash에서 아래 환경 변수를 격리 포트·계정으로 지정한 뒤 실행한다. 비밀번호 예시는 전용 로컬 컨테이너용이다.
+
+```bash
+AUTH005_INTEGRATION_TEST=true \
+AUTH005_MYSQL_URL='jdbc:mysql://127.0.0.1:33306/svc_identity?allowPublicKeyRetrieval=true&sslMode=DISABLED' \
+AUTH005_MYSQL_USERNAME=auth001 AUTH005_MYSQL_PASSWORD=auth001_test_password AUTH005_REDIS_PORT=36379 \
+AUTH001_TEST_MYSQL_PORT=33306 AUTH001_TEST_REDIS_PORT=36379 \
+./gradlew.bat test --rerun \
+  --tests '*CaregiverSignupIntegrationTests' \
+  --tests '*JpaLookupIntegrationTests' \
+  --tests '*MysqlLoginCredentialCommitIntegrationTests' \
+  --tests '*LoginIntegrationTests'
+```
+
+2026-12-05 로컬 격리 검증: 위 네 클래스 총 27개 테스트 실행, 실패·건너뜀 0. 가입 통합 테스트의 Member는 모의 어댑터이며 MySQL·Redis는 실제 컨테이너다. JPA 테스트는 실제 MySQL 행 잠금의 동시 실행 직렬화와 로그인 조회·최종 커밋의 준비 상태 검사를 확인했다.
+
+실제 서비스 검증은 Gateway·Member JAR와 임시 키, 루프백 포트, 별도 MySQL·Redis·MongoDB를 사용한다. 테스트용 가입 증명을 준비한 검증은 실제 이메일 발송 검증과 구분한다.
+
+### 실제 로컬 연동 결과 (2026-12-05)
+
+Auth #40 작업 코드, Member `29344e1`, Gateway 로컬 `a02a698` 작업트리에 있던 기존 실행 JAR를 사용했다. Gateway `a02a698`과 dev 머지 `dcd288c`의 `src`·`build.gradle` diff가 없음을 확인했다. Gateway JAR에 서비스 자격 검증·서비스 JWT 발급 클래스가 포함됐음을 확인했다. Gateway `dev` 머지 `dcd288c`의 개발 PC 배포 결과는 이 로컬 결과와 별개다. Eureka 대신 로컬 SimpleDiscoveryClient에 `lb://auth-service`, `lb://member-service` 인스턴스를 지정했다.
+
+- Gateway 경유 신규 가입 201과 MySQL `COMPLETED`, Member 닉네임 대소문자 중복 조회 통과.
+- Member 닉네임 충돌 409, MySQL에 남은 같은 UUID에서 증명 없이 새 닉네임으로 재개 201 통과.
+- Gateway의 BFF 호출 자격으로 Auth 로그인 200, RS256 Access Token으로 프로필 GET·PATCH 200 통과.
+- Gateway의 Access Token 누락·변조, Member의 잘못된 내부 JWT 서명·대상 서비스 거부 401 통과. 거부 후 프로필 값 보존 확인.
+- 실제 Member JVM을 종료한 뒤 가입 202, 대기 계정 로그인 401, Member 재시작 후 자동 재시도로 같은 UUID가 `COMPLETED`로 변경됨을 확인.
+- MongoDB에서 PATCH의 상태 메시지 반영과 재시도 프로필 1건, MySQL 계정 1건 확인.
+
+검증 환경의 JVM 종료·DB 초기화 문제를 수정한 뒤 위 시나리오 전체를 한 실행에서 통과했다. 실행 JAR 잠금으로 실패한 clean은 서비스 종료 후 재실행해 통과했다.
+
+가입 이메일 증명은 격리 Redis에 테스트용으로 준비했으며 외부 Brevo 메일 발송은 실행하지 않았다. 개발 PC 배포, Nginx HTTPS, 실제 Eureka 등록·직접 접근 제한, BFF 애플리케이션 연동과 CI는 이번 로컬 검증에 포함하지 않았다. 실제 키·토큰·개인키는 기록하지 않았다. 테스트 JVM은 종료하고 임시 개인키·JWKS는 삭제했다.
+
+최종 JDK 17 `./gradlew.bat clean build` 통과: 262개 중 221개 실행, 41개는 외부 저장소 환경 변수 조건으로 건너뜀, 실패·오류 0. 별도 격리 실행한 위 27개 통합 테스트는 모두 실행·통과했다. `git diff --check` 통과. 이번 작업 전용 MySQL·Redis·MongoDB 컨테이너를 종료해 임시 데이터를 정리했다. CI·배포는 실행하지 않았으며 커밋·푸시·PR은 생성하지 않았다.
