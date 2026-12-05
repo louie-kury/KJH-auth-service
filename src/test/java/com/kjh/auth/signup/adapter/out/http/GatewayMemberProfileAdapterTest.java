@@ -1,6 +1,8 @@
 package com.kjh.auth.signup.adapter.out.http;
 
+import com.kjh.auth.account.domain.Nickname;
 import com.kjh.auth.account.domain.ProfileSetupStatus;
+import com.kjh.auth.signup.application.exception.NicknameLookupUnavailableException;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -11,6 +13,7 @@ import org.springframework.web.client.RestClient;
 import java.io.IOException;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.anything;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
@@ -20,6 +23,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withNoContent;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 class GatewayMemberProfileAdapterTest {
     private static final String UUID = "550e8400-e29b-41d4-a716-446655440000";
@@ -67,9 +71,24 @@ class GatewayMemberProfileAdapterTest {
     }
 
     @Test
+    void queriesTheMemberAuthorityAndRejectsMalformedOrUnavailableResults() {
+        server.expect(requestTo("https://gateway.example.test/member-service/api/internal/nicknames/availability"
+                        + "?nickname=Hello"))
+                .andExpect(method(HttpMethod.GET)).andExpect(header("X-Auth-Service-Key", KEY))
+                .andRespond(withSuccess("{\"code\":200,\"data\":{\"available\":false}}", MediaType.APPLICATION_JSON));
+        assertThat(gateway.exists(new Nickname("Hello"))).isTrue();
+        server.reset();
+        server.expect(anything()).andRespond(withSuccess("{\"code\":200,\"data\":{}}", MediaType.APPLICATION_JSON));
+        assertThatThrownBy(() -> gateway.exists(new Nickname("Hello")))
+                .isInstanceOf(NicknameLookupUnavailableException.class);
+    }
+
+    @Test
     void missingConfigurationNeverCallsAnUntrustedDefaultDestination() {
         var unconfigured = new GatewayMemberProfileAdapter(builder.build(), "", false);
         assertThat(unconfigured.create(UUID, "Hello")).isEqualTo(ProfileSetupStatus.PENDING);
+        assertThatThrownBy(() -> unconfigured.exists(new Nickname("Hello")))
+                .isInstanceOf(NicknameLookupUnavailableException.class);
         server.verify();
     }
 }

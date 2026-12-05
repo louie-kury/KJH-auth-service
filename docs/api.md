@@ -8,7 +8,7 @@
 
 보호자 회원가입, 아이디·닉네임 중복 확인, 이메일 인증번호 발송·검증의 요청 본문은 최대 16 KiB(16,384바이트)다. `Content-Length`가 없어도 서버는 JSON을 파싱하기 전에 실제로 읽은 바이트 수로 한도를 확인한다. 초과 시 `413 Content Too Large`를 반환한다. 오류 본문의 `errorCode`는 `REQUEST_BODY_TOO_LARGE`, `message`는 `요청 내용이 너무 깁니다. 내용을 줄여 다시 시도해 주세요.`이며 `details`는 생략한다.
 
-아이디·닉네임 중복 확인에는 회원가입 테이블이 필요하다. 데이터베이스 및 마이그레이션 준비는 [데이터베이스 운영 기준](database.md#flyway-운영)을 따른다.
+아이디 중복 확인에는 회원가입 테이블이 필요하고, 닉네임 중복 확인에는 Gateway·Member 연결이 필요하다. 데이터베이스 및 마이그레이션 준비는 [데이터베이스 운영 기준](database.md#flyway-운영)을 따른다.
 
 ## 보호자 가입 이메일 인증 (AUTH-006)
 
@@ -291,7 +291,7 @@ JSON 이외의 요청은 `415 Unsupported Media Type`과 공통 오류 본문을
 
 ### 응답
 
-`200 OK` 응답의 `data.available`은 닉네임이 사용 가능하면 `true`, 이미 등록돼 있으면 `false`다. 비교에는 MySQL의 닉네임 고유 제약과 같은 기준을 사용한다. 화면에 표시할 때는 입력한 영문 대소문자를 유지하고 중복 비교 시에는 영문 대소문자를 구분하지 않는다. `Momo`가 등록돼 있으면 `momo`도 `false`다. 조회 이후의 동시 가입은 최종 저장 시 고유 제약으로 처리한다.
+`200 OK` 응답의 `data.available`은 닉네임이 사용 가능하면 `true`, 이미 등록돼 있으면 `false`다. Auth 전용 서비스 자격으로 Gateway를 경유해 Member에서 조회한다. Member의 MongoDB 유일 인덱스와 같은 기준을 사용한다. 화면에 표시할 때는 입력한 영문 대소문자를 유지하고 중복 비교 시에는 영문 대소문자를 구분하지 않는다. `Momo`가 등록돼 있으면 `momo`도 `false`다. 조회는 예약이 아니며 생성 시 Member의 유일 인덱스로 최종 판정한다.
 
 ```json
 { "code": 200, "data": { "available": false } }
@@ -302,7 +302,7 @@ JSON 이외의 요청은 `415 Unsupported Media Type`과 공통 오류 본문을
 | `400`     | `VALIDATION_FAILED`      | `nickname` 누락·타입·형식 오류, 잘못된 JSON 또는 JSON 객체가 아닌 본문 |
 | `413`     | `REQUEST_BODY_TOO_LARGE` | 공통 요청 본문 한도 초과                                               |
 | `415`     | `UNSUPPORTED_MEDIA_TYPE` | `Content-Type`이 누락되거나 `application/json`이 아님                  |
-| `503`     | `SERVICE_UNAVAILABLE`    | MySQL 조회 실패                                                        |
+| `503`     | `SERVICE_UNAVAILABLE`    | Gateway·Member 조회 실패 또는 응답 확인 불가                                                        |
 
 오류 본문에는 숫자 `code`, 문자열 `errorCode`와 `message`를 포함한다. `nickname` 필드 오류에는 `details` 배열에 `field`가 `nickname`인 항목과 `message`를 포함한다. 잘못된 JSON, JSON 객체가 아닌 본문, `415`, `503`에서는 `details`를 생략한다.
 

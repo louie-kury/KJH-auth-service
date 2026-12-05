@@ -1,7 +1,10 @@
 package com.kjh.auth.signup.adapter.out.http;
 
+import com.kjh.auth.account.domain.Nickname;
 import com.kjh.auth.account.domain.ProfileSetupStatus;
+import com.kjh.auth.signup.application.exception.NicknameLookupUnavailableException;
 import com.kjh.auth.signup.application.port.out.MemberProfilePort;
+import com.kjh.auth.signup.application.port.out.NicknameLookupPort;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -10,7 +13,7 @@ import org.springframework.web.client.RestClientResponseException;
 import java.util.Map;
 import java.util.UUID;
 
-public final class GatewayMemberProfileAdapter implements MemberProfilePort {
+public final class GatewayMemberProfileAdapter implements MemberProfilePort, NicknameLookupPort {
     private final RestClient client;
     private final String serviceKey;
     private final boolean configured;
@@ -51,6 +54,33 @@ public final class GatewayMemberProfileAdapter implements MemberProfilePort {
         }
     }
 
+    @Override
+    public boolean exists(Nickname nickname) {
+        if (!configured) {
+            throw new NicknameLookupUnavailableException();
+        }
+        try {
+            var response = client.get().uri(builder -> builder
+                    .path("/member-service/api/internal/nicknames/availability")
+                    .queryParam("nickname", nickname.value()).build())
+                    .header("X-Auth-Service-Key", serviceKey).retrieve().toEntity(AvailabilityResponse.class);
+            AvailabilityResponse body = response.getBody();
+            if (response.getStatusCode().value() != 200 || body == null || body.code() != 200
+                    || body.data() == null || body.data().available() == null) {
+                throw new NicknameLookupUnavailableException();
+            }
+            return !body.data().available();
+        } catch (RestClientException exception) {
+            throw new NicknameLookupUnavailableException();
+        }
+    }
+
     public record GatewayError(String errorCode) {
+    }
+
+    public record AvailabilityResponse(int code, Availability data) {
+    }
+
+    public record Availability(Boolean available) {
     }
 }
