@@ -39,6 +39,14 @@ public class UserProfileEntity {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
+    String nickname() {
+        return nickname;
+    }
+
+    void updateNickname(String nickname) {
+        this.nickname = nickname;
+    }
+
     protected UserProfileEntity() {
     }
 
