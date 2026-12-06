@@ -31,7 +31,7 @@ public final class GatewayMemberProfileAdapter implements MemberProfilePort, Nic
         }
         String uuid = UUID.fromString(accountUuid).toString();
         try {
-            var response = client.put().uri("/member-service/api/internal/profiles/{uuid}", uuid)
+            var response = client.post().uri("/member-service/api/internal/profiles/{uuid}", uuid)
                     .header("X-Auth-Service-Key", serviceKey)
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(Map.of("nickname", nickname)).retrieve().toBodilessEntity();

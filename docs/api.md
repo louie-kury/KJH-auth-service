@@ -384,7 +384,7 @@ JSON 이외의 요청은 `415 Unsupported Media Type`과 공통 오류 본문을
 
 Auth는 `AUTH_MEMBER_GATEWAY_URL`의 Nginx HTTPS origin으로 호출한다. 로컬 루프백 주소만 HTTP를 허용하며 redirect를 따라가지 않는다. 전용 `AUTH_MEMBER_SERVICE_KEY`를 `X-Auth-Service-Key` 하나에 담는다. 공백·쉼표 없는 출력 가능한 ASCII 32바이트 이상이며 Gateway의 `GATEWAY_AUTH_SERVICE_KEY`와 일치해야 한다. 다른 용도의 키와 분리한다. 값·JWT를 로그에 남기지 않는다.
 
-- 생성: `PUT /member-service/api/internal/profiles/{accountId}`, 본문 `{"nickname":"초코보호자"}`.
+- 생성: `POST /member-service/api/internal/profiles/{accountId}`, 본문 `{"nickname":"초코보호자"}`.
 - 중복 조회: `GET /member-service/api/internal/nicknames/availability?nickname=Hello`.
 - Auth는 내부 JWT를 만들거나 보관하지 않는다. Gateway가 호출마다 `sub=auth-service`, `aud=["member-service"]`, 생성 `profiles:create` 또는 조회 `nicknames:read`와 60초 수명의 내부 JWT를 발급한다.
 - 연결 설정이 없으면 가입 프로필은 대기하고 닉네임 조회는 `503`이다. 주입한 URL·키의 형식이 잘못되면 시작을 거부한다. 조회 장애·잘못된 응답을 사용 가능으로 처리하지 않는다.

@@ -2,7 +2,7 @@
 
 상태: 승인된 Auth #40 범위 구현.
 
-Auth MySQL과 Member MongoDB를 한 트랜잭션으로 묶지 않는다. Auth 계정 UUID가 Member 프로필 식별자이며 Member의 PUT은 같은 UUID에 204를 반환한다. 닉네임 충돌 후 이메일 재인증 없이 기존 가입을 이어갈 수 있어야 한다.
+Auth MySQL과 Member MongoDB를 한 트랜잭션으로 묶지 않는다. Auth 계정 UUID가 Member 프로필 식별자이며 Member의 POST 요청은 같은 UUID에 204를 반환한다. 닉네임 충돌 후 이메일 재인증 없이 기존 가입을 이어갈 수 있어야 한다.
 
 Auth 세 테이블을 먼저 커밋하고 `account.profile_setup_status`에 프로필 준비 상태를 저장한다. 서비스 전용 키로 Gateway를 경유하며 내부 JWT 발급은 Gateway가 담당한다. MySQL의 대기 계정을 자동 순회하고 확정된 충돌은 사용자 재개를 기다린다. 완료 상태를 로그인 조회와 최종 자격 증명 커밋의 조건에 포함한다.
 

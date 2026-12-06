@@ -35,7 +35,7 @@ class GatewayMemberProfileAdapterTest {
     @Test
     void createsViaGatewayUsingOnlyTheDedicatedServiceCredential() {
         server.expect(requestTo("https://gateway.example.test/member-service/api/internal/profiles/" + UUID))
-                .andExpect(method(HttpMethod.PUT)).andExpect(header("X-Auth-Service-Key", KEY))
+                .andExpect(method(HttpMethod.POST)).andExpect(header("X-Auth-Service-Key", KEY))
                 .andExpect(headerDoesNotExist("Authorization")).andExpect(headerDoesNotExist("X-Internal-Token"))
                 .andExpect(content().json("{\"nickname\":\"초코보호자\"}"))
                 .andRespond(withStatus(HttpStatus.CREATED));
@@ -45,7 +45,7 @@ class GatewayMemberProfileAdapterTest {
 
     @Test
     void confirmsAnExistingUuidFrom204WithoutReplacingTheProfile() {
-        server.expect(anything()).andRespond(withNoContent());
+        server.expect(anything()).andExpect(method(HttpMethod.POST)).andRespond(withNoContent());
         assertThat(gateway.create(UUID, "Changed")).isEqualTo(ProfileSetupStatus.COMPLETED);
     }
 
