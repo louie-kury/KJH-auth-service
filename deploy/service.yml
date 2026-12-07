@@ -1,0 +1,16 @@
+services:
+  auth-service:
+    image: ${DEPLOY_IMAGE:?Set DEPLOY_IMAGE}
+    container_name: auth-service
+    env_file:
+      - ${RUNTIME_ENV_FILE:?Set RUNTIME_ENV_FILE}
+    volumes:
+      - type: bind
+        source: ${AUTH_KEYS_DIR:?Set AUTH_KEYS_DIR}
+        target: /run/auth-keys
+        read_only: true
+    networks: [app]
+networks:
+  app:
+    name: ${DOCKER_NETWORK:-louiekury-network}
+    external: true
