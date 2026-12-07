@@ -32,8 +32,6 @@ class OpenApiConfig {
                 .title("KJH Auth API")
                 .description("회원가입, 이메일 인증 및 로그인을 제공하는 인증 서비스 API입니다."))
                 .components(new Components()
-                        .addResponses("RequestSourceUntrusted", errorResponse(403, "REQUEST_SOURCE_UNTRUSTED",
-                                "신뢰 피어 또는 전달된 클라이언트 IP를 확인할 수 없습니다.", "요청을 확인할 수 없습니다. 잠시 후 다시 시도해 주세요."))
                         .addResponses("RequestBodyTooLarge", errorResponse(413, "REQUEST_BODY_TOO_LARGE",
                                 "실제 읽은 본문이 16 KiB를 초과합니다.", "요청 내용이 너무 깁니다. 내용을 줄여 다시 시도해 주세요."))
                         .addResponses("UnsupportedMediaType", errorResponse(415, "UNSUPPORTED_MEDIA_TYPE",

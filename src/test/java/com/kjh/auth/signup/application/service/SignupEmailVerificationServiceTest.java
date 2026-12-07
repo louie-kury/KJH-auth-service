@@ -93,7 +93,7 @@ class SignupEmailVerificationServiceTest {
                 Base64.getEncoder().encodeToString(new byte[32]));
         when(codes.activate(eq(email), anyString(), anyString())).thenReturn(true);
 
-        service.sendCode(email, "192.0.2.1");
+        service.sendCode(email);
         String proof = service.verifyCode(email, "123456");
 
         verify(sender).send(eq(email), anyString());
@@ -117,7 +117,7 @@ class SignupEmailVerificationServiceTest {
                 when(accounts.exists(email)).thenThrow(new EmailVerificationException(error));
             }
 
-            assertThatThrownBy(() -> service.sendCode(email, "192.0.2.1"))
+            assertThatThrownBy(() -> service.sendCode(email))
                     .isInstanceOfSatisfying(EmailVerificationException.class,
                             exception -> assertThat(exception.error()).isEqualTo(error));
             assertThatThrownBy(() -> service.verifyCode(email, "123456"))
@@ -139,7 +139,7 @@ class SignupEmailVerificationServiceTest {
         when(accounts.exists(email)).thenReturn(false, true);
         when(codes.activate(eq(email), anyString(), anyString())).thenReturn(true);
 
-        service.sendCode(email, "192.0.2.1");
+        service.sendCode(email);
 
         assertThatThrownBy(() -> service.verifyCode(email, "123456"))
                 .isInstanceOfSatisfying(EmailVerificationException.class,
