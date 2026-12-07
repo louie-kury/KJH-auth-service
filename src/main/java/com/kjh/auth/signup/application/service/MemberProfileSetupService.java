@@ -37,7 +37,7 @@ public final class MemberProfileSetupService implements RetryMemberProfilesUseCa
                 // Uncertain creates retain their original nickname until the result is confirmed.
                 String nickname = setup.status() == ProfileSetupStatus.NICKNAME_CONFLICT
                         ? command.nickname().value() : setup.nickname();
-                return setup.withProfile(nickname, member.create(uuid, nickname));
+                return setup.withProfile(nickname, forCaregiver(member.create(uuid, nickname)));
             });
             return requireNoConflict(result);
         });
@@ -52,8 +52,14 @@ public final class MemberProfileSetupService implements RetryMemberProfilesUseCa
             if (!setup.active() || setup.status() != ProfileSetupStatus.PENDING) {
                 return setup;
             }
-            return setup.withProfile(setup.nickname(), member.create(uuid, setup.nickname()));
+            return setup.withProfile(setup.nickname(), forCaregiver(member.create(uuid, setup.nickname())));
         });
+    }
+
+    // Caregiver accounts are not pending. Pending is reserved for veterinarian signup,
+    // which will use a separate database and profile.
+    private static ProfileSetupStatus forCaregiver(ProfileSetupStatus status) {
+        return status == ProfileSetupStatus.PENDING ? ProfileSetupStatus.COMPLETED : status;
     }
 
     @Override
