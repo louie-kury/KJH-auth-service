@@ -1,6 +1,7 @@
 package com.kjh.auth.login.application.service;
 
 import com.kjh.auth.account.domain.PasswordNormalization;
+import com.kjh.auth.login.application.port.out.CompletePendingProfilePort;
 import com.kjh.auth.login.application.port.out.LoginCredentialLookup;
 import com.kjh.auth.login.application.port.out.LoginCredentialLookup.Credential;
 import com.kjh.auth.login.application.port.out.LoginPasswordVerifier;
@@ -14,12 +15,14 @@ public final class LoginCredentialVerifier {
     private final LoginCredentialLookup credentials;
     private final LoginPasswordVerifier passwordVerifier;
     private final PasswordHashPort passwordHasher;
+    private final CompletePendingProfilePort pendingProfiles;
 
     public LoginCredentialVerifier(LoginCredentialLookup credentials, LoginPasswordVerifier passwordVerifier,
-            PasswordHashPort passwordHasher) {
+            PasswordHashPort passwordHasher, CompletePendingProfilePort pendingProfiles) {
         this.credentials = credentials;
         this.passwordVerifier = passwordVerifier;
         this.passwordHasher = passwordHasher;
+        this.pendingProfiles = pendingProfiles;
     }
 
     public Optional<VerifiedCredentials> verify(LoginId loginId, String password) {
@@ -27,7 +30,11 @@ public final class LoginCredentialVerifier {
         Credential credential = credentials.findByLoginId(loginId).orElse(null);
         String storedHash = credential == null ? null : credential.passwordHash();
         boolean matched = passwordVerifier.matches(normalizedPassword, storedHash);
-        if (!matched || storedHash == null || !credential.eligible()) {
+        if (!matched || storedHash == null) {
+            return Optional.empty();
+        }
+        if (!credential.eligible()
+                && !pendingProfiles.completeIfPresent(credential.accountId(), credential.accountUuid())) {
             return Optional.empty();
         }
 

@@ -3,6 +3,8 @@ package com.kjh.auth.config;
 import com.kjh.auth.common.adapter.out.crypto.Argon2PasswordHashAdapter;
 import com.kjh.auth.account.adapter.out.mysql.MysqlLoginCredentialCommit;
 import com.kjh.auth.account.adapter.out.mysql.MysqlLoginCredentialLookup;
+import com.kjh.auth.account.adapter.out.mysql.PendingProfileCompletion;
+import com.kjh.auth.signup.adapter.out.http.GatewayMemberProfileAdapter;
 import com.kjh.auth.account.adapter.out.mysql.LoginCredentialRepository;
 import com.kjh.auth.account.adapter.out.mysql.AccountRepository;
 import com.kjh.auth.login.adapter.out.redis.RedisRefreshTokenStore;
@@ -27,10 +29,11 @@ class LoginConfig {
     @Bean
     LoginUseCase loginUseCase(AccountRepository accounts, PlatformTransactionManager transactions,
             LoginCredentialRepository loginCredentials, AccessTokenIssuer accessTokens,
+            GatewayMemberProfileAdapter memberProfiles,
             @Qualifier("refreshTokenRedisClient") RedisClient refreshRedis) {
         var passwordHash = new Argon2PasswordHashAdapter();
         var credentials = new LoginCredentialVerifier(new MysqlLoginCredentialLookup(loginCredentials), passwordHash,
-                passwordHash);
+                passwordHash, new PendingProfileCompletion(accounts, memberProfiles, transactions));
         var finalization = new LoginFinalization(new MysqlLoginCredentialCommit(accounts, loginCredentials, transactions),
                 new RefreshTokenGenerator(Clock.systemUTC()), new RedisRefreshTokenStore(refreshRedis));
         return new LoginService(credentials, accessTokens, finalization);

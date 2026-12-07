@@ -59,15 +59,24 @@ class GatewayMemberProfileAdapterTest {
     }
 
     @Test
-    void uncertainAndRejectedRequestsRemainPending() {
+    void missingProfileStaysPendingWhenCreateDoesNotConfirmIt() {
         for (HttpStatus status : new HttpStatus[]{HttpStatus.FORBIDDEN, HttpStatus.UNAUTHORIZED,
                 HttpStatus.SERVICE_UNAVAILABLE, HttpStatus.INTERNAL_SERVER_ERROR, HttpStatus.OK, HttpStatus.FOUND}) {
-            server.expect(anything()).andRespond(withStatus(status));
+            server.expect(method(HttpMethod.POST)).andRespond(withStatus(status));
+            server.expect(method(HttpMethod.GET)).andRespond(withStatus(HttpStatus.NOT_FOUND));
             assertThat(gateway.create(UUID, "Used")).isEqualTo(ProfileSetupStatus.PENDING);
             server.reset();
         }
-        server.expect(anything()).andRespond(withException(new IOException("simulated lost response")));
-        assertThat(gateway.create(UUID, "Used")).isEqualTo(ProfileSetupStatus.PENDING);
+    }
+
+    @Test
+    void existingProfileCompletesAfterTheCreateResponseIsLost() {
+        server.expect(method(HttpMethod.POST)).andRespond(withException(new IOException("simulated lost response")));
+        server.expect(requestTo("https://gateway.example.test/member-service/api/internal/profiles/" + UUID))
+                .andExpect(method(HttpMethod.GET)).andExpect(header("X-Auth-Service-Key", KEY))
+                .andRespond(withNoContent());
+        assertThat(gateway.create(UUID, "Used")).isEqualTo(ProfileSetupStatus.COMPLETED);
+        server.verify();
     }
 
     @Test
