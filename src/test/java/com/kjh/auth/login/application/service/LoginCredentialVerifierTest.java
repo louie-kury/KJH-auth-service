@@ -1,5 +1,6 @@
 package com.kjh.auth.login.application.service;
 
+import com.kjh.auth.login.application.port.out.CompletePendingProfilePort;
 import com.kjh.auth.login.application.port.out.LoginCredentialLookup;
 import com.kjh.auth.login.application.port.out.LoginCredentialLookup.Credential;
 import com.kjh.auth.login.application.port.out.LoginPasswordVerifier;
@@ -26,7 +27,9 @@ class LoginCredentialVerifierTest {
     private final LoginCredentialLookup lookup = mock(LoginCredentialLookup.class);
     private final LoginPasswordVerifier passwords = mock(LoginPasswordVerifier.class);
     private final PasswordHashPort hasher = mock(PasswordHashPort.class);
-    private final LoginCredentialVerifier verifier = new LoginCredentialVerifier(lookup, passwords, hasher);
+    private final CompletePendingProfilePort pendingProfiles = mock(CompletePendingProfilePort.class);
+    private final LoginCredentialVerifier verifier = new LoginCredentialVerifier(lookup, passwords, hasher,
+            pendingProfiles);
 
     @Test
     void verifiesAndRehashesWithTheSameNfcNormalizedPassword() {
@@ -55,10 +58,22 @@ class LoginCredentialVerifierTest {
 
         when(lookup.findByLoginId(LOGIN_ID)).thenReturn(Optional.of(credential(false)));
         when(passwords.matches(PASSWORD, STORED_HASH)).thenReturn(true);
+        when(pendingProfiles.completeIfPresent(12, ACCOUNT_UUID)).thenReturn(false);
         assertThat(verifier.verify(LOGIN_ID, PASSWORD)).isEmpty();
 
         verify(passwords, never()).needsRehash(STORED_HASH);
         verifyNoInteractions(hasher);
+    }
+
+    @Test
+    void acceptsPendingAccountWhenProfileDataExists() {
+        when(lookup.findByLoginId(LOGIN_ID)).thenReturn(Optional.of(credential(false)));
+        when(passwords.matches(PASSWORD, STORED_HASH)).thenReturn(true);
+        when(passwords.needsRehash(STORED_HASH)).thenReturn(false);
+        when(pendingProfiles.completeIfPresent(12, ACCOUNT_UUID)).thenReturn(true);
+
+        assertThat(verifier.verify(LOGIN_ID, PASSWORD)).contains(
+                new LoginCredentialVerifier.VerifiedCredentials(12, ACCOUNT_UUID, STORED_HASH, null));
     }
 
     private static Credential credential(boolean eligible) {

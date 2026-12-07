@@ -7,6 +7,7 @@ import com.kjh.auth.common.adapter.out.crypto.Argon2PasswordHashAdapter;
 import com.kjh.auth.login.application.port.in.LoginUseCase;
 import com.kjh.auth.login.application.port.in.dto.LoginResult;
 import com.kjh.auth.login.application.port.out.AccessTokenIssuer;
+import com.kjh.auth.login.application.port.out.CompletePendingProfilePort;
 import com.kjh.auth.login.application.port.out.LoginCredentialLookup;
 import com.kjh.auth.login.application.service.LoginCredentialVerifier;
 import com.kjh.auth.login.application.service.LoginCredentialVerifier.VerifiedCredentials;
@@ -204,7 +205,8 @@ class LoginControllerTest {
     }
 
     private MockMvc withCredentialLookup(LoginCredentialLookup lookup, Argon2PasswordHashAdapter passwords) {
-        var verifier = new LoginCredentialVerifier(lookup, passwords, passwords);
+        var verifier = new LoginCredentialVerifier(lookup, passwords, passwords,
+                mock(CompletePendingProfilePort.class));
         var service = new LoginService(verifier, signer, finalization);
         return MockMvcBuilders.standaloneSetup(new LoginController(service, json))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();

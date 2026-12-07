@@ -36,7 +36,9 @@ public final class GatewayMemberProfileAdapter implements MemberProfilePort, Nic
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(Map.of("nickname", nickname)).retrieve().toBodilessEntity();
             int status = response.getStatusCode().value();
-            return status == 201 || status == 204 ? ProfileSetupStatus.COMPLETED : ProfileSetupStatus.PENDING;
+            if (status == 201 || status == 204) {
+                return ProfileSetupStatus.COMPLETED;
+            }
         } catch (RestClientResponseException exception) {
             if (exception.getStatusCode().value() == 409) {
                 try {
@@ -48,9 +50,25 @@ public final class GatewayMemberProfileAdapter implements MemberProfilePort, Nic
                     // An unknown response must not allow changing an uncertain create's nickname.
                 }
             }
-            return ProfileSetupStatus.PENDING;
         } catch (RestClientException exception) {
-            return ProfileSetupStatus.PENDING;
+            // The profile may already be stored if the response was lost.
+        }
+        return profileExists(uuid) ? ProfileSetupStatus.COMPLETED : ProfileSetupStatus.PENDING;
+    }
+
+    @Override
+    public boolean profileExists(String accountUuid) {
+        if (!configured) {
+            return false;
+        }
+        String uuid = UUID.fromString(accountUuid).toString();
+        try {
+            var response = client.get().uri("/member-service/api/internal/profiles/{uuid}", uuid)
+                    .header("X-Auth-Service-Key", serviceKey).retrieve().toBodilessEntity();
+            int status = response.getStatusCode().value();
+            return status == 200 || status == 204;
+        } catch (RestClientException exception) {
+            return false;
         }
     }
 
