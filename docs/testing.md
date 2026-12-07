@@ -380,3 +380,21 @@ Auth #40 작업 코드, Member `29344e1`, Gateway 로컬 `a02a698` 작업트리�
 - 최종 JDK 17 `./gradlew.bat clean build`: 267개 중 225개 실행·통과, 실패·오류 0, 외부 저장소 조건부 검사 42개 건너뜀, 2분 30초.
 - 재시도 SQL 변경은 앞선 격리 MySQL 테스트에서 검증했고 컨테이너를 종료했다. 이번 후속 수정에서는 실제 Auth·Gateway·Member 전체 연동과 배포 환경 검증을 반복하지 않았다. 외부 API·JWT·DB 스키마는 변경하지 않았다.
 - `git diff --check` 통과. 두 후속 수정은 기존 패키지 구조와 미추적 파일을 보존한다.
+
+## Docker 내부 HTTP·이메일 IP 제거 검증 (#44)
+
+2026-12-07 내 PC의 `C:\Users\G24\Desktop\dev\KJH-auth-service`, JDK 17.0.20.1에서 검증했다.
+
+- 관련 설정·컨트롤러·서비스·OpenAPI·Gateway 어댑터 검사 57개가 통과했다. HTTP 예외의 기본 비활성화·명시적 활성화, 기존 HTTPS·루프백 허용과 모호한 origin 거부를 확인했다.
+- 별도 임시 MySQL 8.4.13·Redis 8.2.11에서 `EmailVerificationIntegrationTests` 11개와 `CaregiverSignupIntegrationTests` 13개가 모두 실행·통과했다. 함께 실행한 `MemberProfileConfigTest` 21개와 `SignupEmailProofAdapterTest` 8개를 포함해 53개 통과, 건너뜀·실패·오류 0이다. 이 환경의 Flyway만 활성화했으며 실제 DB·Redis와 배포 환경 설정은 사용하지 않았다.
+- 동일 IP의 31개 이메일 발송과 잘못된 본문 검증 61회가 IP 카운터를 만들지 않음을 확인했다. 이메일별 재발송 대기·시간당 발송 한도·검증 실패 한도, 전체 발송 429, 코드 HMAC·5회 실패·만료·동시 검증 일회성, 증명 보호·폐기·저장 실패와 Brevo 실패 시 기존 코드 보존을 검증했다. Brevo와 Member는 모의 처리했으며 실제 메일 발송·배포 연동 검증은 아니다.
+- 실제 루프백 HTTP 서버를 사용한 설정 테스트에서 서비스 키가 지정한 요청에 전달되고 302 redirect 대상으로 전달되지 않음을 확인했다. 웹 테스트는 발송·검증·증명 폐기가 전달 IP 헤더 누락·변조·중복과 잘못된 직접 연결 IP를 무시함을 확인했다. OpenAPI의 해당 헤더·403 제거와 429·본문 제한 유지도 확인했다.
+- 최종 `.\gradlew.bat clean build`가 통과했다. 278개 중 234개 실행·통과, 외부 저장소 조건으로 44개 건너뜀, 실패·오류 0이다. 이 중 이메일·가입 통합 24개는 위 별도 격리 실행에서 통과했다. 나머지 저장소·로그인 조건부 검사는 이번 실행 범위에 포함하지 않았다.
+
+통합 검사는 내 PC의 저장소 루트에서 기존 [테스트 전용 환경](#보호자-회원가입-통합-테스트-auth-005)을 준비한 뒤 `AUTH005_INTEGRATION_TEST=true`와 `AUTH006_INTEGRATION_TEST=true`로 실행했다. 이메일 통합 검사에도 같은 격리 MySQL·Redis 접속 정보를 적용하고 테스트용 Flyway를 활성화했다. 실제 `.env` 대신 존재하지 않는 테스트 설정 경로를 명시했다.
+
+```powershell
+.\gradlew.bat test --rerun --tests '*EmailVerificationIntegrationTests' --tests '*CaregiverSignupIntegrationTests' --tests '*MemberProfileConfigTest' --tests '*SignupEmailProofAdapterTest'
+```
+
+검사 종료 후 이번 작업의 임시 컨테이너 두 개를 정리했다. 배포 서버의 실제 Gateway 내부 주소·네트워크 격리·서비스 키 주입·닉네임 조회·초기 프로필 생성과 외부 BFF 로그인은 검증하지 않았다. 검증 시점에는 Compose·배포 워크플로 변경, 배포, 커밋·푸시를 수행하지 않았다.

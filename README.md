@@ -41,11 +41,10 @@ macOS와 Linux에서는 `sh ./gradlew bootRun`을 실행한다. 빌드와 테스
 
 AUTH-006을 로컬 또는 배포 환경에서 사용하려면 MySQL 8.4.13, Redis 8.2.11과 Brevo HTTP API 키를 준비한다. 인증번호와 가입 증명값은 Redis에 저장하지만, 기존·탈퇴 계정의 이메일 차단을 위해 MySQL의 `svc_identity.account`를 조회한다. MySQL 접근에는 Spring Data JPA를 사용한다. 애플리케이션 시작 시 `ddl-auto=validate`로 전체 엔티티를 검증하므로 이메일 인증만 사용하더라도 `account`, `login_credential`, `user_profile` 세 테이블을 모두 준비해야 한다. 이메일 조회에는 애플리케이션 계정의 `SELECT` 권한이 필요하며 가입·로그인에는 해당 저장·갱신 권한도 필요하다. Hibernate는 스키마를 자동 변경하지 않으며 Flyway는 기본 비활성화 상태를 유지한다.
 
-스키마는 [V1](src/main/resources/db/migration/V1__create_signup_tables.sql), [V2](src/main/resources/db/migration/V2__make_account_email_case_insensitive.sql) 순서로 준비한다. 적용 전 최종 컬럼·인덱스와 기존 데이터는 [마이그레이션 안내](docs/database.md#이메일-비교-기준-마이그레이션)에 따라 확인한다. 별도 초기화 SQL을 사용했다면 최종 정의와 동등한지 확인한다. 상태 코드와 Gateway 헤더는 [이메일 인증 계약](docs/api.md#보호자-가입-이메일-인증-auth-006)을 참고한다.
+스키마는 [V1](src/main/resources/db/migration/V1__create_signup_tables.sql), [V2](src/main/resources/db/migration/V2__make_account_email_case_insensitive.sql) 순서로 준비한다. 적용 전 최종 컬럼·인덱스와 기존 데이터는 [마이그레이션 안내](docs/database.md#이메일-비교-기준-마이그레이션)에 따라 확인한다. 별도 초기화 SQL을 사용했다면 최종 정의와 동등한지 확인한다. 상태 코드와 호출 조건은 [이메일 인증 계약](docs/api.md#보호자-가입-이메일-인증-auth-006)을 참고한다.
 
 | 환경 변수 | 값 |
 | --- | --- |
-| `AUTH_SIGNUP_EMAIL_TRUSTED_GATEWAY` | 선택 설정. 신뢰할 Gateway 피어 IP. 미설정 시 실제 연결 IP를 사용 |
 | `AUTH_SIGNUP_EMAIL_FROM` | Brevo에 등록한 발신 이메일 주소 |
 | `AUTH_SIGNUP_EMAIL_HMAC_KEY` | 무작위 32바이트 이상의 키를 Base64로 인코딩한 값 |
 | `AUTH_SIGNUP_EMAIL_GLOBAL_SEND_LIMIT_PER_MINUTE` | 서비스 전체 분당 발송 한도. 기본값 `100`이며 운영 Brevo 할당량을 기준으로 조정 |
@@ -198,9 +197,18 @@ Git Bash, macOS와 Linux에서는 `SPRING_PROFILES_ACTIVE=local sh ./gradlew boo
 
 | 환경 변수 | 의미 |
 | --- | --- |
-| `AUTH_MEMBER_GATEWAY_URL` | Nginx HTTPS origin. 로컬은 `http://127.0.0.1:포트` 허용 |
+| `AUTH_MEMBER_GATEWAY_URL` | Gateway origin. 기본 HTTPS, 로컬 루프백 HTTP 허용 |
+| `AUTH_MEMBER_ALLOW_INTERNAL_HTTP` | 기본 `false`. `true`이면 위에 지정한 Docker 내부 Gateway origin의 HTTP 허용 |
 | `AUTH_MEMBER_SERVICE_KEY` | Gateway의 `GATEWAY_AUTH_SERVICE_KEY`와 일치하는 전용 키. 다른 자격·서명 키와 분리 |
 | `AUTH_MEMBER_RETRY_ENABLED` | 기본 `true`. 대기 프로필 자동 재시도 |
 | `AUTH_MEMBER_RETRY_DELAY_MS` | 기본 `15000`. 최대 100계정씩 ID 순회 |
 
 미설정 시 프로필 준비는 대기하고 닉네임 조회는 503이다. 가입 응답 201·202·409, 충돌 후 이메일 증명 없는 재개와 로그인 완료 조건은 [API 계약](docs/api.md#저장과-재시도)을 따른다. 기존 계정은 Member로 이관하지 않는다. 실제 키·토큰은 문서·로그에 기록하지 않는다. 이번 변경은 Compose·Nginx·배포 워크플로를 바꾸지 않는다.
+
+### Docker 내부 Gateway HTTP와 이메일 IP 정책 (#44)
+
+내 PC와 배포 서버 모두 이메일 인증번호 발송·검증·증명 폐기는 IP 헤더와 직접 연결 IP를 사용하지 않는다. 이메일별·전체 발송 제한과 코드 검증 실패 제한은 유지한다. 기존 `AUTH_SIGNUP_EMAIL_TRUSTED_GATEWAY` 설정은 제거했으며 더 이상 사용하지 않는다. 상세 계약은 [이메일 인증](docs/api.md#보호자-가입-이메일-인증-auth-006)을 따른다.
+
+배포 서버에서 Auth와 Gateway가 격리된 같은 Docker 네트워크에 있을 때만 `AUTH_MEMBER_ALLOW_INTERNAL_HTTP=true`를 설정한다. `AUTH_MEMBER_GATEWAY_URL`에는 실제 서비스명과 수신 포트를 확인한 origin 하나를 지정한다. `http://gateway:8080`은 확인할 후보이며 확정 주소가 아니다. 경로·userinfo·query·fragment와 redirect는 허용하지 않는다. 사설 IP 대역 전체를 신뢰하지 않는다.
+
+HTTP 구간의 서비스 키는 암호화되지 않는다. 외부 접근 차단과 Docker 네트워크 격리를 확인하고, `AUTH_MEMBER_SERVICE_KEY`를 Gateway의 `GATEWAY_AUTH_SERVICE_KEY`와 일치시킨다. 내부 JWT 서명 키와는 별개다. 주소·키 주입과 실제 닉네임 조회·초기 프로필 생성은 배포 서버에서 별도 검증한다. BFF 로그인과 gateway #32 전체 완료를 뜻하지 않는다.
