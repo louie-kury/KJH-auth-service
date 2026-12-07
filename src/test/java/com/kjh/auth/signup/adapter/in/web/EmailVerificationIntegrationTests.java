@@ -46,6 +46,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "server.address=127.0.0.1",
         "auth.signup.email.from=auth@example.test",
+        "auth.signup.email.global-verification-limit-per-minute=600",
         "auth.signup.email.hmac-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 })
 class EmailVerificationIntegrationTests {
@@ -234,6 +235,37 @@ class EmailVerificationIntegrationTests {
         assertError(send("verify", verificationBody(email, code), null), 429, "RATE_LIMITED");
         redis.delete(history);
         assertThat(send("verify", verificationBody(email, code), null).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void boundsDifferentUnissuedEmailsBeforeLookupAndEmailFailureKeyCreation() throws Exception {
+        String global = "auth:{signup-email}:verify:global";
+        try {
+            int remaining = 600 - Math.toIntExact(redis.opsForZSet().zCard(global));
+            int keysBefore = redis.keys("auth:{signup-email}:verify:email:*").size();
+            for (int attempt = 0; attempt < remaining; attempt++) {
+                assertError(send("verify", verificationBody(freshEmail(), "123456"), null),
+                        400, "VERIFICATION_CODE_UNAVAILABLE");
+            }
+            String deniedEmail = freshEmail();
+            var denied = send("verify", verificationBody(deniedEmail, "123456"), "forged-address");
+            assertError(denied, 429, "RATE_LIMITED");
+            assertThat(Integer.parseInt(denied.headers().firstValue("Retry-After").orElseThrow())).isBetween(1, 60);
+            assertError(send("verify", "{", null), 429, "RATE_LIMITED");
+            verify(emails, org.mockito.Mockito.times(remaining)).exists(any(Email.class));
+            verifyNoInteractions(mail);
+            assertThat(redis.hasKey(redisEmailKey("verify:email", deniedEmail))).isFalse();
+            assertThat(redis.keys("auth:{signup-email}:verify:email:*")).hasSize(keysBefore + remaining);
+            assertThat(redis.opsForZSet().zCard(global)).isEqualTo(600);
+            assertThat(redis.getExpire(global, TimeUnit.SECONDS)).isBetween(1L, 60L);
+            assertThat(redis.expire(global, Duration.ZERO)).isTrue();
+            assertError(send("verify", verificationBody(deniedEmail, "123456"), null),
+                    400, "VERIFICATION_CODE_UNAVAILABLE");
+            verify(emails, org.mockito.Mockito.times(remaining + 1)).exists(any(Email.class));
+            assertThat(redis.opsForZSet().zCard(global)).isEqualTo(1);
+        } finally {
+            redis.delete(global);
+        }
     }
 
     private String deliveredCode(String email) {

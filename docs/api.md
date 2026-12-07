@@ -167,7 +167,7 @@ Cache-Control: no-store
 | `400`     | `VERIFICATION_CODE_UNAVAILABLE` | 사용 가능한 코드 없음. 미발급·만료·이미 소비·실패 한도에 따른 무효화 포함 |
 | `413`     | `REQUEST_BODY_TOO_LARGE`        | 공통 요청 본문 한도 초과                                                  |
 | `409`     | `EMAIL_ALREADY_EXISTS`          | 기존·탈퇴 계정에 등록된 이메일. 인증번호 발송 후 가입된 경우 포함         |
-| `429`     | `RATE_LIMITED`                  | 이메일별 검증 실패 한도 초과                          |
+| `429`     | `RATE_LIMITED`                  | 서비스 전체 검증 요청 또는 이메일별 검증 실패 한도 초과                          |
 | `503`     | `SERVICE_UNAVAILABLE`           | MySQL 이메일 조회 또는 Redis 처리 실패                                    |
 
 ```http
@@ -195,6 +195,7 @@ Content-Type: application/json
 #### 처리 규칙
 
 - 같은 코드의 동시 검증 요청에서는 한 요청만 성공한다.
+- 모든 검증 요청은 본문 검사·MySQL 조회·이메일별 Redis 키 생성 전에 서비스 전체의 최근 1분 요청 한도를 적용한다. 기본 600회이며 `AUTH_SIGNUP_EMAIL_GLOBAL_VERIFICATION_LIMIT_PER_MINUTE`의 양수로 조정한다. IP·이메일에 의존하지 않고 Auth 직접 호출에도 적용한다. 잘못된 본문도 포함하며, 초과 시 `429 RATE_LIMITED`와 `Retry-After`, Redis 장애·결과 부재 시 `503 SERVICE_UNAVAILABLE`을 반환한다. 한도 초과 시 본문·미디어 타입 오류보다 429를 먼저 반환할 수 있다.
 - 인증번호 검증·소비 전에 계정 이메일을 다시 조회한다. 이미 등록됐거나 조회에 실패하면 코드를 소비하거나 가입 증명값을 발급하지 않는다.
 - 이메일 조회 이후의 동시 가입까지 원자적으로 차단하지는 않으며, 최종 가입의 DB 이메일 고유 제약으로 중복 가입을 거부한다.
 - 코드별 다섯 번째 불일치 시 코드를 무효화한다. 코드 재발급으로 이메일별 누적 실패 한도는 초기화되지 않는다.

@@ -188,7 +188,8 @@ class SignupEmailVerificationControllerTest {
                 .contentType("application/json").content("{" )).andReturn().getResponse();
         assertThat(malformed.getStatus()).isEqualTo(400);
         assertThat(malformed.getContentAsString()).doesNotContain("details");
-        verifyNoInteractions(service);
+        verify(service).countVerificationRequest();
+        org.mockito.Mockito.verifyNoMoreInteractions(service);
     }
 
     @Test
@@ -267,5 +268,22 @@ class SignupEmailVerificationControllerTest {
         verify(service, org.mockito.Mockito.times(2)).sendCode(new Email("user@example.com"));
         verify(service, org.mockito.Mockito.times(2)).verifyCode(new Email("user@example.com"), "123456");
         verify(service, org.mockito.Mockito.times(2)).revokeProof(PROOF);
+    }
+    @Test
+    void globalVerificationGuardRejectsBeforeReadingTheBodyOrCallingVerification() throws Exception {
+        for (Error error : List.of(Error.RATE_LIMITED, Error.SERVICE_UNAVAILABLE)) {
+            doThrow(new EmailVerificationException(error, error == Error.RATE_LIMITED ? 30 : 0))
+                    .when(service).countVerificationRequest();
+            for (String body : List.of("{", "{\"email\":\"user@example.com\",\"code\":\"123456\"}")) {
+                org.mockito.Mockito.clearInvocations(service);
+                var response = mvc.perform(post("/api/auth/signup/email/verify")
+                        .contentType("application/json").content(body)).andReturn().getResponse();
+                assertThat(response.getStatus()).isEqualTo(error == Error.RATE_LIMITED ? 429 : 503);
+                assertThat(JsonPath.<String>read(response.getContentAsString(), "$.errorCode")).isEqualTo(error.name());
+                assertThat(response.getHeader("Retry-After")).isEqualTo(error == Error.RATE_LIMITED ? "30" : null);
+                verify(service).countVerificationRequest();
+                org.mockito.Mockito.verifyNoMoreInteractions(service);
+            }
+        }
     }
 }

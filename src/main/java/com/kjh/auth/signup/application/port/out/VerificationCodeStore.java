@@ -11,6 +11,7 @@ public interface VerificationCodeStore {
 
     void cancel(Email email, String issuanceId);
 
+    long countVerificationRequest(String attemptId);
 
     // Zero consumed the code. Negative values distinguish mismatch and unavailable.
     long verify(Email email, String attemptId, String digest);

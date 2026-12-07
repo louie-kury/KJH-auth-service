@@ -55,6 +55,7 @@ public final class SignupEmailVerificationController {
     @SignupEmailVerifyApiDocumentation
     @PostMapping(path = "/verify")
     public ResponseEntity<?> verify(HttpServletRequest request) {
+        verification.countVerificationRequest();
         Fields fields = validate(bodyReader.read(request), true);
         String proof = verification.verifyCode(fields.email(), fields.code());
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())

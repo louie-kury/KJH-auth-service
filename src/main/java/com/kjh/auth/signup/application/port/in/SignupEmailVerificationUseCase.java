@@ -4,6 +4,7 @@ import com.kjh.auth.account.domain.Email;
 
 public interface SignupEmailVerificationUseCase {
     void sendCode(Email email);
+    void countVerificationRequest();
     String verifyCode(Email email, String code);
     void revokeProof(String proof);
 }

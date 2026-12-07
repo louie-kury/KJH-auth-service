@@ -48,6 +48,7 @@ AUTH-006을 로컬 또는 배포 환경에서 사용하려면 MySQL 8.4.13, Redi
 | `AUTH_SIGNUP_EMAIL_FROM` | Brevo에 등록한 발신 이메일 주소 |
 | `AUTH_SIGNUP_EMAIL_HMAC_KEY` | 무작위 32바이트 이상의 키를 Base64로 인코딩한 값 |
 | `AUTH_SIGNUP_EMAIL_GLOBAL_SEND_LIMIT_PER_MINUTE` | 서비스 전체 분당 발송 한도. 기본값 `100`이며 운영 Brevo 할당량을 기준으로 조정 |
+| `AUTH_SIGNUP_EMAIL_GLOBAL_VERIFICATION_LIMIT_PER_MINUTE` | 서비스 전체 최근 1분 검증 요청 한도. 기본 `600`, 양수만 허용. IP·이메일과 무관하며 본문 검사·MySQL 조회 전에 적용 |
 | `SPRING_DATA_REDIS_HOST`, `SPRING_DATA_REDIS_PORT` | 여러 키를 한 스크립트에서 처리할 수 있는 단일 Redis 쓰기 주 노드의 접속 정보 |
 | `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` | MySQL JDBC URL과 인증 정보 |
 | `BREVO_API_KEY` | Brevo 트랜잭션 메일 API 키 |

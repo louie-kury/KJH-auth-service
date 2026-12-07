@@ -75,6 +75,7 @@ auth:
       brevo-api-key: ${BREVO_API_KEY:}
       hmac-key: ${VERIFICATION_CODE_HMAC_KEY:}
       global-send-limit-per-minute: ${AUTH_SIGNUP_EMAIL_GLOBAL_SEND_LIMIT_PER_MINUTE:100}
+      global-verification-limit-per-minute: ${AUTH_SIGNUP_EMAIL_GLOBAL_VERIFICATION_LIMIT_PER_MINUTE:600}
 ---
 spring:
   config:

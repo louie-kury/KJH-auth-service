@@ -77,6 +77,11 @@ public final class SignupEmailVerificationService implements SignupEmailVerifica
         }
     }
 
+    @Override
+    public void countVerificationRequest() {
+        requireWithinLimit(codes.countVerificationRequest(UUID.randomUUID().toString()));
+    }
+
     public String verifyCode(Email email, String code) {
         requireUnregisteredEmail(email);
         long result = codes.verify(email, UUID.randomUUID().toString(), codeDigest(email, code));

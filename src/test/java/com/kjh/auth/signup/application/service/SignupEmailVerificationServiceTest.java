@@ -147,4 +147,22 @@ class SignupEmailVerificationServiceTest {
         verifyNoInteractions(proofs);
         verify(codes, org.mockito.Mockito.never()).verify(any(), anyString(), anyString());
     }
+    @Test
+    void exhaustedGlobalVerificationQuotaDoesNotReadAccountsOrCreateEmailKeys() {
+        var codes = mock(VerificationCodeStore.class);
+        var proofs = mock(SignupEmailProofStore.class);
+        var sender = mock(VerificationEmailSender.class);
+        var accounts = mock(EmailLookupPort.class);
+        var service = new SignupEmailVerificationService(codes, proofs, sender, accounts,
+                Base64.getEncoder().encodeToString(new byte[32]));
+        when(codes.countVerificationRequest(anyString())).thenReturn(30L);
+        assertThatThrownBy(service::countVerificationRequest)
+                .isInstanceOfSatisfying(EmailVerificationException.class, exception -> {
+                    assertThat(exception.error()).isEqualTo(Error.RATE_LIMITED);
+                    assertThat(exception.retryAfterSeconds()).isEqualTo(30);
+                });
+        verify(codes).countVerificationRequest(anyString());
+        verifyNoMoreInteractions(codes);
+        verifyNoInteractions(proofs, sender, accounts);
+    }
 }

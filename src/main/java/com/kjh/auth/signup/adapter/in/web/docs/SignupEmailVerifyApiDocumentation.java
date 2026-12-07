@@ -91,7 +91,7 @@ import java.lang.annotation.Target;
         ),
         @ApiResponse(
             responseCode = "429",
-            description = "RATE_LIMITED: 이메일별 검증 실패 한도 초과입니다. Retry-After 초 후 다시 시도하세요.",
+            description = "RATE_LIMITED: 서비스 전체 검증 요청 또는 이메일별 검증 실패 한도 초과입니다. Retry-After 초 후 다시 시도하세요.",
             headers = @Header(
                 name = "Retry-After",
                 description = "재시도까지 남은 초. 현재 제한 상태에 따라 달라짐",

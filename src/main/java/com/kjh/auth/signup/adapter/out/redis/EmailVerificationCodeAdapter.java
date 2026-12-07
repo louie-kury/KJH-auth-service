@@ -28,15 +28,19 @@ public final class EmailVerificationCodeAdapter implements VerificationCodeStore
     private static final RedisScript<Long> COMPLETE = script("complete-email-code");
     private static final RedisScript<Long> VERIFY = script("verify-email-code");
 
+    private static final RedisScript<Long> COUNT_VERIFICATION = script("count-verification-request");
+
     private final StringRedisTemplate redis;
     private final String sendsPerMinute;
+    private final String verificationsPerMinute;
 
-    public EmailVerificationCodeAdapter(StringRedisTemplate redis, int sendsPerMinute) {
+    public EmailVerificationCodeAdapter(StringRedisTemplate redis, int sendsPerMinute, int verificationsPerMinute) {
         this.redis = redis;
-        if (sendsPerMinute < 1) {
-            throw new IllegalArgumentException("The email send limit must be positive");
+        if (sendsPerMinute < 1 || verificationsPerMinute < 1) {
+            throw new IllegalArgumentException("The email send and verification limits must be positive");
         }
         this.sendsPerMinute = Integer.toString(sendsPerMinute);
+        this.verificationsPerMinute = Integer.toString(verificationsPerMinute);
     }
 
     @Override
@@ -75,6 +79,11 @@ public final class EmailVerificationCodeAdapter implements VerificationCodeStore
     @Override
     public void cancel(Email email, String issuanceId) {
         complete(email, issuanceId, "");
+    }
+
+    @Override
+    public long countVerificationRequest(String attemptId) {
+        return execute(COUNT_VERIFICATION, List.of(PREFIX + "verify:global"), attemptId, verificationsPerMinute);
     }
 
     @Override
