@@ -57,6 +57,7 @@ logging:
 auth:
   member:
     gateway-url: ${AUTH_MEMBER_GATEWAY_URL:}
+    allow-internal-http: ${AUTH_MEMBER_ALLOW_INTERNAL_HTTP:false}
     service-key: ${AUTH_MEMBER_SERVICE_KEY:}
     retry-enabled: ${AUTH_MEMBER_RETRY_ENABLED:true}
     retry-delay-ms: ${AUTH_MEMBER_RETRY_DELAY_MS:15000}

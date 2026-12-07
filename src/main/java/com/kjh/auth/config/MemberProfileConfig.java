@@ -25,7 +25,8 @@ class MemberProfileConfig {
     @Bean
     GatewayMemberProfileAdapter memberProfileGateway(
             @Value("${auth.member.gateway-url:}") String url,
-            @Value("${auth.member.service-key:}") String key) {
+            @Value("${auth.member.service-key:}") String key,
+            @Value("${auth.member.allow-internal-http:false}") boolean allowInternalHttp) {
         boolean invalidKey = key.length() < 32
                 || key.chars().anyMatch(value -> value < 33 || value > 126 || value == ',');
         if (!key.isEmpty() && invalidKey) {
@@ -36,11 +37,12 @@ class MemberProfileConfig {
             boolean localHttp = "http".equals(uri.getScheme())
                     && ("localhost".equals(uri.getHost()) || "127.0.0.1".equals(uri.getHost())
                             || "[::1]".equals(uri.getHost()));
-            if ((!"https".equals(uri.getScheme()) && !localHttp) || uri.getHost() == null
+            boolean internalHttp = allowInternalHttp && "http".equals(uri.getScheme());
+            if ((!"https".equals(uri.getScheme()) && !localHttp && !internalHttp) || uri.getHost() == null
                     || uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null
                     || !(uri.getPath().isEmpty() || "/".equals(uri.getPath()))) {
                 throw new IllegalArgumentException(
-                        "Use the Nginx HTTPS origin or a loopback HTTP origin for local tests");
+                        "Use an HTTPS origin, loopback HTTP, or explicitly enable the configured internal HTTP origin");
             }
         }
         var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(1))
