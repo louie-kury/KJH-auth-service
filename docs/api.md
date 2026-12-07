@@ -12,7 +12,7 @@
 
 ## 보호자 가입 이메일 인증 (AUTH-006)
 
-요청 본문은 `application/json`이다. 로그인 없이 호출할 수 있다. 직접 접속에서는 실제 연결 IP를 사용하며, Gateway 경유 요청의 IP 처리 기준은 [Gateway 내부 인터페이스](#gateway-내부-인터페이스)를 따른다.
+요청 본문은 `application/json`이다. 로그인 없이 호출할 수 있다. 발송·검증·증명 폐기는 직접 연결 IP와 `X-Client-IP`의 유무·형식·중복에 의존하지 않는다.
 
 ### 공통 응답 형식
 
@@ -66,12 +66,11 @@ Content-Type: application/json
 | HTTP 상태 | 오류 코드                   | 조건                                                   |
 | --------- | --------------------------- | ------------------------------------------------------ |
 | `400`     | `VALIDATION_FAILED`         | 이메일 누락·타입·형식 오류, 잘못된 JSON                |
-| `403`     | `REQUEST_SOURCE_UNTRUSTED`  | 유효한 요청 출처 IP를 확인할 수 없음                   |
 | `413`     | `REQUEST_BODY_TOO_LARGE`    | 공통 요청 본문 한도 초과                               |
 | `409`     | `EMAIL_ALREADY_EXISTS`      | 기존·탈퇴 계정에 등록된 이메일                         |
 | `429`     | `EMAIL_RESEND_COOLDOWN`     | 같은 이메일의 발송 예약·재발송 간격 60초 제한          |
 | `429`     | `EMAIL_SEND_LIMIT_EXCEEDED` | 같은 이메일로 최근 1시간 발송 5회 도달                 |
-| `429`     | `RATE_LIMITED`              | IP·서비스 전체 발송 한도 초과                          |
+| `429`     | `RATE_LIMITED`              | 서비스 전체 발송 한도 초과                          |
 | `503`     | `SERVICE_UNAVAILABLE`       | MySQL 이메일 조회, Brevo HTTP API 또는 Redis 처리 실패 |
 
 ```http
@@ -166,10 +165,9 @@ Cache-Control: no-store
 | `400`     | `VALIDATION_FAILED`             | 필수 필드 누락·타입 오류, 잘못된 JSON, 인증번호 형식 오류                 |
 | `400`     | `VERIFICATION_CODE_MISMATCH`    | 활성 인증번호와 제출한 번호가 불일치                                      |
 | `400`     | `VERIFICATION_CODE_UNAVAILABLE` | 사용 가능한 코드 없음. 미발급·만료·이미 소비·실패 한도에 따른 무효화 포함 |
-| `403`     | `REQUEST_SOURCE_UNTRUSTED`      | 유효한 요청 출처 IP를 확인할 수 없음                                      |
 | `413`     | `REQUEST_BODY_TOO_LARGE`        | 공통 요청 본문 한도 초과                                                  |
 | `409`     | `EMAIL_ALREADY_EXISTS`          | 기존·탈퇴 계정에 등록된 이메일. 인증번호 발송 후 가입된 경우 포함         |
-| `429`     | `RATE_LIMITED`                  | IP별 검증 요청 또는 이메일별 검증 실패 한도 초과                          |
+| `429`     | `RATE_LIMITED`                  | 서비스 전체 검증 요청 또는 이메일별 검증 실패 한도 초과                          |
 | `503`     | `SERVICE_UNAVAILABLE`           | MySQL 이메일 조회 또는 Redis 처리 실패                                    |
 
 ```http
@@ -197,7 +195,8 @@ Content-Type: application/json
 #### 처리 규칙
 
 - 같은 코드의 동시 검증 요청에서는 한 요청만 성공한다.
-- IP별 검증 요청 한도를 먼저 적용하고, 인증번호 검증·소비 전에 계정 이메일을 다시 조회한다. 이미 등록됐거나 조회에 실패하면 코드를 소비하거나 가입 증명값을 발급하지 않는다.
+- 모든 검증 요청은 본문 검사·MySQL 조회·이메일별 Redis 키 생성 전에 서비스 전체의 최근 1분 요청 한도를 적용한다. 기본 600회이며 `AUTH_SIGNUP_EMAIL_GLOBAL_VERIFICATION_LIMIT_PER_MINUTE`의 양수로 조정한다. IP·이메일에 의존하지 않고 Auth 직접 호출에도 적용한다. 잘못된 본문도 포함하며, 초과 시 `429 RATE_LIMITED`와 `Retry-After`, Redis 장애·결과 부재 시 `503 SERVICE_UNAVAILABLE`을 반환한다. 한도 초과 시 본문·미디어 타입 오류보다 429를 먼저 반환할 수 있다.
+- 인증번호 검증·소비 전에 계정 이메일을 다시 조회한다. 이미 등록됐거나 조회에 실패하면 코드를 소비하거나 가입 증명값을 발급하지 않는다.
 - 이메일 조회 이후의 동시 가입까지 원자적으로 차단하지는 않으며, 최종 가입의 DB 이메일 고유 제약으로 중복 가입을 거부한다.
 - 코드별 다섯 번째 불일치 시 코드를 무효화한다. 코드 재발급으로 이메일별 누적 실패 한도는 초기화되지 않는다.
 - 증명값 해시를 키로 이메일과 목적을 Redis에 TTL 10분으로 저장한다.
@@ -211,7 +210,7 @@ Content-Type: application/json
 JSON 본문에 `emailVerificationProof` 문자열을 전달한다. 증명 보유 자체가 폐기 권한이며 이메일은 전달하지 않는다. 성공 응답은 `200 {"code":200,"data":null}`과 `Cache-Control: no-store`다. 이미 소비·만료·폐기됐거나 없는 증명도 같은 응답을 반환한다. 다른 목적의 값은 삭제하지 않는다. 인증번호와 요청 제한 카운터는 변경하지 않는다.
 
 - 누락·비문자열·잘못된 JSON은 `400 VALIDATION_FAILED`, 증명 문자열 형식 오류는 `400 EMAIL_VERIFICATION_PROOF_INVALID`다.
-- 기존 출처 검사와 본문 제한을 적용한다. 출처 오류는 `403 REQUEST_SOURCE_UNTRUSTED`, 본문 초과는 `413 REQUEST_BODY_TOO_LARGE`, 미지원 미디어 타입은 `415 UNSUPPORTED_MEDIA_TYPE`이다.
+- IP 출처 검사는 적용하지 않는다. 본문 초과는 `413 REQUEST_BODY_TOO_LARGE`, 미지원 미디어 타입은 `415 UNSUPPORTED_MEDIA_TYPE`이다.
 - Redis 장애나 결과를 확인할 수 없는 경우 `503 SERVICE_UNAVAILABLE`을 반환한다. 같은 증명으로 폐기를 재시도할 수 있다.
 - 폐기 완료 후 증명을 확인하는 가입은 거부한다. 폐기 전에 이미 증명 확인을 통과한 가입은 완료될 수 있으며, 폐기는 생성된 계정을 취소하지 않는다.
 - 화면은 홈 이동·가입 취소 시 폐기를 요청하고 보관한 증명을 제거한다. 다시 가입할 때 이메일 인증부터 진행한다. 가입 제출 중에는 가입 결과를 먼저 확인하도록 이동·취소를 제한한다. 폐기 요청이 도착하지 않거나 실패하면 서버 증명은 기존 만료시각까지 남을 수 있다.
@@ -219,17 +218,6 @@ JSON 본문에 `emailVerificationProof` 문자열을 전달한다. 증명 보유
 ### 공통 오류 예시와 미지원 미디어 타입
 
 발송·검증에 공통으로 적용한다. 여러 조건이 실패하면 처리 순서에서 먼저 확인한 오류를 반환할 수 있다.
-
-```http
-HTTP/1.1 403 Forbidden
-Content-Type: application/json
-
-{
-  "code": 403,
-  "errorCode": "REQUEST_SOURCE_UNTRUSTED",
-  "message": "요청을 확인할 수 없습니다. 잠시 후 다시 시도해 주세요."
-}
-```
 
 ```http
 HTTP/1.1 503 Service Unavailable
@@ -242,7 +230,7 @@ Content-Type: application/json
 }
 ```
 
-JSON 이외의 요청은 `415 Unsupported Media Type`과 공통 오류 본문을 반환한다. `errorCode`는 `UNSUPPORTED_MEDIA_TYPE`, `message`는 `요청 형식이 올바르지 않습니다. 다시 시도해 주세요.`다. 검증 요청은 IP 제한 확인 후 미디어 타입과 본문을 검사한다.
+JSON 이외의 요청은 `415 Unsupported Media Type`과 공통 오류 본문을 반환한다. `errorCode`는 `UNSUPPORTED_MEDIA_TYPE`, `message`는 `요청 형식이 올바르지 않습니다. 다시 시도해 주세요.`다. 발송·검증·증명 폐기는 미디어 타입과 본문 제한을 검사한다.
 
 ## 아이디 중복 확인 (AUTH-012)
 
@@ -382,7 +370,7 @@ JSON 이외의 요청은 `415 Unsupported Media Type`과 공통 오류 본문을
 
 ### Member 호출 자격과 설정 (#40)
 
-Auth는 `AUTH_MEMBER_GATEWAY_URL`의 Nginx HTTPS origin으로 호출한다. 로컬 루프백 주소만 HTTP를 허용하며 redirect를 따라가지 않는다. 전용 `AUTH_MEMBER_SERVICE_KEY`를 `X-Auth-Service-Key` 하나에 담는다. 공백·쉼표 없는 출력 가능한 ASCII 32바이트 이상이며 Gateway의 `GATEWAY_AUTH_SERVICE_KEY`와 일치해야 한다. 다른 용도의 키와 분리한다. 값·JWT를 로그에 남기지 않는다.
+Auth는 `AUTH_MEMBER_GATEWAY_URL`의 Gateway origin으로 호출한다. 기본적으로 HTTPS와 로컬 루프백 HTTP를 허용한다. `AUTH_MEMBER_ALLOW_INTERNAL_HTTP`는 기본 `false`이며, `true`일 때 명시한 Docker 내부 Gateway origin의 HTTP도 허용한다. 경로·userinfo·query·fragment가 있는 origin과 redirect는 허용하지 않는다. HTTP 서비스 키는 암호화되지 않으므로 격리된 Docker 네트워크를 전제로 한다. 전용 `AUTH_MEMBER_SERVICE_KEY`를 `X-Auth-Service-Key` 하나에 담는다. 공백·쉼표 없는 출력 가능한 ASCII 32바이트 이상이며 Gateway의 `GATEWAY_AUTH_SERVICE_KEY`와 일치해야 한다. 다른 용도의 키와 분리한다. 값·JWT를 로그에 남기지 않는다.
 
 - 생성: `POST /member-service/api/internal/profiles/{accountId}`, 본문 `{"nickname":"초코보호자"}`.
 - 중복 조회: `GET /member-service/api/internal/nicknames/availability?nickname=Hello`.
@@ -444,7 +432,7 @@ Refresh Token의 Redis 저장이 확인되지 않으면 503을 반환하고 토�
 - 개발·운영 모두에서 로그인 신뢰 피어·클라이언트 IP 검증과 IP별 요청 횟수 제한을 적용하지 않는다. IP별 반복 로그인 시도 방어가 없어지는 점을 인지하고 결정한 정책이다.
 - Auth 로그인은 BFF 전용 헤더나 `X-Client-IP` 없이 처리한다. 피어 주소와 전달 IP 헤더의 누락·오류·중복은 로그인 결과에 영향을 주지 않으며, 해당 값을 신원 확인이나 로그인 한도 계산에 사용하지 않는다. 로그인 전용 403·429 응답은 제거한다.
 - `AUTH_LOGIN_TRUSTED_PEERS`는 더 이상 사용하지 않는다. 로그인·JWKS 활성화와 JWT 설정, 계정·비밀번호 검증, 토큰 발급·저장 장애 처리는 유지한다.
-- 별도 계정별 제한과 AUTH-006 가입 이메일 인증의 신뢰 Gateway·IP 처리·제한은 이번 변경 대상이 아니다.
+- 별도 계정별 로그인 제한은 후속 목표다. AUTH-006 이메일 인증의 현재 IP 정책은 [Gateway 내부 인터페이스](#gateway-내부-인터페이스)를 따른다.
 - Auth 직접 호출과 Gateway 경유 호출을 구분한다. Gateway의 기존 BFF 전용 제한은 이번 Auth 변경에 포함하지 않으므로 Swagger·Postman의 Gateway 직접 로그인 허용은 별도 변경·검증이 필요하다.
 
 ### 공개 서명 키 조회
@@ -457,10 +445,7 @@ JWT 설정을 활성화하면 `200 OK` 응답 본문에 표준 JWKS 객체인 `{
 
 보호 요청(AUTH-002)의 내부 인터페이스는 [아키텍처](architecture.md)와 [보안 정책](security.md)에 정의된 경계를 따른다. 사용자 ID의 전달 필드와 값 형식은 인터페이스가 확정되면 이 문서에 명시한다.
 
-AUTH-006의 클라이언트 IP는 접속 경로에 따라 처리한다.
-
-- **신뢰된 Gateway 경유:** 목표 구성에서 Gateway는 BFF를 인증하고 확인된 클라이언트 IP 리터럴 하나로 `X-Client-IP`를 다시 설정한다. Auth Service는 신뢰 대상으로 설정된 직접 연결 Gateway 피어에서 온 요청에 한해 이 값을 사용한다. 헤더가 없거나 잘못되면 403으로 거부한다. BFF 인증과 IP 전달은 Gateway의 후속 구현이다.
-- **그 외 직접 요청:** 전달된 IP 헤더를 무시하고 실제 연결 IP를 사용한다. Gateway가 설정되지 않아도 직접 요청할 수 있다.
+AUTH-006 이메일 인증번호 발송·검증·증명 폐기는 `X-Client-IP`와 직접 연결 IP를 사용하지 않는다. 신뢰 Gateway 설정과 IP별 발송·검증 제한은 제거했다. 헤더 누락·변조·중복과 피어 주소는 처리 결과에 영향을 주지 않는다. 이메일별·전체 발송 제한, 코드 시도 제한·만료·HMAC과 증명 보호는 유지한다. 외부 Gateway/BFF의 호출 제한은 이 Auth 변경과 별개다.
 
 ## 세션 연동의 합의된 원칙
 

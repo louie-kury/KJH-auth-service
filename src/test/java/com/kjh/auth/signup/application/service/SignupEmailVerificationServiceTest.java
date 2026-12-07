@@ -93,7 +93,7 @@ class SignupEmailVerificationServiceTest {
                 Base64.getEncoder().encodeToString(new byte[32]));
         when(codes.activate(eq(email), anyString(), anyString())).thenReturn(true);
 
-        service.sendCode(email, "192.0.2.1");
+        service.sendCode(email);
         String proof = service.verifyCode(email, "123456");
 
         verify(sender).send(eq(email), anyString());
@@ -117,7 +117,7 @@ class SignupEmailVerificationServiceTest {
                 when(accounts.exists(email)).thenThrow(new EmailVerificationException(error));
             }
 
-            assertThatThrownBy(() -> service.sendCode(email, "192.0.2.1"))
+            assertThatThrownBy(() -> service.sendCode(email))
                     .isInstanceOfSatisfying(EmailVerificationException.class,
                             exception -> assertThat(exception.error()).isEqualTo(error));
             assertThatThrownBy(() -> service.verifyCode(email, "123456"))
@@ -139,12 +139,30 @@ class SignupEmailVerificationServiceTest {
         when(accounts.exists(email)).thenReturn(false, true);
         when(codes.activate(eq(email), anyString(), anyString())).thenReturn(true);
 
-        service.sendCode(email, "192.0.2.1");
+        service.sendCode(email);
 
         assertThatThrownBy(() -> service.verifyCode(email, "123456"))
                 .isInstanceOfSatisfying(EmailVerificationException.class,
                         exception -> assertThat(exception.error()).isEqualTo(Error.EMAIL_ALREADY_EXISTS));
         verifyNoInteractions(proofs);
         verify(codes, org.mockito.Mockito.never()).verify(any(), anyString(), anyString());
+    }
+    @Test
+    void exhaustedGlobalVerificationQuotaDoesNotReadAccountsOrCreateEmailKeys() {
+        var codes = mock(VerificationCodeStore.class);
+        var proofs = mock(SignupEmailProofStore.class);
+        var sender = mock(VerificationEmailSender.class);
+        var accounts = mock(EmailLookupPort.class);
+        var service = new SignupEmailVerificationService(codes, proofs, sender, accounts,
+                Base64.getEncoder().encodeToString(new byte[32]));
+        when(codes.countVerificationRequest(anyString())).thenReturn(30L);
+        assertThatThrownBy(service::countVerificationRequest)
+                .isInstanceOfSatisfying(EmailVerificationException.class, exception -> {
+                    assertThat(exception.error()).isEqualTo(Error.RATE_LIMITED);
+                    assertThat(exception.retryAfterSeconds()).isEqualTo(30);
+                });
+        verify(codes).countVerificationRequest(anyString());
+        verifyNoMoreInteractions(codes);
+        verifyNoInteractions(proofs, sender, accounts);
     }
 }

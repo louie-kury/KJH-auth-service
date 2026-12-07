@@ -8,7 +8,6 @@ public enum EmailVerificationErrorCode {
     EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 사용 중인 이메일입니다. 다른 이메일을 입력해 주세요."),
     VALIDATION_FAILED(HttpStatus.BAD_REQUEST, "입력한 정보를 다시 확인해 주세요."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "요청 형식이 올바르지 않습니다. 다시 시도해 주세요."),
-    REQUEST_SOURCE_UNTRUSTED(HttpStatus.FORBIDDEN, "요청을 확인할 수 없습니다. 잠시 후 다시 시도해 주세요."),
     VERIFICATION_CODE_MISMATCH(HttpStatus.BAD_REQUEST, "인증번호가 일치하지 않습니다. 확인 후 다시 입력해 주세요."),
     VERIFICATION_CODE_UNAVAILABLE(HttpStatus.BAD_REQUEST,
             "사용할 수 없는 인증번호입니다. 인증번호를 다시 요청해 주세요."),

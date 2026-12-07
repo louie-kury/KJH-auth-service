@@ -39,7 +39,7 @@ class SignupEmailVerificationControllerTest {
     void setUp() {
         service = mock(SignupEmailVerificationUseCase.class);
         mvc = MockMvcBuilders.standaloneSetup(new SignupEmailVerificationController(
-                service, JsonMapper.builder().build(), ""))
+                service, JsonMapper.builder().build()))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
     }
 
@@ -97,13 +97,7 @@ class SignupEmailVerificationControllerTest {
     }
 
     @Test
-    void revocationRejectsUntrustedSourcesAndInvalidBodiesBeforeCallingService() throws Exception {
-        var untrusted = mvc.perform(post(REVOKE_PATH).with(request -> {
-                    request.setRemoteAddr("invalid-peer");
-                    return request;
-                }).contentType("application/json").content("{}"))
-                .andReturn().getResponse();
-        assertThat(untrusted.getStatus()).isEqualTo(403);
+    void revocationRejectsInvalidBodiesBeforeCallingService() throws Exception {
         var malformed = mvc.perform(post(REVOKE_PATH).contentType("application/json").content("[]"))
                 .andReturn().getResponse();
         assertThat(malformed.getStatus()).isEqualTo(400);
@@ -119,7 +113,7 @@ class SignupEmailVerificationControllerTest {
     @Test
     void returnsDuplicateAndUnavailableErrorsForBothActions() throws Exception {
         for (Error error : List.of(Error.EMAIL_ALREADY_EXISTS, Error.SERVICE_UNAVAILABLE)) {
-            doThrow(new EmailVerificationException(error)).when(service).sendCode(any(), anyString());
+            doThrow(new EmailVerificationException(error)).when(service).sendCode(any());
             doThrow(new EmailVerificationException(error)).when(service).verifyCode(any(), anyString());
             for (String action : List.of("code", "verify")) {
                 var response = mvc.perform(post("/api/auth/signup/email/" + action)
@@ -194,12 +188,13 @@ class SignupEmailVerificationControllerTest {
                 .contentType("application/json").content("{" )).andReturn().getResponse();
         assertThat(malformed.getStatus()).isEqualTo(400);
         assertThat(malformed.getContentAsString()).doesNotContain("details");
-        verify(service).countVerificationRequest(anyString());
+        verify(service).countVerificationRequest();
+        org.mockito.Mockito.verifyNoMoreInteractions(service);
     }
 
     @Test
     void returnsBusinessErrorsAndRetryHeader() throws Exception {
-        doThrow(new EmailVerificationException(Error.RATE_LIMITED, 60)).when(service).sendCode(any(), anyString());
+        doThrow(new EmailVerificationException(Error.RATE_LIMITED, 60)).when(service).sendCode(any());
         var response = mvc.perform(post("/api/auth/signup/email/code")
                 .contentType("application/json").content("{\"email\":\"user@example.com\"}"))
                 .andReturn().getResponse();
@@ -225,7 +220,7 @@ class SignupEmailVerificationControllerTest {
     @Test
     void unexpectedFailureReturnsSafeCommonError() throws Exception {
         doThrow(new IllegalStateException("sensitive internal detail"))
-                .when(service).sendCode(any(), anyString());
+                .when(service).sendCode(any());
         var response = mvc.perform(post("/api/auth/signup/email/code")
                 .contentType("application/json").content("{\"email\":\"user@example.com\"}"))
                 .andReturn().getResponse();
@@ -239,7 +234,7 @@ class SignupEmailVerificationControllerTest {
     @Test
     void explainsEachEmailSendPolicyAndPreservesRetryAfter() throws Exception {
         for (Error error : List.of(Error.EMAIL_RESEND_COOLDOWN, Error.EMAIL_SEND_LIMIT_EXCEEDED)) {
-            doThrow(new EmailVerificationException(error, 60)).when(service).sendCode(any(), anyString());
+            doThrow(new EmailVerificationException(error, 60)).when(service).sendCode(any());
             var response = mvc.perform(post("/api/auth/signup/email/code")
                     .contentType("application/json").content("{\"email\":\"user@example.com\"}"))
                     .andReturn().getResponse();
@@ -252,6 +247,43 @@ class SignupEmailVerificationControllerTest {
                     : "이메일별 인증번호 발송은 최근 1시간에 최대 5회까지 가능합니다.";
             assertThat(JsonPath.<String>read(response.getContentAsString(), "$.message"))
                     .isEqualTo(expectedMessage);
+        }
+    }
+    @Test
+    void allActionsIgnoreMissingMalformedAndDuplicateIpHeadersAndRemoteAddresses() throws Exception {
+        when(service.verifyCode(new Email("user@example.com"), "123456")).thenReturn(PROOF);
+        for (String path : List.of("code", "verify", "proof/revoke")) {
+            for (boolean includeHeaders : List.of(false, true)) {
+                var request = post("/api/auth/signup/email/" + path)
+                        .with(peer -> { peer.setRemoteAddr("invalid-peer"); return peer; })
+                        .contentType("application/json")
+                        .content("{\"email\":\"user@example.com\",\"code\":\"123456\",\"emailVerificationProof\":\"" + PROOF + "\"}");
+                if (includeHeaders) {
+                    request.header("X-Client-IP", "forged-address", "192.0.2.1");
+                }
+                assertThat(mvc.perform(request).andReturn().getResponse().getStatus())
+                        .isEqualTo(path.equals("code") ? 202 : 200);
+            }
+        }
+        verify(service, org.mockito.Mockito.times(2)).sendCode(new Email("user@example.com"));
+        verify(service, org.mockito.Mockito.times(2)).verifyCode(new Email("user@example.com"), "123456");
+        verify(service, org.mockito.Mockito.times(2)).revokeProof(PROOF);
+    }
+    @Test
+    void globalVerificationGuardRejectsBeforeReadingTheBodyOrCallingVerification() throws Exception {
+        for (Error error : List.of(Error.RATE_LIMITED, Error.SERVICE_UNAVAILABLE)) {
+            doThrow(new EmailVerificationException(error, error == Error.RATE_LIMITED ? 30 : 0))
+                    .when(service).countVerificationRequest();
+            for (String body : List.of("{", "{\"email\":\"user@example.com\",\"code\":\"123456\"}")) {
+                org.mockito.Mockito.clearInvocations(service);
+                var response = mvc.perform(post("/api/auth/signup/email/verify")
+                        .contentType("application/json").content(body)).andReturn().getResponse();
+                assertThat(response.getStatus()).isEqualTo(error == Error.RATE_LIMITED ? 429 : 503);
+                assertThat(JsonPath.<String>read(response.getContentAsString(), "$.errorCode")).isEqualTo(error.name());
+                assertThat(response.getHeader("Retry-After")).isEqualTo(error == Error.RATE_LIMITED ? "30" : null);
+                verify(service).countVerificationRequest();
+                org.mockito.Mockito.verifyNoMoreInteractions(service);
+            }
         }
     }
 }

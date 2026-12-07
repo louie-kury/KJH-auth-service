@@ -27,25 +27,28 @@ public final class EmailVerificationCodeAdapter implements VerificationCodeStore
             new ClassPathResource("redis/reserve-email-code.lua"), List.class);
     private static final RedisScript<Long> COMPLETE = script("complete-email-code");
     private static final RedisScript<Long> VERIFY = script("verify-email-code");
+
     private static final RedisScript<Long> COUNT_VERIFICATION = script("count-verification-request");
 
     private final StringRedisTemplate redis;
     private final String sendsPerMinute;
+    private final String verificationsPerMinute;
 
-    public EmailVerificationCodeAdapter(StringRedisTemplate redis, int sendsPerMinute) {
+    public EmailVerificationCodeAdapter(StringRedisTemplate redis, int sendsPerMinute, int verificationsPerMinute) {
         this.redis = redis;
-        if (sendsPerMinute < 1) {
-            throw new IllegalArgumentException("The email send limit must be positive");
+        if (sendsPerMinute < 1 || verificationsPerMinute < 1) {
+            throw new IllegalArgumentException("The email send and verification limits must be positive");
         }
         this.sendsPerMinute = Integer.toString(sendsPerMinute);
+        this.verificationsPerMinute = Integer.toString(verificationsPerMinute);
     }
 
     @Override
-    public long reserve(Email email, String clientIp, String issuanceId, String digest) {
+    public long reserve(Email email, String issuanceId, String digest) {
         String emailId = emailId(email);
         List<?> result = execute(RESERVE, List.of(
                 PREFIX + "pending:" + emailId, PREFIX + "cooldown:" + emailId,
-                PREFIX + "send:email:" + emailId, PREFIX + "send:ip:" + clientIp,
+                PREFIX + "send:email:" + emailId,
                 PREFIX + "send:global", PREFIX + "code:" + emailId), issuanceId, sendsPerMinute, digest);
         if (result.size() != 2 || !(result.get(0) instanceof Number wait)) {
             LOGGER.warn("Signup email verification Redis reservation returned an invalid result");
@@ -79,8 +82,8 @@ public final class EmailVerificationCodeAdapter implements VerificationCodeStore
     }
 
     @Override
-    public long countVerificationRequest(String clientIp, String attemptId) {
-        return execute(COUNT_VERIFICATION, List.of(PREFIX + "verify:ip:" + clientIp), attemptId);
+    public long countVerificationRequest(String attemptId) {
+        return execute(COUNT_VERIFICATION, List.of(PREFIX + "verify:global"), attemptId, verificationsPerMinute);
     }
 
     @Override

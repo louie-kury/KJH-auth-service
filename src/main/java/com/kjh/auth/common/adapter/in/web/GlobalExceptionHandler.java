@@ -43,11 +43,6 @@ public class GlobalExceptionHandler {
                 new ErrorResponse(413, "REQUEST_BODY_TOO_LARGE", "요청 내용이 너무 깁니다. 내용을 줄여 다시 시도해 주세요.", null));
     }
 
-    @ExceptionHandler(UntrustedSourceException.class)
-    public ResponseEntity<ErrorResponse> untrustedSource() {
-        return error(EmailVerificationErrorCode.REQUEST_SOURCE_UNTRUSTED, null, 0);
-    }
-
     @ExceptionHandler(EmailVerificationException.class)
     public ResponseEntity<ErrorResponse> verificationError(EmailVerificationException exception) {
         return error(EmailVerificationErrorCode.from(exception.error()), null, exception.retryAfterSeconds());

@@ -57,6 +57,7 @@ logging:
 auth:
   member:
     gateway-url: ${AUTH_MEMBER_GATEWAY_URL:}
+    allow-internal-http: ${AUTH_MEMBER_ALLOW_INTERNAL_HTTP:false}
     service-key: ${AUTH_MEMBER_SERVICE_KEY:}
     retry-enabled: ${AUTH_MEMBER_RETRY_ENABLED:true}
     retry-delay-ms: ${AUTH_MEMBER_RETRY_DELAY_MS:15000}
@@ -73,8 +74,8 @@ auth:
       from: ${BREVO_SENDER_EMAIL:}
       brevo-api-key: ${BREVO_API_KEY:}
       hmac-key: ${VERIFICATION_CODE_HMAC_KEY:}
-      trusted-gateway: ${AUTH_SIGNUP_EMAIL_TRUSTED_GATEWAY:}
       global-send-limit-per-minute: ${AUTH_SIGNUP_EMAIL_GLOBAL_SEND_LIMIT_PER_MINUTE:100}
+      global-verification-limit-per-minute: ${AUTH_SIGNUP_EMAIL_GLOBAL_VERIFICATION_LIMIT_PER_MINUTE:600}
 ---
 spring:
   config:

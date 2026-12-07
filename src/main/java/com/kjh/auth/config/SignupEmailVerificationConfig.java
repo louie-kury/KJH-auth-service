@@ -42,8 +42,10 @@ class SignupEmailVerificationConfig {
     SignupEmailVerificationService signupEmailVerificationService(StringRedisTemplate redis, EmailLookupPort emails,
             VerificationEmailSender sender,
             @Value("${auth.signup.email.hmac-key}") String hmacKey,
-            @Value("${auth.signup.email.global-send-limit-per-minute:100}") int globalSendLimit) {
-        return new SignupEmailVerificationService(new EmailVerificationCodeAdapter(redis, globalSendLimit),
+            @Value("${auth.signup.email.global-send-limit-per-minute:100}") int globalSendLimit,
+            @Value("${auth.signup.email.global-verification-limit-per-minute:600}") int globalVerificationLimit) {
+        return new SignupEmailVerificationService(
+                new EmailVerificationCodeAdapter(redis, globalSendLimit, globalVerificationLimit),
                 new SignupEmailProofAdapter(redis), sender, emails, hmacKey);
     }
 }

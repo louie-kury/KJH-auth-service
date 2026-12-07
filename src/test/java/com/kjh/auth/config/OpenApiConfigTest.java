@@ -175,7 +175,7 @@ class OpenApiConfigTest {
                     }
                     for (String action : List.of("code", "verify")) {
                         String operation = "$.paths['/api/auth/signup/email/" + action + "'].post";
-                        documentation.andExpect(jsonPath(operation + ".parameters[?(@.name == 'X-Client-IP')]").exists())
+                        documentation.andExpect(jsonPath(operation + ".parameters").doesNotExist())
                                 .andExpect(jsonPath(operation + ".responses['429'].headers['Retry-After']").exists())
                                 .andExpect(jsonPath(operation + ".responses['409'].content['application/json'].example.errorCode")
                                         .value("EMAIL_ALREADY_EXISTS"));
@@ -306,15 +306,13 @@ class OpenApiConfigTest {
                     }
                     for (String path : List.of("/api/auth/signup/email/code",
                             "/api/auth/signup/email/verify", "/api/auth/signup/email/proof/revoke")) {
-                        documentation.andExpect(jsonPath("$.paths['" + path + "'].post.responses['403']['$ref']")
-                                .value("#/components/responses/RequestSourceUntrusted"));
+                        documentation.andExpect(jsonPath("$.paths['" + path + "'].post.responses['403']").doesNotExist())
+                                .andExpect(jsonPath("$.paths['" + path + "'].post.parameters").doesNotExist());
                     }
                     documentation.andExpect(jsonPath("$.paths['/.well-known/jwks.json'].get.responses['500']['$ref']")
                             .value("#/components/responses/InternalServerError"));
 
                     var examples = Map.of(
-                            "RequestSourceUntrusted", Map.of("code", 403, "errorCode", "REQUEST_SOURCE_UNTRUSTED",
-                                    "message", "요청을 확인할 수 없습니다. 잠시 후 다시 시도해 주세요."),
                             "RequestBodyTooLarge", Map.of("code", 413, "errorCode", "REQUEST_BODY_TOO_LARGE",
                                     "message", "요청 내용이 너무 깁니다. 내용을 줄여 다시 시도해 주세요."),
                             "UnsupportedMediaType", Map.of("code", 415, "errorCode", "UNSUPPORTED_MEDIA_TYPE",

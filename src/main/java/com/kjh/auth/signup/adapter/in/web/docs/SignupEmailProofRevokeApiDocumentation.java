@@ -3,8 +3,6 @@ package com.kjh.auth.signup.adapter.in.web.docs;
 import com.kjh.auth.common.adapter.in.web.dto.AuthApiSchemas;
 import com.kjh.auth.common.adapter.in.web.dto.ErrorResponse;
 import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.Parameter;
-import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
@@ -24,15 +22,6 @@ import java.lang.annotation.Target;
     description = "로그인 없이 emailVerificationProof를 전달해 가입 증명을 폐기합니다. 가입 취소나 화면 이탈 시 호출하고 보관한 증명을 삭제하세요. "
         + "이미 사용·만료·폐기됐거나 없는 증명도 200을 반환합니다. 다른 목적의 증명과 인증번호는 변경하지 않습니다. "
         + "폐기 전에 증명 확인을 통과한 가입은 완료될 수 있으므로 가입 제출 중에는 결과를 먼저 확인하세요.",
-    parameters = @Parameter(
-        name = "X-Client-IP",
-        in = ParameterIn.HEADER,
-        description = "신뢰 Gateway 피어에서 호출할 때 필수인 단일 IPv4 또는 IPv6 리터럴. 직접 연결은 실제 연결 IP 사용",
-        schema = @Schema(
-            type = "string",
-            example = "192.0.2.1"
-        )
-    ),
     requestBody = @RequestBody(
         required = true,
         content = @Content(
@@ -80,10 +69,6 @@ import java.lang.annotation.Target;
                     """
                 )
             )
-        ),
-        @ApiResponse(
-            responseCode = "403",
-            ref = "#/components/responses/RequestSourceUntrusted"
         ),
         @ApiResponse(
             responseCode = "503",

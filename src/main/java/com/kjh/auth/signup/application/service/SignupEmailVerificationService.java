@@ -49,7 +49,7 @@ public final class SignupEmailVerificationService implements SignupEmailVerifica
         }
     }
 
-    public void sendCode(Email email, String clientIp) {
+    public void sendCode(Email email) {
         requireUnregisteredEmail(email);
         String issuanceId = UUID.randomUUID().toString();
         String code;
@@ -58,7 +58,7 @@ public final class SignupEmailVerificationService implements SignupEmailVerifica
         do {
             code = String.format(Locale.ROOT, "%06d", random.nextInt(1_000_000));
             digest = codeDigest(email, code);
-            reservation = codes.reserve(email, clientIp, issuanceId, digest);
+            reservation = codes.reserve(email, issuanceId, digest);
         } while (reservation < 0);
         requireWithinLimit(reservation);
 
@@ -77,8 +77,9 @@ public final class SignupEmailVerificationService implements SignupEmailVerifica
         }
     }
 
-    public void countVerificationRequest(String clientIp) {
-        requireWithinLimit(codes.countVerificationRequest(clientIp, UUID.randomUUID().toString()));
+    @Override
+    public void countVerificationRequest() {
+        requireWithinLimit(codes.countVerificationRequest(UUID.randomUUID().toString()));
     }
 
     public String verifyCode(Email email, String code) {
