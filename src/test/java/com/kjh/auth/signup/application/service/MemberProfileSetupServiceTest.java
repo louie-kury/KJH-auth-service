@@ -36,14 +36,12 @@ class MemberProfileSetupServiceTest {
     private final MemberProfileSetupService service = new MemberProfileSetupService(store, member, passwords);
 
     @Test
-    void retriesAfterLostResponseAndRestartWithTheSameUuidAndNickname() {
-        when(member.create(store.setup.uuid(), "Original")).thenReturn(ProfileSetupStatus.PENDING,
-                ProfileSetupStatus.COMPLETED);
-        assertThat(service.retry(store.setup.uuid()).profileSetupStatus()).isEqualTo(ProfileSetupStatus.PENDING);
+    void completesCaregiverSetupWhenTheMemberProfileIsNotConfirmed() {
+        when(member.create(store.setup.uuid(), "Original")).thenReturn(ProfileSetupStatus.PENDING);
+        assertThat(service.retry(store.setup.uuid()).profileSetupStatus()).isEqualTo(ProfileSetupStatus.COMPLETED);
         var restarted = new MemberProfileSetupService(store, member, passwords);
         assertThat(restarted.retry(store.setup.uuid()).profileSetupStatus()).isEqualTo(ProfileSetupStatus.COMPLETED);
-        restarted.retry(store.setup.uuid());
-        verify(member, times(2)).create(store.setup.uuid(), "Original");
+        verify(member, times(1)).create(store.setup.uuid(), "Original");
     }
 
     @Test

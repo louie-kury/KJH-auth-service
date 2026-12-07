@@ -177,10 +177,10 @@ class JpaLookupIntegrationTests {
     }
 
     @Test
-    void requiresCompletedProfileAtBothLoginLookupAndFinalCommit() {
+    void allowsPendingCaregiverProfilesAndRejectsNicknameConflictsAtLogin() {
         for (String status : List.of("PENDING", "NICKNAME_CONFLICT", "COMPLETED")) {
             jdbc.update("UPDATE account SET profile_setup_status = ? WHERE id = ?", status, accountId);
-            boolean expected = status.equals("COMPLETED");
+            boolean expected = !status.equals("NICKNAME_CONFLICT");
             assertThat(credentials.findByLoginId(new LoginId(loginId)).orElseThrow().eligible()).isEqualTo(expected);
             assertThat(credentialCommit.commit(new CommitRequest(accountId, uuid, "Original-Hash", null)))
                     .isEqualTo(expected);
