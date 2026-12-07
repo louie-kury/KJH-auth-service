@@ -1,5 +1,5 @@
 ﻿param(
-    [Parameter(Mandatory = $true)][string]$RuntimeFile,
+    [string]$RuntimeFile = '',
     [Parameter(Mandatory = $true)][string]$KeyDir
 )
 
@@ -16,8 +16,17 @@ function Read-EnvValue([string]$Path, [string]$Name) {
     return ''
 }
 
-$enabled = (Read-EnvValue $RuntimeFile 'AUTH_LOGIN_JWT_ENABLED') -eq 'true'
-$activeKid = Read-EnvValue $RuntimeFile 'AUTH_LOGIN_JWT_ACTIVE_KID'
+function Get-Setting([string]$Name) {
+    $fromEnv = [Environment]::GetEnvironmentVariable($Name)
+    if (-not [string]::IsNullOrWhiteSpace($fromEnv)) { return $fromEnv }
+    if (-not [string]::IsNullOrWhiteSpace($RuntimeFile) -and (Test-Path -LiteralPath $RuntimeFile)) {
+        return Read-EnvValue $RuntimeFile $Name
+    }
+    return ''
+}
+
+$enabled = (Get-Setting 'AUTH_LOGIN_JWT_ENABLED') -eq 'true'
+$activeKid = Get-Setting 'AUTH_LOGIN_JWT_ACTIVE_KID'
 $privateKey = [Environment]::GetEnvironmentVariable('JWT_PRIVATE_KEY_PEM')
 $publicJwks = [Environment]::GetEnvironmentVariable('JWT_PUBLIC_JWKS')
 $hasPrivateKey = -not [string]::IsNullOrWhiteSpace($privateKey)
