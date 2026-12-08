@@ -28,13 +28,15 @@ docker compose --env-file .env -f deploy/service.yml up
 
 `.env` 는 커밋하지 않습니다. yml 에 `:-기본값` 이 있는 키는 `.env` 와 Actions 변수가 모두 없으면 그 기본값을 씁니다. `:?` 인 키는 값이 없으면 배포가 멈춥니다.
 
-이 서비스의 변수는 `SPRING_PROFILES_ACTIVE` 입니다. 비밀값으로 채우는 이름은 `DATA_SERVER_HOST`, `MYSQL_PORT`, `REDIS_PORT`, `REDIS_PASSWORD`, `JWT_SECRET`, `INTERNAL_AUTH_SECRET`, `REMOTE_DB_USER`, `REMOTE_DB_PASSWORD`, `BREVO_SENDER_EMAIL`, `BREVO_API_KEY`, `VERIFICATION_CODE_HMAC_KEY` 입니다. 비어 있어도 되는 값은 `BREVO_SENDER_EMAIL`, `BREVO_API_KEY`, `VERIFICATION_CODE_HMAC_KEY` 입니다.
+DB는 `MYSQL_URL`·`MYSQL_USERNAME`·`MYSQL_PASSWORD`, Redis는 `REDIS_HOST`·`REDIS_PORT`·`REDIS_PASSWORD`로 연결합니다. `DATA_SERVER_HOST`·`REMOTE_DB_*`·`JWT_SECRET`·`INTERNAL_AUTH_SECRET`은 Auth 배포 입력에서 제거했습니다. `AUTH_GATEWAY_SHARED_SECRET`·DB/Redis 비밀번호·메일 API 키·인증코드 HMAC 키는 Secrets로, 주소·불리언·숫자 정책은 Variables로 등록합니다.
+
+Gateway 호출은 `GATEWAY_URL`·`ALLOW_HTTP`·`AUTH_GATEWAY_SHARED_SECRET`을 전달합니다. `ALLOW_HTTP=true`는 HTTP와 HTTPS를 모두 허용하며 실제 프로토콜은 URL이 결정합니다. HTTP는 격리된 내부 네트워크에서만 사용합니다. `MEMBER_PROFILE_CREATION_RETRY_ENABLED`·`MEMBER_PROFILE_CREATION_RETRY_DELAY_MS`와 `AUTH_SIGNUP_EMAIL_CODE_SEND_GLOBAL_LIMIT_PER_MINUTE`·`AUTH_SIGNUP_EMAIL_CODE_VERIFICATION_GLOBAL_LIMIT_PER_MINUTE`도 워크플로와 Compose에서 같은 이름으로 전달합니다.
 
 배포는 이 저장소의 `deploy/service.yml` 만 사용하고, 네트워크 `louiekury-network` 에 붙습니다. 프로젝트 이름은 `deploy-service` 입니다. 바꾸려면 변수 `COMPOSE_PROJECT_NAME`, `DOCKER_NETWORK` 를 둡니다.
 
 ## JWT 키
 
-Environment `dev`와 `prod`의 Secrets에 각각 `AUTH_LOGIN_JWT_PRIVATE_KEY_PEM`과 `AUTH_LOGIN_JWT_PUBLIC_JWKS`를 등록합니다. PEM은 실제 줄바꿈을 포함한 PKCS#8 RSA 개인키 원문이고, JWKS는 대응하는 공개키 JSON 원문입니다. 개발·운영 키는 분리하고 기존 `AUTH_DEV_JWT_*` 입력과 파일 경로 입력은 사용하지 않습니다.
+Environment `dev`의 기존 Secrets `AUTH_DEV_JWT_PRIVATE_KEY_PEM`·`AUTH_DEV_JWT_PUBLIC_JWKS`를 개발 워크플로가 공통 컨테이너 입력 `AUTH_LOGIN_JWT_PRIVATE_KEY_PEM`·`AUTH_LOGIN_JWT_PUBLIC_JWKS`로 매핑합니다. 운영 Environment `prod`에는 공통 이름의 Secrets로 별도 운영 키를 등록합니다. PEM은 실제 줄바꿈을 포함한 PKCS#8 RSA 개인키 원문이고 JWKS는 대응하는 공개키 JSON 원문입니다. 개발·운영 키는 분리하며 파일 경로 입력은 지원하지 않습니다.
 
 워크플로가 Secrets를 Compose에 전달하고 Auth가 시작 시 내용과 키 대응·kid를 검증합니다. 환경변수에 개인키가 포함되므로 Docker 조회 권한을 제한하고 전체 환경변수·Compose 설정·키 내용을 출력하지 않습니다. 운영 SSH 전송용 환경 파일은 권한을 제한하고 실제 줄바꿈과 특수문자를 보존하며 배포 종료 시 삭제합니다. 배포 중 Runner가 강제 종료되면 임시 파일의 잔존 여부를 별도로 확인합니다.
 

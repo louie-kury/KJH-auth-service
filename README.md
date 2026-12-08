@@ -74,14 +74,14 @@ Brevo HTTP API는 HTTPS로 연결한다. 운영 발송 전에 발신 주소를 �
 
 개발 배포는 `dev` 브랜치와 Environment `dev`, 운영 배포는 `main` 브랜치와 Environment `prod`를 사용합니다. 이 저장소의 `deploy/service.yml`과 배포 워크플로가 Environment Secrets를 컨테이너 환경변수로 전달합니다. 기존 외부 공통 Compose를 사용하는 경우에는 해당 Auth 블록도 별도로 맞춰야 합니다.
 
-**키 준비:** Environment `dev`와 `prod`의 Secrets에 아래 이름으로 각 환경의 키 내용을 등록합니다. EC2 SSH 접속 키와 JWT 서명 키는 분리합니다. 개발·운영에서 같은 키를 사용하지 않습니다.
+**키 준비:** 개발 Environment `dev`는 기존 `AUTH_DEV_JWT_PRIVATE_KEY_PEM`·`AUTH_DEV_JWT_PUBLIC_JWKS` Secrets를 사용합니다. 개발 워크플로가 아래 공통 컨테이너 입력 이름으로 매핑합니다. 운영 Environment `prod`는 아래 공통 이름으로 별도 운영 키 내용을 등록합니다. EC2 SSH 접속 키와 JWT 서명 키는 분리합니다. 개발·운영에서 같은 키를 사용하지 않습니다.
 
 | Environment Secret | 값 |
 | --- | --- |
 | `AUTH_LOGIN_JWT_PRIVATE_KEY_PEM` | PKCS#8 RSA 개인키 PEM 전체. 실제 줄바꿈을 포함합니다. |
 | `AUTH_LOGIN_JWT_PUBLIC_JWKS` | 같은 개인키에 대응하는 공개키를 포함한 JWKS JSON 전체 |
 
-기존 `AUTH_DEV_JWT_PRIVATE_KEY_PEM`·`AUTH_DEV_JWT_PUBLIC_JWKS`의 키를 유지하려면 내용을 새 Environment Secret 이름으로 이전합니다. 새 키를 생성할 필요는 없습니다. Secret은 다시 읽을 수 없으므로 원본 파일을 별도의 접근 제한된 암호화 저장소에 백업합니다. 백업 파일은 Auth의 실행 입력으로 사용하지 않습니다.
+개발 Secret 이름을 바꾸거나 새 키를 생성할 필요는 없습니다. 로컬 실행은 `.env` 또는 실행 환경변수에 공통 이름 `AUTH_LOGIN_JWT_PRIVATE_KEY_PEM`·`AUTH_LOGIN_JWT_PUBLIC_JWKS`로 키 내용을 전달합니다. Secret은 다시 읽을 수 없으므로 원본 파일을 별도의 접근 제한된 암호화 저장소에 백업합니다. 백업 파일은 Auth의 실행 입력으로 사용하지 않습니다.
 
 키가 없다면 등록 담당자의 Windows PC에서 Git Bash로 아래 명령을 한 번 실행합니다. 키 내용은 로그·이슈·커밋에 남기지 않으며 배포마다 재생성하지 않습니다.
 

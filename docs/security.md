@@ -83,7 +83,7 @@ Auth 로그인은 [현재 호출 계약](api.md#로그인-ip-전달)을 따른�
 
 개발 서버는 `dev` 머지 후 Windows Compose에서 먼저 검증하고, 이후 `main` 머지로 EC2에 배포한다. 키 생성·권한·마운트·환경 변수의 적용 순서는 [개발 서버 PC 적용](../README.md#개발-서버-pc-적용)을 따른다. 서버 외부 IP는 JWT 식별값이나 키 생성의 필수 입력이 아니다. 개발용 키와 식별값을 EC2 설정으로 그대로 복사하지 않는다.
 
-개발·운영 키는 Environment `dev`·`prod`의 Secrets `AUTH_LOGIN_JWT_PRIVATE_KEY_PEM`·`AUTH_LOGIN_JWT_PUBLIC_JWKS`에 각각 등록한다. 워크플로가 해당 Environment를 선택하여 키 내용을 전달하며 `AUTH_DEV_JWT_*` 입력과 키 파일 준비 단계는 사용하지 않는다. Secret 원문은 다시 읽을 수 없으므로 별도 암호화 백업을 유지한다. 기존 키를 유지하는 이전에서는 원본 키 내용과 kid를 그대로 사용한다.
+개발 키는 Environment `dev`의 기존 Secrets `AUTH_DEV_JWT_PRIVATE_KEY_PEM`·`AUTH_DEV_JWT_PUBLIC_JWKS`로 관리한다. 개발 워크플로가 공통 컨테이너 입력 `AUTH_LOGIN_JWT_PRIVATE_KEY_PEM`·`AUTH_LOGIN_JWT_PUBLIC_JWKS`로 매핑한다. 운영 키는 Environment `prod`에 공통 입력 이름의 Secrets로 별도 등록한다. 키 파일 준비 단계는 사용하지 않는다. Secret 원문은 다시 읽을 수 없으므로 별도 암호화 백업을 유지한다. 기존 키를 유지하는 이전에서는 원본 키 내용과 kid를 그대로 사용한다.
 
 키와 JWT 설정은 시작 시 읽으므로 변경 후 Auth를 재생성한다. 운영 SSH 전송용 임시 환경 파일에는 실제 줄바꿈과 특수문자를 보존하고 최소 권한과 종료 시 정리를 적용한다. Runner 강제 종료 시 잔존 파일을 확인한다. 롤백 시 개인키·JWKS·active kid를 일관되게 복원한다. 토큰 즉시 폐기·세션 차단이 구현됐다고 간주하지 않는다.
 
