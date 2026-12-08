@@ -11,12 +11,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.converter.RsaKeyConverters;
 
-import java.io.IOException;
-import java.io.InputStream;
+import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
 import java.security.interfaces.RSAPrivateKey;
 import java.text.ParseException;
 import java.time.Clock;
@@ -32,10 +30,10 @@ class LoginJwtConfig {
             @Value("${auth.login.jwt.issuer}") String issuer,
             @Value("${auth.login.jwt.audience}") String audience,
             @Value("${auth.login.jwt.active-kid}") String activeKid,
-            @Value("${auth.login.jwt.private-key-file}") String privateKeyFile,
-            @Value("${auth.login.jwt.public-jwks-file}") String publicJwksFile) {
-        return new RsaJwtSigner(issuerUri(issuer), audience, activeKid, loadPrivateKey(privateKeyFile),
-                loadPublicKeys(publicJwksFile), Clock.systemUTC());
+            @Value("${auth.login.jwt.private-key-pem:}") String privateKeyPem,
+            @Value("${auth.login.jwt.public-jwks:}") String publicJwks) {
+        return new RsaJwtSigner(issuerUri(issuer), audience, activeKid, loadPrivateKey(privateKeyPem),
+                loadPublicKeys(publicJwks), Clock.systemUTC());
     }
 
     private static URI issuerUri(String issuer) {
@@ -46,23 +44,24 @@ class LoginJwtConfig {
         }
     }
 
-    private static RSAPrivateKey loadPrivateKey(String location) {
-        if (location.isBlank()) {
-            throw new IllegalArgumentException("Login JWT private key file is required");
+    private static RSAPrivateKey loadPrivateKey(String pem) {
+        if (pem.isBlank()) {
+            throw new IllegalArgumentException("Login JWT private key PEM is required");
         }
-        try (InputStream input = Files.newInputStream(Path.of(location))) {
-            return RsaKeyConverters.pkcs8().convert(input);
-        } catch (IOException | RuntimeException exception) {
+        try {
+            return RsaKeyConverters.pkcs8().convert(
+                    new ByteArrayInputStream(pem.getBytes(StandardCharsets.UTF_8)));
+        } catch (RuntimeException exception) {
             throw new IllegalArgumentException("Cannot read login JWT RSA private key as PKCS#8 PEM");
         }
     }
 
-    private static JWKSet loadPublicKeys(String location) {
-        if (location.isBlank()) {
-            throw new IllegalArgumentException("Login JWT public JWKS file is required");
+    private static JWKSet loadPublicKeys(String contents) {
+        if (contents.isBlank()) {
+            throw new IllegalArgumentException("Login JWT public JWKS is required");
         }
         try {
-            Map<String, Object> jwks = JSONObjectUtils.parse(Files.readString(Path.of(location)));
+            Map<String, Object> jwks = JSONObjectUtils.parse(contents);
             Map<String, Object>[] entries = JSONObjectUtils.getJSONObjectArray(jwks, "keys");
             if (entries == null) {
                 throw new IllegalArgumentException("Missing JWKS keys array");
@@ -72,7 +71,7 @@ class LoginJwtConfig {
                 keys.add(RSAKey.parse(entry));
             }
             return new JWKSet(keys);
-        } catch (IOException | ParseException | RuntimeException exception) {
+        } catch (ParseException | RuntimeException exception) {
             throw new IllegalArgumentException("Cannot read login JWT public JWKS as JSON");
         }
     }
