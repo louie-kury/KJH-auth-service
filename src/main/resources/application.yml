@@ -56,26 +56,26 @@ logging:
     dateformat: yyyy-MM-dd'T'HH:mm:ss.SSSXXX,Asia/Seoul
 auth:
   member:
-    gateway-url: ${AUTH_MEMBER_GATEWAY_URL:}
-    allow-internal-http: ${AUTH_MEMBER_ALLOW_INTERNAL_HTTP:false}
-    service-key: ${AUTH_MEMBER_SERVICE_KEY:}
-    retry-enabled: ${AUTH_MEMBER_RETRY_ENABLED:true}
-    retry-delay-ms: ${AUTH_MEMBER_RETRY_DELAY_MS:15000}
+    gateway-url: ${GATEWAY_URL:}
+    allow-internal-http: ${ALLOW_HTTP:false}
+    service-key: ${AUTH_GATEWAY_SHARED_SECRET:}
+    retry-enabled: ${MEMBER_PROFILE_CREATION_RETRY_ENABLED:true}
+    retry-delay-ms: ${MEMBER_PROFILE_CREATION_RETRY_DELAY_MS:15000}
   login:
     jwt:
       enabled: ${AUTH_LOGIN_JWT_ENABLED:false}
       issuer: ${AUTH_LOGIN_JWT_ISSUER:}
       audience: ${AUTH_LOGIN_JWT_AUDIENCE:}
       active-kid: ${AUTH_LOGIN_JWT_ACTIVE_KID:}
-      private-key-file: ${AUTH_LOGIN_JWT_PRIVATE_KEY_FILE:}
-      public-jwks-file: ${AUTH_LOGIN_JWT_PUBLIC_JWKS_FILE:}
+      private-key-pem: ${AUTH_LOGIN_JWT_PRIVATE_KEY_PEM:}
+      public-jwks: ${AUTH_LOGIN_JWT_PUBLIC_JWKS:}
   signup:
     email:
       from: ${BREVO_SENDER_EMAIL:}
       brevo-api-key: ${BREVO_API_KEY:}
       hmac-key: ${VERIFICATION_CODE_HMAC_KEY:}
-      global-send-limit-per-minute: ${AUTH_SIGNUP_EMAIL_GLOBAL_SEND_LIMIT_PER_MINUTE:100}
-      global-verification-limit-per-minute: ${AUTH_SIGNUP_EMAIL_GLOBAL_VERIFICATION_LIMIT_PER_MINUTE:600}
+      global-send-limit-per-minute: ${AUTH_SIGNUP_EMAIL_CODE_SEND_GLOBAL_LIMIT_PER_MINUTE:100}
+      global-verification-limit-per-minute: ${AUTH_SIGNUP_EMAIL_CODE_VERIFICATION_GLOBAL_LIMIT_PER_MINUTE:600}
 ---
 spring:
   config:

@@ -6,7 +6,6 @@ import com.nimbusds.jose.crypto.RSASSAVerifier;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jwt.SignedJWT;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,8 +24,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.security.KeyPairGenerator;
 import java.security.MessageDigest;
 import java.security.interfaces.RSAPublicKey;
@@ -63,40 +60,22 @@ class LoginIntegrationTests {
     private static final String PASSWORD = " A caf\u00e9 test passphrase ";
     private static final RedisScript<Long> EXPIRY_MILLIS = RedisScript.of(
             "return redis.call('PEXPIRETIME', KEYS[1])", Long.class);
-    private static Path keyDirectory;
-    private static Path privateKeyFile;
-    private static Path publicJwksFile;
 
     @DynamicPropertySource
     static void setIsolatedStorageAndSigningKey(DynamicPropertyRegistry properties) throws Exception {
-        keyDirectory = Files.createTempDirectory("auth001-test-keys-");
-        privateKeyFile = keyDirectory.resolve("test-private.pem");
-        publicJwksFile = keyDirectory.resolve("test-public.json");
         var generator = KeyPairGenerator.getInstance("RSA");
         generator.initialize(2048);
         var keys = generator.generateKeyPair();
         String privatePem = "-----BEGIN PRIVATE KEY-----\n"
                 + Base64.getMimeEncoder().encodeToString(keys.getPrivate().getEncoded())
                 + "\n-----END PRIVATE KEY-----\n";
-        Files.writeString(privateKeyFile, privatePem);
         var publicKey = new RSAKey.Builder((RSAPublicKey) keys.getPublic()).keyID("auth001-test").build();
-        Files.writeString(publicJwksFile, new JWKSet(publicKey).toString());
 
         properties.add("spring.datasource.url", () -> "jdbc:mysql://127.0.0.1:"
                 + System.getenv("AUTH001_TEST_MYSQL_PORT") + "/svc_identity");
         properties.add("spring.data.redis.port", () -> System.getenv("AUTH001_TEST_REDIS_PORT"));
-        properties.add("auth.login.jwt.private-key-file", privateKeyFile::toString);
-        properties.add("auth.login.jwt.public-jwks-file", publicJwksFile::toString);
-    }
-
-    @AfterAll
-    static void removeTestKeyFiles() throws Exception {
-        if (keyDirectory == null) {
-            return;
-        }
-        Files.deleteIfExists(privateKeyFile);
-        Files.deleteIfExists(publicJwksFile);
-        Files.deleteIfExists(keyDirectory);
+        properties.add("auth.login.jwt.private-key-pem", () -> privatePem);
+        properties.add("auth.login.jwt.public-jwks", () -> new JWKSet(publicKey).toString());
     }
 
     @LocalServerPort
