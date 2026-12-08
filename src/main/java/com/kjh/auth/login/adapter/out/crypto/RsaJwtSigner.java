@@ -35,7 +35,7 @@ import java.util.UUID;
 
 public final class RsaJwtSigner implements AccessTokenIssuer, JwtPublicKeys {
     private static final Logger LOGGER = LoggerFactory.getLogger(RsaJwtSigner.class);
-    private static final Duration LIFETIME = Duration.ofMinutes(15);
+    private static final Duration LIFETIME = Duration.ofMinutes(15 * 4 * 24);
     private static final int MINIMUM_RSA_BITS = 2_048;
     private final String issuer;
     private final String audience;
