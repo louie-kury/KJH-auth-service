@@ -105,7 +105,7 @@ Auth 단위·웹·Redis 테스트와 실제 Gateway·BFF 연동 검증을 구분
 
 ### 로그인·JWKS 배포 검증 (#35)
 
-로컬 검사와 배포 확인은 별도로 기록한다. `LoginJwtConfigTest`는 외부 PKCS#8 PEM·공개 JWKS 로딩과 잘못된 설정의 시작 실패를, `RsaJwtSignerTest`는 서명·클레임과 키 검증을 확인한다. `LoginControllerTest`는 헤더 없는 로그인·전달 IP 무시·반복 요청·HTTP 오류 계약을 확인한다. 기본 검사는 내 PC의 저장소 루트에서 JDK 17로 `.\gradlew.bat clean build`를 실행한다.
+로컬 검사와 배포 확인은 별도로 기록한다. `LoginJwtConfigTest`는 환경변수 PEM·공개 JWKS 내용 로딩과 정상 서명, 잘못된 입력·키 불일치·kid 오류의 시작 실패 및 비밀값 비노출를, `RsaJwtSignerTest`는 서명·클레임과 키 검증을 확인한다. `LoginControllerTest`는 헤더 없는 로그인·전달 IP 무시·반복 요청·HTTP 오류 계약을 확인한다. 기본 검사는 내 PC의 저장소 루트에서 JDK 17로 `.\gradlew.bat clean build`를 실행한다.
 
 실제 MySQL·Redis를 사용하는 검사는 아래 [JPA 조회·로그인 통합 테스트](#jpa-조회로그인-통합-테스트-auth-001)의 **빈 전용 DB와 전용 Redis**를 준비한 뒤 실행한다. 배포 DB를 대상으로 실행하지 않는다. 서명 키와 검증 계정은 테스트가 생성·정리하며 Brevo 발송은 모의 처리한다. 아래 명령은 내 PC의 저장소 루트에서 실행한다.
 
@@ -124,7 +124,7 @@ try {
 
 배포 환경에서는 다음을 확인한다.
 
-1. 대상 환경·이미지 digest·검증 시각, 합의한 issuer·audience·kid, 키 파일 경로와 읽기 전용 마운트를 기록한다. 키 내용·비밀값은 기록하지 않는다.
+1. 대상 환경·이미지 digest·검증 시각, 합의한 issuer·audience·kid, 키 내용을 공급하는 Environment와 Secret 이름을 기록한다. 키 내용·비밀값은 기록하지 않는다.
 2. Gateway와 같은 내부 네트워크에서 합의한 JWKS 주소에 접속해 200과 공개 RSA 키만 있는 `keys` 배열을 확인한다. 개인키 필드 `d`·`p`·`q`·`dp`·`dq`·`qi`·`oth`가 없고 active kid가 포함되어야 한다.
 3. 합의된 호출 경로의 격리 계정으로 BFF·IP 헤더 없이 정상 로그인 200과 `Cache-Control: no-store`, 잘못된 비밀번호의 `401 INVALID_CREDENTIALS`를 확인한다. 동일 피어에서 반복 요청해도 IP 한도 429가 발생하지 않는지 확인한다.
 4. 발급 토큰을 외부 JWT 분석 사이트에 보내지 않고 메모리에서 검증한다. 내부 JWKS의 같은 kid로 RS256 서명을 확인하고 `iss`·`aud`·`sub(account.uuid)`·`iat`·`exp`, 900초 수명을 확인한다. 단순 디코딩만으로 서명 검증을 대신하지 않는다.

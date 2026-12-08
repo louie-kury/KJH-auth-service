@@ -71,21 +71,21 @@
 | 대상 환경·이미지 | 개발 Compose와 실제 서버를 구분하고 배포 이미지의 태그·digest를 기록한다. |
 | issuer·audience | issuer는 HTTPS URL이며 Gateway의 기대 `iss`와 문자열이 일치해야 한다. audience도 Gateway의 기대 `aud`와 일치시킨다. 내부 HTTP JWKS 주소를 issuer로 사용하지 않는다. |
 | active kid·공개키 | active kid가 공개 JWKS에 있고 해당 개인키와 일치해야 한다. RSA 2048비트 이상, 공개키만 포함하고 kid는 고유해야 한다. |
-| 키 파일·권한 | 개인키는 PKCS#8 PEM으로 외부 비밀 저장소에서 공급한다. 실제 호스트 경로와 컨테이너 경로, 실행 계정의 읽기 권한을 확인한다. |
+| 키 내용·권한 | PKCS#8 PEM과 공개 JWKS 원문을 Environment Secrets에서 전달한다. Docker 조회 권한을 제한하고 원본은 별도 암호화 저장소에 백업한다. |
 | 호출 경로 | Auth 직접 호출과 Gateway 경유를 구분한다. Auth 로그인 계약과 Gateway의 현재 접근 제한을 각각 확인한다. |
 | 검증 환경·계정 | 격리 계정과 합의된 호출 경로를 사용한다. 계정 생성·정리 절차를 정하고 배포 DB에 테스트 fixture를 넣지 않는다. |
 
-키 원본은 저장소와 Docker 빌드 컨텍스트 밖에 보관한다. 키 전용 디렉터리·파일의 읽기 전용 bind mount 또는 배포 환경의 secret 파일 주입을 사용하며, `AUTH_LOGIN_JWT_PRIVATE_KEY_FILE`·`AUTH_LOGIN_JWT_PUBLIC_JWKS_FILE`에는 **컨테이너 안의 파일 경로**를 지정한다. 호스트 파일의 존재와 컨테이너 실행 계정의 읽기 권한을 배포 전에 확인한다. `read_only` 마운트는 호스트 파일의 접근 권한 설정을 대신하지 않는다.
+키 원본은 저장소와 Docker 빌드 컨텍스트 밖의 접근 제한된 암호화 저장소에 백업한다. Auth는 `AUTH_LOGIN_JWT_PRIVATE_KEY_PEM`과 `AUTH_LOGIN_JWT_PUBLIC_JWKS` 환경변수 내용만 읽으며 파일 경로·마운트 입력과 fallback은 지원하지 않는다. PEM은 실제 줄바꿈을 포함한 PKCS#8 원문이고 JWKS는 공개키 JSON 원문이다.
 
-Compose에는 위 표의 환경별 값과 기존 환경 변수 표의 여섯 입력을 연결한다. `AUTH_LOGIN_JWT_ENABLED`는 준비가 끝난 환경에서만 `true`로 설정하며 기본 `false`를 유지한다. 개인키 본문을 환경 변수에 넣거나 Dockerfile에 복사하지 않는다. `JWT_SECRET`·`INTERNAL_AUTH_SECRET`을 설정했다는 이유만으로 RS256 발급이 준비됐다고 판단하지 않는다. 비밀값이 포함될 수 있는 전체 `docker compose config` 결과와 요청·응답 본문을 검증 기록에 저장하지 않는다.
+Compose에는 환경별 JWT 설정을 연결한다. `AUTH_LOGIN_JWT_ENABLED`는 준비가 끝난 환경에서만 `true`로 설정한다. 개인키는 Environment Secrets에서 컨테이너 환경변수로 전달하고 이미지에는 넣지 않는다. Docker 관리 권한으로 키를 조회할 수 있으므로 접근 권한을 제한한다. 전체 `docker inspect`·`docker compose config`·환경변수·요청·응답을 로그에 남기지 않는다. `JWT_SECRET`·`INTERNAL_AUTH_SECRET`은 RS256 입력을 대신하지 않는다.
 
 Auth 로그인은 [현재 호출 계약](api.md#로그인-ip-전달)을 따른다. Gateway의 BFF 전용 제한은 이번 Auth 변경에 포함하지 않으므로, Gateway 경유 Swagger·Postman 직접 로그인 허용은 Gateway에서 별도로 변경·검증한다.
 
 개발 서버는 `dev` 머지 후 Windows Compose에서 먼저 검증하고, 이후 `main` 머지로 EC2에 배포한다. 키 생성·권한·마운트·환경 변수의 적용 순서는 [개발 서버 PC 적용](../README.md#개발-서버-pc-적용)을 따른다. 서버 외부 IP는 JWT 식별값이나 키 생성의 필수 입력이 아니다. 개발용 키와 식별값을 EC2 설정으로 그대로 복사하지 않는다.
 
-개발 서버의 키 원본은 Organization Secrets `AUTH_DEV_JWT_PRIVATE_KEY_PEM`·`AUTH_DEV_JWT_PUBLIC_JWKS`로 관리한다. Auth 저장소의 Secret 사용 권한을 허용하면 기존 `secrets: inherit` 호출로 Windows 배포 작업에 전달된다. Secret 값은 실행 환경 변수로만 전달하고 파일·오류·Compose 설정 내용을 로그로 출력하지 않는다. 워크플로는 기본 PEM·공개키 형식과 active kid를 확인한 뒤 Compose에 지정된 읽기 전용 마운트의 호스트 폴더에 없는 파일만 생성한다. 같은 파일은 재사용하며 다른 내용은 덮어쓰지 않는다. RSA 강도·유효성과 개인키·공개키의 일치는 Auth 시작 검증을 따른다. 이 자동화는 초기 주입과 같은 키의 재배포를 대상으로 하며 키 교체와 EC2 주입은 별도 작업이다.
+개발·운영 키는 Environment `dev`·`prod`의 Secrets `AUTH_LOGIN_JWT_PRIVATE_KEY_PEM`·`AUTH_LOGIN_JWT_PUBLIC_JWKS`에 각각 등록한다. 워크플로가 해당 Environment를 선택하여 키 내용을 전달하며 `AUTH_DEV_JWT_*` 입력과 키 파일 준비 단계는 사용하지 않는다. Secret 원문은 다시 읽을 수 없으므로 별도 암호화 백업을 유지한다. 기존 키를 유지하는 이전에서는 원본 키 내용과 kid를 그대로 사용한다.
 
-키와 JWT 설정은 시작 시 로딩하므로 적용 시 Auth를 재생성한다. 설정 복구 시에도 기존 키 파일과 이전 공개키 보존 여부를 확인하며, 토큰 즉시 폐기·세션 차단이 구현됐다고 간주하지 않는다.
+키와 JWT 설정은 시작 시 읽으므로 변경 후 Auth를 재생성한다. 운영 SSH 전송용 임시 환경 파일에는 실제 줄바꿈과 특수문자를 보존하고 최소 권한과 종료 시 정리를 적용한다. Runner 강제 종료 시 잔존 파일을 확인한다. 롤백 시 개인키·JWKS·active kid를 일관되게 복원한다. 토큰 즉시 폐기·세션 차단이 구현됐다고 간주하지 않는다.
 
 ## 로그인 JWT 설정과 키 교체
 
@@ -97,13 +97,13 @@ Auth Service는 자격 증명을 검증한 뒤 Access JWT를 먼저 서명한다
 | `AUTH_LOGIN_JWT_ISSUER` | 배포 환경의 Auth Service HTTPS 발급자 URL. |
 | `AUTH_LOGIN_JWT_AUDIENCE` | 배포 환경의 Gateway 대상 식별자. |
 | `AUTH_LOGIN_JWT_ACTIVE_KID` | 현재 서명에 사용할 키 ID. 공개 JWKS의 `kid` 중 하나여야 한다. |
-| `AUTH_LOGIN_JWT_PRIVATE_KEY_FILE` | 활성 RSA 개인키의 PKCS#8 PEM 파일 경로. 비밀 저장소에서 주입하고 파일은 읽기 전용으로 마운트한다. |
-| `AUTH_LOGIN_JWT_PUBLIC_JWKS_FILE` | 공개 RSA 키만 담는 JWKS JSON 파일 경로. 각 키는 최소 2048비트이고 고유한 `kid`를 가진다. |
+| `AUTH_LOGIN_JWT_PRIVATE_KEY_PEM` | 활성 RSA 개인키의 PKCS#8 PEM 전체 내용. 실제 줄바꿈을 보존하여 Environment Secret으로 주입한다. |
+| `AUTH_LOGIN_JWT_PUBLIC_JWKS` | 공개 RSA 키만 담는 JWKS JSON 전체 내용. 각 키는 최소 2048비트이고 고유한 `kid`를 가진다. |
 
-운영 배포에서 발급자 URL, 대상 식별자와 신뢰할 JWKS 주소를 Gateway 설정과 맞춘다. 정상 교체 시에는 아래 순서를 따른다. Auth Service는 JWT 설정과 키 파일을 시작 시 읽는다.
+운영 배포에서 발급자 URL, 대상 식별자와 신뢰할 JWKS 주소를 Gateway 설정과 맞춘다. 정상 교체 시에는 아래 순서를 따른다. Auth Service는 JWT 설정과 키 내용을 시작 시 읽는다.
 
 1. 새 `kid`의 공개키를 기존 공개 JWKS에 추가하고 Auth Service 인스턴스를 재시작한다. Gateway가 사용하는 JWKS에 새 키가 반영됐는지 확인한다.
-2. 활성 `kid`와 개인키 파일을 새 키로 변경하고 Auth Service 인스턴스를 재시작한다. 이때 이전 공개키를 유지한다.
+2. 활성 `kid`와 개인키 PEM Secret 내용을 새 키로 변경하고 Auth Service 인스턴스를 재시작한다. 이때 이전 공개키를 유지한다.
 3. 이전 키로 마지막 토큰을 발급한 시점에서 15분과 허용 시계 오차, 배포 전파에 필요한 시간이 지난 뒤 이전 공개키를 제거하고 Auth Service 인스턴스를 재시작한다.
 
 로그인을 활성화하면 Refresh Token 저장에 단일 서버에 TCP로 연결하는 Lettuce Redis 구성이 필요하다. 저장 전용 클라이언트는 기존 연결의 서버 주소, 인증, 데이터베이스 번호, TLS 및 타임아웃 설정을 재사용한다. 애플리케이션 종료 시 전용 클라이언트를 종료하며, 공유 연결 리소스의 수명은 기존 Spring Boot 설정에서 관리한다. [로그인 저장 경계](database.md#로그인-저장-경계-auth-001)

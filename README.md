@@ -59,31 +59,31 @@ Brevo HTTP API는 HTTPS로 연결한다. 운영 발송 전에 발신 주소를 �
 
 ### 로그인 (AUTH-001)
 
-로그인과 JWKS 조회는 기본 실행에서 비활성화돼 있다. 사용하려면 `svc_identity`에 Flyway V1 마이그레이션을 적용하고 MySQL·Redis 연결을 구성한다. 배포 환경에서 `AUTH_LOGIN_JWT_ENABLED=true`와 JWT 발급자·대상, 서명 키 파일을 설정한다. 개인키 파일은 비밀 저장소에서 읽기 전용으로 주입한다. 로그인 출처·IP 처리와 Gateway 경유 조건은 [호출 계약](docs/api.md#로그인-ip-전달), JWT 설정은 [로그인 설정](docs/security.md#로그인-jwt-설정과-키-교체)을 따른다.
+로그인과 JWKS 조회는 기본 실행에서 비활성화돼 있다. 사용하려면 `svc_identity`에 Flyway V1 마이그레이션을 적용하고 MySQL·Redis 연결을 구성한다. 배포 환경에서 `AUTH_LOGIN_JWT_ENABLED=true`와 JWT 발급자·대상, 서명 키 내용을 설정한다. 개인키 PEM과 공개 JWKS는 비밀 저장소에서 환경변수 내용으로 주입한다. 로그인 출처·IP 처리와 Gateway 경유 조건은 [호출 계약](docs/api.md#로그인-ip-전달), JWT 설정은 [로그인 설정](docs/security.md#로그인-jwt-설정과-키-교체)을 따른다.
 
 ### 로그인·JWKS 배포 준비 (#35)
 
-배포별 issuer·audience·active kid, Auth에 직접 연결하는 피어와 키 파일의 호스트·컨테이너 경로를 먼저 확정한다. `JWT_SECRET`은 이 RS256 발급 설정을 대신하지 않는다. 기존 Compose에 `AUTH_LOGIN_JWT_*` 환경 변수와 키 파일 마운트가 없다면 이미지 갱신만으로 로그인은 활성화되지 않는다.
+배포별 issuer·audience·active kid와 각 Environment의 키 내용을 먼저 확정한다. `JWT_SECRET`은 이 RS256 발급 설정을 대신하지 않는다. Auth는 PEM·JWKS 환경변수 내용만 읽으며 키 파일 경로와 마운트를 사용하지 않는다.
 
-1. [배포 입력과 키 주입](docs/security.md#로그인jwks-배포-준비-35)에 따라 키를 외부에서 준비하고 읽기 전용으로 연결한다.
+1. [배포 입력과 키 주입](docs/security.md#로그인jwks-배포-준비-35)에 따라 키 내용을 환경별 Secrets에 등록하고 컨테이너에 전달한다.
 2. MySQL의 기존 V1·V2 적용 상태와 Redis 연결을 확인한 뒤 로그인 환경 변수를 설정하고 Auth를 재생성한다. 이 작업을 위해 배포 DB에서 통합 테스트나 자동 마이그레이션을 실행하지 않는다.
 3. [Gateway 인계 계약](docs/api.md#gateway-로그인jwks-인계-35)과 실제 호출 경로를 대조한다.
 4. [검증과 결과 기록](docs/testing.md#로그인jwks-배포-검증-35)에 따라 로컬 테스트와 실제 배포 확인을 구분한다. 배포 확인 전에는 #35 완료로 판단하지 않는다.
 
 #### 개발 서버 PC 적용
 
-#35는 `feat/35-login-jwks-deployment`에서 작업하고 `dev`에 먼저 머지해 Windows 서버 PC에서 검증한다. 이후 `main`으로 반영해 EC2에 배포한다. 현재 개발 서버의 Compose 폴더는 `C:\Users\G28\Desktop\docker-compose`이며 GitHub Actions의 `DEV_COMPOSE_DIR`도 이 폴더를 가리켜야 한다. `main`의 `PROD_COMPOSE_DIR`과 구분한다.
+개발 배포는 `dev` 브랜치와 Environment `dev`, 운영 배포는 `main` 브랜치와 Environment `prod`를 사용합니다. 이 저장소의 `deploy/service.yml`과 배포 워크플로가 Environment Secrets를 컨테이너 환경변수로 전달합니다. 기존 외부 공통 Compose를 사용하는 경우에는 해당 Auth 블록도 별도로 맞춰야 합니다.
 
-로컬 참고 파일 `C:\Users\G24\Desktop\dev\compose\compose\docker-compose.yml`의 Auth 설정 변경을 서버의 `docker-compose.yml`에도 반영한다. 이 폴더는 Auth Git 저장소 밖에 있으므로 Auth를 머지하거나 이미지만 갱신해도 Compose 파일 자체는 바뀌지 않는다. 다른 서비스의 설정과 기존 `.env`는 보존한다.
+**키 준비:** Environment `dev`와 `prod`의 Secrets에 아래 이름으로 각 환경의 키 내용을 등록합니다. EC2 SSH 접속 키와 JWT 서명 키는 분리합니다. 개발·운영에서 같은 키를 사용하지 않습니다.
 
-**키 준비:** 개발 서버에서 직접 생성하는 대신 JWT 전용 키를 한 번 생성해 GitHub Organization Secrets로 관리하고 `dev` 자동 배포에서 서버 파일로 주입한다. EC2 접속용 `EC2_SSH_KEY`는 사용하지 않는다. Organization Secrets에서 이 Auth 저장소의 사용을 허용하고 아래 두 항목을 등록한다. PEM·JSON의 실제 내용을 워크플로·이슈·로그에 붙여 넣지 않는다.
-
-| Organization Secret | 값 |
+| Environment Secret | 값 |
 | --- | --- |
-| `AUTH_DEV_JWT_PRIVATE_KEY_PEM` | 개발 서버 JWT 서명용 PKCS#8 RSA 개인키 PEM 전체 |
-| `AUTH_DEV_JWT_PUBLIC_JWKS` | 같은 개인키의 공개키를 포함한 JWKS JSON 전체. active kid는 `auth-dev-01` |
+| `AUTH_LOGIN_JWT_PRIVATE_KEY_PEM` | PKCS#8 RSA 개인키 PEM 전체. 실제 줄바꿈을 포함합니다. |
+| `AUTH_LOGIN_JWT_PUBLIC_JWKS` | 같은 개인키에 대응하는 공개키를 포함한 JWKS JSON 전체 |
 
-이미 JWT 전용 키 쌍이 있다면 먼저 용도·kid를 확인해 등록한다. 없다면 **등록 담당자의 Windows PC에서 Git Bash**로 아래 명령을 한 번 실행한다. 프로젝트에 있던 로컬 개발용 `auth-dev-private.pem`은 사용하지 않는다. 생성된 두 파일을 각각 Secret에 등록한 뒤 등록용 파일은 안전한 보관 정책에 따라 정리한다. 키를 메일로 서버에 보내거나 배포마다 재생성하지 않는다.
+기존 `AUTH_DEV_JWT_PRIVATE_KEY_PEM`·`AUTH_DEV_JWT_PUBLIC_JWKS`의 키를 유지하려면 내용을 새 Environment Secret 이름으로 이전합니다. 새 키를 생성할 필요는 없습니다. Secret은 다시 읽을 수 없으므로 원본 파일을 별도의 접근 제한된 암호화 저장소에 백업합니다. 백업 파일은 Auth의 실행 입력으로 사용하지 않습니다.
+
+키가 없다면 등록 담당자의 Windows PC에서 Git Bash로 아래 명령을 한 번 실행합니다. 키 내용은 로그·이슈·커밋에 남기지 않으며 배포마다 재생성하지 않습니다.
 
 ```bash
 (
@@ -124,43 +124,18 @@ echo "Secret 등록용 파일 위치: $(cygpath -w "$key_dir")"
 )
 ```
 
-배포 워크플로는 서버의 Compose를 해석해 `/run/auth-keys` 읽기 전용 bind mount의 실제 호스트 폴더에 `private.pem`·`jwks.json`을 만든다. 현재 `.env`의 키 폴더는 `C:/ProgramData/KJH/Auth/keys`다. self-hosted Windows Runner는 이 파일을 마운트하는 Docker Desktop과 같은 서버 PC에서 실행해야 한다. Runner 계정과 SYSTEM에 폴더 권한을 부여하며 Docker Desktop의 파일 읽기 계정이 다르면 해당 계정에도 필요한 읽기 권한을 별도로 부여한다.
-
-두 Secret이 없고 로그인이 `false`면 키 주입을 건너뛰고 기존 배포를 유지한다. 두 Secret을 등록하면 `false`에서도 파일을 미리 준비할 수 있다. 한쪽 Secret만 있거나 로그인 활성화 시 Secret이 없으면 배포를 중단한다. 기본 PEM·공개 JWKS 형식과 active kid를 검사하며, 실제 RSA 키 강도·개인키와 공개키의 일치는 Auth 활성화 시 기존 시작 검증에서 확인한다.
-
-서버에 같은 내용의 파일이 있으면 재사용하고, 내용이 다르면 덮어쓰지 않고 배포를 중단한다. 줄바꿈과 끝 공백을 제외한 파일 내용 비교이므로 JSON 서식 변경도 차이로 판단한다. 키 교체는 [기존 교체 절차](docs/security.md#로그인-jwt-설정과-키-교체)에 따라 별도로 진행한다. 이 자동 주입은 `dev` 개발 서버 대상이며 `main` EC2 배포에는 아직 추가하지 않았다.
-
-**Compose 입력:** 서버 Compose의 `auth-service`에 다음 환경 변수와 볼륨을 추가한다. 파일 경로는 컨테이너 안의 경로다. 기본값 `false`를 유지하므로 키 준비 전에 로그인은 열리지 않는다. 기본 키 디렉터리가 없으면 Compose가 빈 폴더를 만들 수 있으며, 활성화 시 키가 없으면 Auth 시작이 실패한다.
+**Compose 입력:** JWT 키 파일 준비 단계, 키 볼륨 마운트와 `AUTH_KEYS_DIR`·`AUTH_LOGIN_JWT_*_FILE`을 제거하고 아래 환경변수를 전달합니다. 로그인 활성화 여부·issuer·audience·active kid도 함께 전달합니다.
 
 ```yaml
-      AUTH_LOGIN_JWT_ENABLED: ${AUTH_LOGIN_JWT_ENABLED:-false}
-      AUTH_LOGIN_JWT_ISSUER: ${AUTH_LOGIN_JWT_ISSUER:-}
-      AUTH_LOGIN_JWT_AUDIENCE: ${AUTH_LOGIN_JWT_AUDIENCE:-}
-      AUTH_LOGIN_JWT_ACTIVE_KID: ${AUTH_LOGIN_JWT_ACTIVE_KID:-}
-      AUTH_LOGIN_JWT_PRIVATE_KEY_FILE: /run/auth-keys/private.pem
-      AUTH_LOGIN_JWT_PUBLIC_JWKS_FILE: /run/auth-keys/jwks.json
-    volumes:
-      - type: bind
-        source: ${AUTH_LOGIN_JWT_KEY_DIR:-./auth-keys}
-        target: /run/auth-keys
-        read_only: true
+      AUTH_LOGIN_JWT_PRIVATE_KEY_PEM: "${AUTH_LOGIN_JWT_PRIVATE_KEY_PEM:-}"
+      AUTH_LOGIN_JWT_PUBLIC_JWKS: "${AUTH_LOGIN_JWT_PUBLIC_JWKS:-}"
 ```
 
-서버 Compose의 `.env`에는 아래 **개발 환경 전용 값**을 추가한다. issuer는 HTTPS 형식의 발급자 식별자다. `example.invalid`는 실제 웹사이트나 JWKS 접속 주소로 사용하지 않으며 DNS·서버 외부 IP가 없어도 이 식별값을 사용할 수 있다. Gateway의 기대 issuer·audience도 동일하게 맞춘다. EC2에서는 환경별 issuer·audience·kid와 별도 키를 정한다.
+PEM은 실제 줄바꿈을 포함한 원문을 전달합니다. 문자열 `\n`으로 치환하거나 Base64를 한 번 더 적용하지 않습니다. 로컬 Compose의 `.env`에서는 전체 PEM을 작은따옴표로 감싼 여러 줄 값으로 작성할 수 있습니다. 앱을 직접 실행하면 Spring의 properties 형식 `.env`와 호환되도록 PEM 줄바꿈을 `\n` escape로 작성하거나 실제 환경변수로 전달합니다. 실제 비밀값은 커밋하지 않습니다.
 
-```dotenv
-AUTH_LOGIN_JWT_ENABLED=false
-AUTH_LOGIN_JWT_ISSUER=https://auth.dev.example.invalid
-AUTH_LOGIN_JWT_AUDIENCE=gateway-dev
-AUTH_LOGIN_JWT_ACTIVE_KID=auth-dev-01
-AUTH_LOGIN_JWT_KEY_DIR=C:/ProgramData/KJH/Auth/keys
-```
+**활성화와 교체:** issuer·audience는 Gateway의 검증 설정과, active kid는 JWKS의 키 ID와 맞춥니다. `AUTH_LOGIN_JWT_ENABLED=true`로 설정하고 키와 DB·Redis 연결을 확인한 뒤 Auth를 재생성합니다. 키 내용은 시작 시 읽으므로 Secrets 변경만으로 실행 중인 Auth에 반영되지 않습니다. 일반 교체 시에는 새 공개키와 이전 공개키를 JWKS에 함께 보존하고 새 kid로 서명한 뒤 기존 토큰 만료·Gateway 캐시 정책에 따라 이전 키를 제거합니다. 개인키와 JWKS를 일관된 한 쌍으로 복원할 수 있도록 백업합니다.
 
-**활성화:** 배포 서버에서 키·DB·Redis 설정을 확인한 다음 `AUTH_LOGIN_JWT_ENABLED=true`로 변경한다. Auth 로그인 출처·IP 조건은 [현재 호출 계약](docs/api.md#로그인-ip-전달)을 따른다.
-
-배포 서버의 Compose 폴더에서 `docker compose config --quiet`로 문법을 확인하고 `docker compose up -d --no-deps --force-recreate auth-service`로 적용한다. 비밀값이 포함되는 전체 Compose 설정이나 컨테이너 환경을 출력하지 않는다. 기존 Compose·환경 파일의 `AUTH_LOGIN_TRUSTED_PEERS`는 새 Auth에서 사용하지 않으며, 이 저장소 변경으로 실제 배포 설정을 수정하지 않는다.
-
-이후 `dev` 머지 시 Actions는 Secret에서 키 파일을 준비하고 새 이미지를 가져와 Auth를 갱신한다. 서버 Compose·`.env` 자체는 별도로 유지한다. 이번 변경은 Auth만 대상으로 하며 Gateway·실제 BFF 로그인 흐름은 별도로 검증한다.
+컨테이너 환경변수에는 개인키가 포함됩니다. Docker 관리 권한을 제한하고 전체 `docker inspect`, `docker compose config`, 환경변수·키·로그인 응답을 로그에 출력하지 않습니다. Compose 확인은 `docker compose config --quiet`로 수행합니다. 실제 배포·Gateway 검증은 로컬 빌드와 별도로 기록합니다.
 
 ### Swagger UI와 OpenAPI
 
