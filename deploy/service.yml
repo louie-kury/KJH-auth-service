@@ -23,14 +23,9 @@ services:
       AUTH_LOGIN_JWT_ISSUER: "${AUTH_LOGIN_JWT_ISSUER:-https://auth.dev.example.invalid}"
       AUTH_LOGIN_JWT_AUDIENCE: "${AUTH_LOGIN_JWT_AUDIENCE:-gateway-dev}"
       AUTH_LOGIN_JWT_ACTIVE_KID: "${AUTH_LOGIN_JWT_ACTIVE_KID:-auth-dev-01}"
-      AUTH_LOGIN_JWT_PRIVATE_KEY_FILE: "${AUTH_LOGIN_JWT_PRIVATE_KEY_FILE:-/run/auth-keys/private.pem}"
-      AUTH_LOGIN_JWT_PUBLIC_JWKS_FILE: "${AUTH_LOGIN_JWT_PUBLIC_JWKS_FILE:-/run/auth-keys/jwks.json}"
+      AUTH_LOGIN_JWT_PRIVATE_KEY_PEM: "${AUTH_LOGIN_JWT_PRIVATE_KEY_PEM:-}"
+      AUTH_LOGIN_JWT_PUBLIC_JWKS: "${AUTH_LOGIN_JWT_PUBLIC_JWKS:-}"
       MYSQL_PORT: "${MYSQL_PORT:-3306}"
-    volumes:
-      - type: bind
-        source: ${AUTH_KEYS_DIR:?Set AUTH_KEYS_DIR}
-        target: /run/auth-keys
-        read_only: true
     networks: [app]
 networks:
   app:
