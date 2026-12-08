@@ -67,8 +67,8 @@ auth:
       issuer: ${AUTH_LOGIN_JWT_ISSUER:}
       audience: ${AUTH_LOGIN_JWT_AUDIENCE:}
       active-kid: ${AUTH_LOGIN_JWT_ACTIVE_KID:}
-      private-key-file: ${AUTH_LOGIN_JWT_PRIVATE_KEY_FILE:}
-      public-jwks-file: ${AUTH_LOGIN_JWT_PUBLIC_JWKS_FILE:}
+      private-key-pem: ${AUTH_LOGIN_JWT_PRIVATE_KEY_PEM:}
+      public-jwks: ${AUTH_LOGIN_JWT_PUBLIC_JWKS:}
   signup:
     email:
       from: ${BREVO_SENDER_EMAIL:}
