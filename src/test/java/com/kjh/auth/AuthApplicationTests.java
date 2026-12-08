@@ -18,7 +18,12 @@ import static org.assertj.core.api.Assertions.assertThat;
         "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration",
         "spring.flyway.enabled=false",
         "auth.login.jwt.enabled=false",
-        "auth.member.retry-enabled=false"
+        "auth.member.retry-enabled=false",
+        "auth.member.gateway-url=",
+        "auth.member.service-key=",
+        "auth.member.allow-internal-http=false",
+        "auth.signup.email.global-send-limit-per-minute=100",
+        "auth.signup.email.global-verification-limit-per-minute=600"
 })
 class AuthApplicationTests {
 
