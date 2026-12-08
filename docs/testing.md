@@ -1,6 +1,6 @@
 # 인증 서비스 테스트
 
-기본 테스트의 컨텍스트 검사는 외부 의존성을 모의 처리하고 DB 자동 설정을 제외해 이메일 인증·보호자 가입·아이디와 닉네임 중복 확인 API 경로의 등록을 확인한다. 실행 명령은 [개발 워크플로](workflow.md#로컬-검증)를 참고한다. 표는 현재 기능과 향후 기능에 적용할 검증 기준이다.
+아래 표는 기능별 검증 기준이다. 자동 테스트 소스는 #52에서 삭제했다. 이 문서의 테스트 클래스와 Gradle 테스트 명령은 삭제 전 검증 기록을 해석할 때 참고한다. 현재 빌드 명령은 [개발 워크플로](workflow.md#로컬-검증)를 따른다.
 
 `RuntimeSettingsTest`는 로컬 `.env` 없이 실제 `application.yml`을 읽어 선택값 누락 시 기본값, 명시적 설정의 우선 적용, 기존 `SPRING_DATASOURCE_*` 입력의 바인딩을 검증한다. 기존 팀 Compose의 파일 경로 기반 JWT 입력만으로 새 Auth를 활성화하는 것은 지원하지 않으므로 키 내용 입력 전환이 필요하다. 원본 Compose를 이용한 실제 컨테이너 시작·DB·Gateway 연결은 별도 검증이다.
 
@@ -177,7 +177,7 @@ GitHub Actions의 빌드·테스트·이미지 게시와 개발 서버 배포 �
 
 | 환경 | 실행 기준 |
 | --- | --- |
-| 기본 애플리케이션 설정 | `application.yml`의 `spring.flyway.enabled=false`를 따른다. |
+| 기본 애플리케이션 설정 | `application.yaml`의 `spring.flyway.enabled=false`를 따른다. |
 | 보호자 가입 통합 테스트(AUTH-005) | 테스트 설정의 `spring.flyway.enabled=true`로 임시 MySQL에 V1, V2 마이그레이션을 순서대로 적용한다. |
 | JPA 조회·로그인 커밋 통합 테스트 | `AUTH001_TEST_MYSQL_PORT`의 격리된 MySQL에 Flyway로 V1, V2를 적용하고 JPA 매핑을 검증한다. |
 | 저장소 접속 테스트 | Flyway와 SQL 초기화를 비활성화하고 연결·배포 이메일 스키마를 읽기 전용으로 확인한다. |

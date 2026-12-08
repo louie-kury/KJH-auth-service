@@ -12,9 +12,7 @@ JDK 17이 설치된 환경에서 저장소 루트에서 실행한다. Gradle Wra
 .\gradlew.bat bootRun
 ```
 
-macOS와 Linux에서는 `sh ./gradlew bootRun`을 실행한다. 빌드와 테스트 명령은 [개발 워크플로](docs/workflow.md#로컬-검증)를 참고한다.
-
-기본 빌드는 외부 저장소 통합 테스트를 건너뛴다. Redis 인증 흐름과 MySQL·Redis 접속 검증의 실행 방법과 격리 조건은 [외부 저장소 테스트](docs/testing.md#환경과-도구-결정)를 참고한다.
+macOS와 Linux에서는 `sh ./gradlew bootRun`을 실행한다. Spring 설정은 `src/main/resources/application.yaml`에 있다. 패키징 명령은 [개발 워크플로](docs/workflow.md#로컬-검증)를 참고한다.
 
 ### Eureka 등록
 
@@ -139,14 +137,13 @@ PEM은 실제 줄바꿈을 포함한 원문을 전달합니다. 문자열 `\n`�
 
 ### Swagger UI와 OpenAPI
 
-Swagger UI와 OpenAPI JSON은 기본 비활성화 상태이며 `local` 프로필에서 활성화된다. `docker` 프로필에서는 Gateway 통합 Swagger가 조회할 `/api/docs`만 활성화하고 Auth 자체 Swagger UI는 비활성화한다. Gateway에서는 `/auth-service/api/docs`로 명세를 조회한다. 로컬에서 확인하려면 위의 MySQL·Redis·이메일 인증 실행 설정을 준비하고 다음과 같이 실행한다. VS Code의 `Auth Service` 실행 구성은 `local` 프로필을 사용한다.
+Swagger UI와 OpenAPI JSON은 모든 프로필에서 활성화된다. Auth의 문서 경로는 `/api/docs`이며 Gateway에서는 `/auth-service/api/docs`로 명세를 조회한다. 로컬에서 확인하려면 위의 MySQL·Redis·이메일 인증 실행 설정을 준비하고 다음과 같이 실행한다.
 
 ```powershell
-$env:SPRING_PROFILES_ACTIVE = 'local'
 .\gradlew.bat bootRun
 ```
 
-Git Bash, macOS와 Linux에서는 `SPRING_PROFILES_ACTIVE=local sh ./gradlew bootRun`을 실행한다. 기본 포트 기준 Swagger UI는 `http://localhost:8080/swagger-ui/index.html`, OpenAPI JSON은 `http://localhost:8080/api/docs`에서 확인한다.
+Git Bash, macOS와 Linux에서는 `sh ./gradlew bootRun`을 실행한다. 기본 포트 기준 Swagger UI는 `http://localhost:8080/swagger-ui/index.html`, OpenAPI JSON은 `http://localhost:8080/api/docs`에서 확인한다.
 
 로컬 문서에는 `/api/auth/**` API와 `/.well-known/jwks.json` 조회를 포함한다. `docker` 프로필에서는 Gateway가 라우팅하는 `/api/auth/**` 명세만 제공하고 내부 조회용 JWKS 작업은 제외한다. JWT 기능이 활성화되면 JWKS 실제 엔드포인트는 유지한다. 로컬에서는 로그인과 JWKS 명세를 항상 표시하지만 실제 호출은 `AUTH_LOGIN_JWT_ENABLED=true`와 로그인 실행 설정이 필요하다. Swagger UI의 요청 실행은 실제 API를 호출하므로 발송·가입 같은 작업도 실제로 수행된다. 운영에서는 `local` 프로필을 활성화하지 않는다.
 
