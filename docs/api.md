@@ -871,7 +871,7 @@ Eureka·통합 Swagger와 로그인 제한 변경은 별도 후속 작업이다.
 
 ## Swagger와 OpenAPI
 
-이 문서에 API 계약을 기록하며, 애플리케이션은 Swagger UI와 OpenAPI JSON도 제공한다. 두 기능은 기본적으로 비활성화되어 있다. [활성화 방법과 조회 주소](../README.md#swagger-ui와-openapi)를 참고한다.
+이 문서에 API 계약을 기록하며, 애플리케이션은 모든 프로필에서 Swagger UI와 OpenAPI JSON을 제공한다. [조회 주소](../README.md#swagger-ui와-openapi)를 참고한다.
 
 생성 명세에는 `/api/auth/**` API와 `/.well-known/jwks.json`을 포함한다. 로그인과 JWKS 명세는 로그인 기능이 비활성화되어도 표시된다. 다만 실제 경로는 `AUTH_LOGIN_JWT_ENABLED=true`와 로그인 실행 설정을 갖춘 경우에만 등록된다.
 

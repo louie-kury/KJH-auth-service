@@ -28,12 +28,11 @@
 
 ## 로컬 검증
 
-JDK 17 환경에서 저장소 루트의 Gradle Wrapper로 실행한다. 기본 테스트는 단위·웹 테스트와 데이터베이스 연결을 제외한 컨텍스트 검사를 포함한다. 외부 저장소 테스트의 실행 조건과 격리 방법은 [테스트](testing.md#환경과-도구-결정)를 따른다.
+JDK 17 환경에서 저장소 루트의 Gradle Wrapper로 실행한다.
 
 | 검증 | Windows PowerShell | macOS·Linux |
 | --- | --- | --- |
-| 컴파일, 패키징, 테스트 | `.\gradlew.bat clean build` | `sh ./gradlew clean build` |
-| 테스트 | `.\gradlew.bat test` | `sh ./gradlew test` |
+| 컴파일 및 실행 JAR 패키징 | `.\gradlew.bat clean bootJar` | `sh ./gradlew clean bootJar` |
 
 ## 작업 순서와 통과 기준
 
