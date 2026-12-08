@@ -61,7 +61,21 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
           ssh_base=(ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -i ~/.ssh/id_deploy)
           work=$(mktemp -d)
-          trap 'rm -rf "$work"' EXIT
+          remote=''
+          cleanup() {
+            result=$?
+            trap - EXIT
+            rm -rf "$work"
+            if [[ -n "$remote" ]]; then
+              if ! "${ssh_base[@]}" -o ConnectTimeout=10 -o ConnectionAttempts=1 "$EC2_USER@$EC2_HOST" \
+                "rm -rf -- $(printf '%q' "$remote")"; then
+                echo '::warning::원격 임시 비밀 파일 정리에 실패했습니다. EC2의 임시 배포 폴더를 수동 확인하세요.' >&2
+                if [[ "$result" -eq 0 ]]; then result=1; fi
+              fi
+            fi
+            exit "$result"
+          }
+          trap cleanup EXIT
           umask 077
           : > "$work/actions.env"
           names="DEPLOY_IMAGE COMPOSE_PROJECT_NAME DOCKER_NETWORK $(grep -oE '\$\{[A-Za-z_][A-Za-z0-9_]*' deploy/service.yml | sed 's/\${//' | sort -u)"

@@ -45,6 +45,7 @@ jobs:
 
       - name: 4. 빌드 및 테스트
         run: |
+          bash deploy/test-prod-cleanup.sh
           chmod +x gradlew
           ./gradlew clean test bootJar --no-daemon
 
