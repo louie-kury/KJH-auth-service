@@ -21,6 +21,7 @@ import com.kjh.auth.withdrawal.application.exception.WithdrawalException;
 import com.kjh.auth.withdrawal.application.exception.WithdrawalException.Error;
 import com.kjh.auth.withdrawal.application.port.out.WithdrawalIdentityPort.Identity;
 import com.kjh.auth.withdrawal.application.service.WithdrawalService;
+import com.kjh.auth.withdrawal.application.service.WithdrawalCleanupService;
 import io.lettuce.core.ClientOptions;
 import io.lettuce.core.RedisClient;
 import jakarta.persistence.EntityManager;
@@ -176,6 +177,10 @@ class WithdrawalFlowIntegrationTest {
         assertNotEquals(databaseId, rejoined.id());
         assertTrue(rejoined.activeForProfileSetup());
         assertTrue(store.pendingAfter(0, Long.MAX_VALUE, 100).stream()
+                .anyMatch(item -> item.accountId().equals(account)));
+        var cleanup = new WithdrawalCleanupService(store, id -> true);
+        cleanup.retry();
+        assertFalse(store.pendingAfter(0, Long.MAX_VALUE, 100).stream()
                 .anyMatch(item -> item.accountId().equals(account)));
         assertTrue(accounts.findById(newId).orElseThrow().activeForProfileSetup());
     }

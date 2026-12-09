@@ -7,9 +7,11 @@ import com.kjh.auth.account.adapter.out.mysql.MysqlWithdrawalStoreAdapter;
 import com.kjh.auth.common.adapter.out.crypto.Argon2PasswordHashAdapter;
 import com.kjh.auth.login.application.port.in.JwtPublicKeys;
 import com.kjh.auth.login.application.port.out.SessionStorePort;
+import com.kjh.auth.signup.adapter.out.http.GatewayMemberProfileAdapter;
 import com.kjh.auth.withdrawal.adapter.out.crypto.JwtWithdrawalIdentityAdapter;
 import com.kjh.auth.withdrawal.application.port.out.WithdrawalStorePort;
 import com.kjh.auth.withdrawal.application.service.WithdrawalService;
+import com.kjh.auth.withdrawal.application.service.WithdrawalCleanupService;
 import java.time.Clock;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -34,4 +36,9 @@ class WithdrawalConfig {
                 accounts, sessions, new Argon2PasswordHashAdapter());
     }
 
+    @Bean
+    WithdrawalCleanupService withdrawalCleanupService(WithdrawalStorePort accounts,
+            GatewayMemberProfileAdapter member) {
+        return new WithdrawalCleanupService(accounts, member);
+    }
 }
