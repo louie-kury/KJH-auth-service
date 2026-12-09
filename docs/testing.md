@@ -453,3 +453,31 @@ JDK 17에서 `.\gradlew.bat test --tests com.kjh.auth.recovery.* --tests com.kjh
 2026-12-09 내 PC에서 `clean build`가 통과했다. 총 49개 중 41개 실행·통과, Redis 환경변수 조건으로 8개 건너뜀, 실패·오류 0이다. 새 계약 검사 10개는 모두 실행했다.
 
 #60 PR 생성 후 최신 dev의 #58 로그아웃 명세 변경을 병합했다. 테스트 문서 충돌은 양쪽 기록을 보존해 해결했다. JDK 17에서 `--offline --no-daemon clean build` 통과: 전체 80개 중 72개 실행·통과, Redis 조건부 8개 건너뜀, 실패·오류 0이다. 실제 외부 서비스 통합 검증 범위는 위 #60 기록과 같다.
+
+## 아이디 찾기 실제 저장소 회귀 검사 (#60 리뷰 반영)
+
+`MysqlRecoveryAccountLookupIntegrationTest`는 운영과 같은 Flyway V1~V3를 적용한 MySQL에서 실제 JPA Repository와 JPQL을 실행한다. 활성·미삭제 계정은 프로필 `COMPLETED`·`PENDING`·`NICKNAME_CONFLICT`와 무관하게 조회하고, 정지·탈퇴·계정 대기·삭제·비밀번호 null/빈 문자열·로컬 자격 증명 부재·다른 이메일은 조회하지 않는지 확인한다. 각 검사는 트랜잭션을 롤백한다.
+
+`RedisRecoveryRequestLimiterIntegrationTest`는 실제 Redis에서 운영 어댑터와 Lua를 실행한다. 이메일 60초 간격, 5번째 허용·6번째 차단, 최근 1시간 경계에서 오래된 요청 제거, TTL과 만료 후 재허용, 전체 100번째 허용·101번째 차단 및 1분 경계, 같은 이메일 8개 동시 요청 중 정확히 1개 허용과 전체 120개 동시 요청 중 정확히 100개 허용을 검증한다. Redis TIME을 기준으로 과거 score를 준비해 1분·1시간 대기를 피한다. 만료 검사는 테스트 키의 TTL만 50ms로 줄인다.
+
+새 라이브러리는 필요하지 않다. 두 클래스는 아래 환경변수가 있을 때만 실행한다. MySQL은 로컬 `auth_recovery_test` DB만, Redis는 로컬 DB 15만 허용한다. 반드시 전용 컨테이너를 사용한다. 테스트는 Flyway 스키마를 생성하고 Redis의 아이디 찾기 전역 키를 초기화한다. 운영·공유 개발 저장소를 지정하지 않는다. Redis는 테스트가 만든 키만 제거하며 FLUSHDB/FLUSHALL을 사용하지 않는다.
+
+PowerShell에서 일회용 컨테이너와 환경변수를 준비한다. 아래 비밀번호는 테스트 전용 예시다.
+
+```powershell
+docker run -d --rm --name auth-recovery-review-mysql -p 127.0.0.1:13361:3306 -e MYSQL_ROOT_PASSWORD=recovery-test-only -e MYSQL_DATABASE=auth_recovery_test mysql:8.4.13
+docker run -d --rm --name auth-recovery-review-redis -p 127.0.0.1:16391:6379 redis:8.2.11
+# MySQL 초기화가 끝난 뒤 실행한다.
+$env:AUTH_RECOVERY_TEST_MYSQL_URL = "jdbc:mysql://127.0.0.1:13361/auth_recovery_test?allowPublicKeyRetrieval=true&useSSL=false"
+$env:AUTH_RECOVERY_TEST_MYSQL_USER = "root"
+$env:AUTH_RECOVERY_TEST_MYSQL_PASSWORD = "recovery-test-only"
+$env:AUTH_RECOVERY_TEST_REDIS_URI = "redis://127.0.0.1:16391/15"
+.\gradlew.bat clean build
+# 실행 결과를 확인한 뒤 전용 컨테이너를 정리한다.
+docker stop auth-recovery-review-mysql auth-recovery-review-redis
+Remove-Item Env:AUTH_RECOVERY_TEST_MYSQL_URL, Env:AUTH_RECOVERY_TEST_MYSQL_USER, Env:AUTH_RECOVERY_TEST_MYSQL_PASSWORD, Env:AUTH_RECOVERY_TEST_REDIS_URI
+```
+
+실제 Brevo 전달과 Gateway·프런트엔드 연동은 이 검사에 포함하지 않는다. 기본 환경에서 조건부 검사가 건너뛰어지는 결과와 실제 저장소를 지정해 실행한 결과를 구분한다.
+
+2026-12-09 격리 MySQL 8.4.13·Redis 8.2.11에서 JDK 17·Gradle Wrapper `--offline --no-daemon clean build`를 실행해 통과했다. 신규 MySQL 11개·Redis 7개 통합 검사 18개 모두 실행·통과했고 건너뜀·실패·오류가 없다. 전체 98개 중 90개 실행·통과, 별도 환경변수가 필요한 기존 세션 Redis 검사 8개 건너뜀, 실패·오류 0이다. 실제 Brevo 전달·Gateway 연동은 실행하지 않았다.

@@ -191,3 +191,5 @@ HTTP 구간의 서비스 키는 암호화되지 않는다. 외부 접근 차단�
 `POST /api/auth/find-login-id`에 `{"email":"guardian@example.com"}`을 보낸다. 대상 계정의 로그인 아이디는 가입 이메일로 발송하며 화면에는 가입 여부와 관계없이 같은 안내를 표시한다. 전체 아이디 찾기 요청은 최근 1분 100회, 이메일별 요청은 60초 간격·최근 1시간 5회다. 기존 `BREVO_SENDER_EMAIL`·`BREVO_API_KEY`와 MySQL·Redis 설정을 사용한다. 새 환경변수나 스키마는 필요하지 않다. 발송은 동기 1회이며 202 응답은 메일 도착을 보장하지 않는다. Gateway 공개 경로·프런트엔드 연동은 별도 작업이다. 상세 계약과 한계는 [API 계약](docs/api.md#아이디-찾기-auth-009-60)을 따른다.
 
 외부 서비스 없이 핵심 흐름을 확인하려면 `.\gradlew.bat test --tests com.kjh.auth.recovery.* --tests com.kjh.auth.account.adapter.out.mysql.MysqlRecoveryAccountLookupTest`를 실행한다.
+
+아이디 찾기의 실제 MySQL·Redis 통합 검사는 `AUTH_RECOVERY_TEST_MYSQL_URL`·`AUTH_RECOVERY_TEST_MYSQL_USER`·`AUTH_RECOVERY_TEST_MYSQL_PASSWORD`·`AUTH_RECOVERY_TEST_REDIS_URI`를 지정해 실행한다. 로컬 전용 MySQL `auth_recovery_test` DB와 Redis DB 15만 허용한다. 일회용 컨테이너 준비·실행·정리는 [실제 저장소 검사](docs/testing.md#아이디-찾기-실제-저장소-회귀-검사-60-리뷰-반영)를 따른다.
