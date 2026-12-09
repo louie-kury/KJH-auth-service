@@ -81,6 +81,12 @@ public final class AuthApiSchemas {
                     example = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA") String emailVerificationProof) {
     }
 
+    @Schema(name = "LogoutSuccess", requiredProperties = {"code", "data"})
+    public record LogoutSuccess(
+            @Schema(description = "로그아웃 성공 HTTP 상태 코드", example = "200", _const = "200") int code,
+            @Schema(types = {"null"}, description = "반환 데이터 없음") Object data) {
+    }
+
     @Schema(name = "LogoutRequest", requiredProperties = {"refreshToken"})
     public record LogoutRequest(
             @Schema(description = "32바이트 난수를 패딩 없이 인코딩한 43자 Base64URL 문자열",

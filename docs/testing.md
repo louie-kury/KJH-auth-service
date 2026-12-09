@@ -443,3 +443,13 @@ $env:AUTH_SESSION_TEST_REDIS_URI = 'redis://127.0.0.1:<테스트포트>'
 JDK 17에서 `.\gradlew.bat test --tests com.kjh.auth.recovery.* --tests com.kjh.auth.account.adapter.out.mysql.MysqlRecoveryAccountLookupTest`로 실행한다. 이 검사에는 실제 MySQL 쿼리·계정 상태 필터, Redis Lua 실행·시간 경계·동시 요청, 실제 Brevo 전달·Gateway 공개 경로 검증을 포함하지 않는다. 모의 테스트를 실제 저장소 통합 검증으로 해석하지 않는다.
 
 2026-12-09 JDK 17·Gradle Wrapper에서 `--offline --no-daemon clean build`와 테스트 경고 정리 후 `--offline --no-daemon build`를 실행해 통과했다. 전체 70개 중 62개 실행·통과, 기존 외부 Redis 조건부 검사 8개 건너뜀, 실패·오류 0이다. 이번 아이디 찾기 신규 검사 31개는 모두 실행·통과했다. 실제 MySQL·Redis·Brevo·Gateway 통합 검증은 수행하지 않았다.
+
+## 로그아웃 OpenAPI 응답 비교 (#58)
+
+`LogoutOpenApiContractTest`는 외부 DB·Redis·배포 설정 없이 임의 로컬 포트에서 실제 컨트롤러·내부 키 필터·전역 오류 처리기·springdoc을 실행한다. 세션 종료 유스케이스만 합성 성공·저장소 장애·예상 밖 예외로 대체한다.
+
+200·400(필드 오류/잘못된 JSON)·403·413·415·503·500의 실제 JSON과 생성된 OpenAPI 예시를 비교하고, 실제 및 문서의 no-store를 검사한다. 정수 상수 200·null data·details의 선택성, 로그인 기능 비활성 상태에서도 같은 문서가 생성되는지, 공통 EmptySuccess 정의가 유지되는지도 확인한다. 총 10개 검사이며 실제 배포 서버·Gateway/BFF·Redis 장애를 직접 검증하는 검사는 아니다.
+
+2026-12-09 내 PC에서 `clean build`가 통과했다. 총 49개 중 41개 실행·통과, Redis 환경변수 조건으로 8개 건너뜀, 실패·오류 0이다. 새 계약 검사 10개는 모두 실행했다.
+
+#60 PR 생성 후 최신 dev의 #58 로그아웃 명세 변경을 병합했다. 테스트 문서 충돌은 양쪽 기록을 보존해 해결했다. JDK 17에서 `--offline --no-daemon clean build` 통과: 전체 80개 중 72개 실행·통과, Redis 조건부 8개 건너뜀, 실패·오류 0이다. 실제 외부 서비스 통합 검증 범위는 위 #60 기록과 같다.
