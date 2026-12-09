@@ -1,0 +1,7 @@
+package com.kjh.auth.recovery.application.port.out;
+
+import com.kjh.auth.account.domain.Email;
+
+public interface LoginIdEmailSender {
+    void send(Email email, String loginId);
+}

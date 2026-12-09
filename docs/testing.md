@@ -436,6 +436,14 @@ $env:AUTH_SESSION_TEST_REDIS_URI = 'redis://127.0.0.1:<테스트포트>'
 
 운영 워크플로는 백슬래시·큰따옴표·달러 기호를 이스케이프한 큰따옴표 값으로 환경 파일을 작성한다. 운영 회귀 검사 21개에서 실제 Docker Compose 파서로 생성된 파일을 읽고 키를 비교한다. 현재·이전 키의 끝 백슬래시, 허용 ASCII 전체, 변수 확장처럼 보이는 문자열을 검증한다. 기본값과 끝 백슬래시 두 사례는 실제 컨테이너 환경 모델과 여러 줄 합성 PEM·JWKS도 비교한다. 개발 회귀 검사 13개도 유지하며 실제 배포와 Secrets 접근은 수행하지 않는다.
 
+## 아이디 찾기 검사 (#60)
+
+`LoginIdRecoveryServiceTest`와 `LoginIdRecoveryControllerTest`는 가짜 계정 조회·메일 발송·요청 제한으로 정규화, 미등록·대상 외 계정의 미발송, 발송 실패의 동일 응답, 요청 제한의 선적용, Retry-After, 입력·본문 경계와 저장소 장애를 확인한다. `BrevoLoginIdEmailSenderTest`는 모의 HTTP 서버로 수신자·평문 아이디 안내·발송 접수 확인과 외부 오류 변환을 검증한다. `RedisRecoveryRequestLimiterTest`와 `MysqlRecoveryAccountLookupTest`는 모의 저장소로 전용 키·한도 전달과 장애 시 차단·예외 원인 보존을 검증한다.
+
+JDK 17에서 `.\gradlew.bat test --tests com.kjh.auth.recovery.* --tests com.kjh.auth.account.adapter.out.mysql.MysqlRecoveryAccountLookupTest`로 실행한다. 이 검사에는 실제 MySQL 쿼리·계정 상태 필터, Redis Lua 실행·시간 경계·동시 요청, 실제 Brevo 전달·Gateway 공개 경로 검증을 포함하지 않는다. 모의 테스트를 실제 저장소 통합 검증으로 해석하지 않는다.
+
+2026-12-09 JDK 17·Gradle Wrapper에서 `--offline --no-daemon clean build`와 테스트 경고 정리 후 `--offline --no-daemon build`를 실행해 통과했다. 전체 70개 중 62개 실행·통과, 기존 외부 Redis 조건부 검사 8개 건너뜀, 실패·오류 0이다. 이번 아이디 찾기 신규 검사 31개는 모두 실행·통과했다. 실제 MySQL·Redis·Brevo·Gateway 통합 검증은 수행하지 않았다.
+
 ## 로그아웃 OpenAPI 응답 비교 (#58)
 
 `LogoutOpenApiContractTest`는 외부 DB·Redis·배포 설정 없이 임의 로컬 포트에서 실제 컨트롤러·내부 키 필터·전역 오류 처리기·springdoc을 실행한다. 세션 종료 유스케이스만 합성 성공·저장소 장애·예상 밖 예외로 대체한다.
@@ -443,3 +451,41 @@ $env:AUTH_SESSION_TEST_REDIS_URI = 'redis://127.0.0.1:<테스트포트>'
 200·400(필드 오류/잘못된 JSON)·403·413·415·503·500의 실제 JSON과 생성된 OpenAPI 예시를 비교하고, 실제 및 문서의 no-store를 검사한다. 정수 상수 200·null data·details의 선택성, 로그인 기능 비활성 상태에서도 같은 문서가 생성되는지, 공통 EmptySuccess 정의가 유지되는지도 확인한다. 총 10개 검사이며 실제 배포 서버·Gateway/BFF·Redis 장애를 직접 검증하는 검사는 아니다.
 
 2026-12-09 내 PC에서 `clean build`가 통과했다. 총 49개 중 41개 실행·통과, Redis 환경변수 조건으로 8개 건너뜀, 실패·오류 0이다. 새 계약 검사 10개는 모두 실행했다.
+
+#60 PR 생성 후 최신 dev의 #58 로그아웃 명세 변경을 병합했다. 테스트 문서 충돌은 양쪽 기록을 보존해 해결했다. JDK 17에서 `--offline --no-daemon clean build` 통과: 전체 80개 중 72개 실행·통과, Redis 조건부 8개 건너뜀, 실패·오류 0이다. 실제 외부 서비스 통합 검증 범위는 위 #60 기록과 같다.
+
+## 아이디 찾기 실제 저장소 회귀 검사 (#60 리뷰 반영)
+
+`MysqlRecoveryAccountLookupIntegrationTest`는 운영과 같은 Flyway V1~V3를 적용한 MySQL에서 실제 JPA Repository와 JPQL을 실행한다. 활성·미삭제 계정은 프로필 `COMPLETED`·`PENDING`·`NICKNAME_CONFLICT`와 무관하게 조회하고, 정지·탈퇴·계정 대기·삭제·비밀번호 null/빈 문자열·로컬 자격 증명 부재·다른 이메일은 조회하지 않는지 확인한다. 각 검사는 트랜잭션을 롤백한다.
+
+`RedisRecoveryRequestLimiterIntegrationTest`는 실제 Redis에서 운영 어댑터와 Lua를 실행한다. 이메일 60초 간격, 5번째 허용·6번째 차단, 최근 1시간 경계에서 오래된 요청 제거, TTL과 만료 후 재허용, 전체 100번째 허용·101번째 차단 및 1분 경계, 같은 이메일 8개 동시 요청 중 정확히 1개 허용과 전체 120개 동시 요청 중 정확히 100개 허용을 검증한다. Redis TIME을 기준으로 과거 score를 준비해 1분·1시간 대기를 피한다. 만료 검사는 테스트 키의 TTL만 50ms로 줄인다.
+
+새 라이브러리는 필요하지 않다. 두 클래스는 아래 환경변수가 있을 때만 실행한다. MySQL은 로컬 `auth_recovery_test` DB만, Redis는 로컬 DB 15만 허용한다. 반드시 전용 컨테이너를 사용한다. 테스트는 Flyway 스키마를 생성하고 Redis의 아이디 찾기 전역 키를 초기화한다. 운영·공유 개발 저장소를 지정하지 않는다. Redis는 테스트가 만든 키만 제거하며 FLUSHDB/FLUSHALL을 사용하지 않는다.
+
+PowerShell에서 일회용 컨테이너와 환경변수를 준비한다. 아래 비밀번호는 테스트 전용 예시다.
+
+```powershell
+docker run -d --rm --name auth-recovery-review-mysql -p 127.0.0.1:13361:3306 -e MYSQL_ROOT_PASSWORD=recovery-test-only -e MYSQL_DATABASE=auth_recovery_test mysql:8.4.13
+docker run -d --rm --name auth-recovery-review-redis -p 127.0.0.1:16391:6379 redis:8.2.11
+# MySQL 초기화가 끝난 뒤 실행한다.
+$env:AUTH_RECOVERY_TEST_MYSQL_URL = "jdbc:mysql://127.0.0.1:13361/auth_recovery_test?allowPublicKeyRetrieval=true&useSSL=false"
+$env:AUTH_RECOVERY_TEST_MYSQL_USER = "root"
+$env:AUTH_RECOVERY_TEST_MYSQL_PASSWORD = "recovery-test-only"
+$env:AUTH_RECOVERY_TEST_REDIS_URI = "redis://127.0.0.1:16391/15"
+.\gradlew.bat clean build
+# 실행 결과를 확인한 뒤 전용 컨테이너를 정리한다.
+docker stop auth-recovery-review-mysql auth-recovery-review-redis
+Remove-Item Env:AUTH_RECOVERY_TEST_MYSQL_URL, Env:AUTH_RECOVERY_TEST_MYSQL_USER, Env:AUTH_RECOVERY_TEST_MYSQL_PASSWORD, Env:AUTH_RECOVERY_TEST_REDIS_URI
+```
+
+실제 Brevo 전달과 Gateway·프런트엔드 연동은 이 검사에 포함하지 않는다. 기본 환경에서 조건부 검사가 건너뛰어지는 결과와 실제 저장소를 지정해 실행한 결과를 구분한다.
+
+2026-12-09 격리 MySQL 8.4.13·Redis 8.2.11에서 JDK 17·Gradle Wrapper `--offline --no-daemon clean build`를 실행해 통과했다. 신규 MySQL 11개·Redis 7개 통합 검사 18개 모두 실행·통과했고 건너뜀·실패·오류가 없다. 전체 98개 중 90개 실행·통과, 별도 환경변수가 필요한 기존 세션 Redis 검사 8개 건너뜀, 실패·오류 0이다. 실제 Brevo 전달·Gateway 연동은 실행하지 않았다.
+
+### 빈 아이디·아이디 찾기 OpenAPI 회귀 검사 (#60 추가 리뷰 반영)
+
+`MysqlRecoveryAccountLookupIntegrationTest.emptyLoginIdIsNotRecoverable`는 DB 제약상 허용되는 빈 아이디와 유효한 비밀번호 해시를 넣어 실제 JPA 조회에서 발송 대상이 제외되는지 확인한다. `LoginIdRecoveryOpenApiContractTest`는 기존 로그아웃 계약 검사처럼 임의 로컬 포트의 실제 컨트롤러·전역 오류 처리기·springdoc을 실행하고 복구 유스케이스만 테스트 대역으로 바꾼다.
+
+202·429·503의 실제 JSON·Content-Type·Cache-Control과 생성된 OpenAPI 예시·미디어 타입·헤더를 대조하고, 429 Retry-After와 202 전용 스키마의 정수 상수·필수 data.message·문자열 타입을 검사한다. `.\gradlew.bat test --tests com.kjh.auth.config.LoginIdRecoveryOpenApiContractTest`로 외부 DB·Redis·Brevo 없이 실행한다. MySQL 사례는 위 전용 컨테이너·환경변수를 사용한다.
+
+2026-12-09 수정 전 빈 아이디 MySQL 검사 1개와 OpenAPI 계약 검사 4개의 실패를 재현했다. 수정 후 격리 MySQL 8.4.13·Redis 8.2.11 및 JDK 17에서 `--offline --no-daemon clean build` 통과: 전체 103개 중 95개 실행·통과, 기존 세션 Redis 조건부 검사 8개 건너뜀, 실패·오류 0이다. MySQL 12개·Redis 7개·아이디 찾기 OpenAPI 4개 검사는 모두 실행·통과했다. 테스트 계정·Redis 키가 남지 않은 것을 확인했다. 실제 Brevo 전달·Gateway 연동은 수행하지 않았다.

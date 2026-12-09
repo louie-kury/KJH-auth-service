@@ -11,7 +11,7 @@
 
 ## 헥사고날 패키지 구조
 
-관련 코드를 `signup`, `login`, `account`, `common` 기능과 공유 책임별로 나누고 각 기능 안에서 헥사고날 의존 방향을 유지한다. 아래 트리는 책임과 계층을 보여 주는 예시다.
+관련 코드를 `signup`, `login`, `recovery`, `account`, `common` 기능과 공유 책임별로 나누고 각 기능 안에서 헥사고날 의존 방향을 유지한다. 아래 트리는 책임과 계층을 보여 주는 예시다.
 
 ```text
 com.kjh.auth
@@ -163,3 +163,7 @@ com.kjh.auth
 세션은 로그인 수명주기에 속하므로 `login` 패키지에 배치한다. `LoginService`는 서명·자격 증명 재확인·세션 생성 순서를 조율하고, `LoginFinalization`이 MySQL 커밋 후 `SessionStorePort`로 세션을 저장한다. `SessionService`는 내부 상태 조회와 Refresh Token 해시 기반 종료 입력 포트를 구현한다. Redis 자료구조·Lua·만료는 `RedisSessionStoreAdapter`가 소유한다.
 
 BFF 세션 ID와 Auth 세션 ID는 합치지 않는다. Gateway·BFF 저장소는 수정하지 않으며, Auth 내부 키 주입·상태 확인·로그아웃 라우팅·성공 후 BFF 정리는 후속 연동 조건이다. 갱신·Rotation은 이번 범위에 포함하지 않는다.
+
+## 아이디 찾기 구성 (#60)
+
+`recovery`는 아이디 찾기 웹 입력, 유스케이스, 계정 조회·메일 발송·요청 제한 출력 포트와 Brevo·Redis 어댑터를 소유한다. 기존 계정 테이블 조회 구현은 `account.adapter.out.mysql`에 두고 `LoginIdRecoveryConfig`에서 조립한다. 가입용 이메일 증명·코드·상태는 공유하지 않는다. Brevo 연결과 발신자·비밀값 설정, 이메일 정규화와 JSON 입력 검사는 기존 방식을 재사용한다. 스키마·의존성·비동기 실행 인프라는 추가하지 않는다.
