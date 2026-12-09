@@ -2,6 +2,7 @@ package com.kjh.auth.config;
 
 import com.kjh.auth.login.adapter.in.web.docs.JwksApiDocumentation;
 import com.kjh.auth.login.adapter.in.web.docs.LoginApiDocumentation;
+import com.kjh.auth.login.adapter.in.web.docs.LogoutApiDocumentation;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.PathItem;
@@ -30,7 +31,7 @@ class OpenApiConfig {
     OpenAPI authOpenApi() {
         return new OpenAPI().info(new Info()
                 .title("KJH Auth API")
-                .description("회원가입, 이메일 인증 및 로그인을 제공하는 인증 서비스 API입니다."))
+                .description("회원가입, 이메일 인증, 로그인 및 로그아웃을 제공하는 인증 서비스 API입니다."))
                 .components(new Components()
                         .addResponses("RequestBodyTooLarge", errorResponse(413, "REQUEST_BODY_TOO_LARGE",
                                 "실제 읽은 본문이 16 KiB를 초과합니다.", "요청 내용이 너무 깁니다. 내용을 줄여 다시 시도해 주세요."))
@@ -51,13 +52,18 @@ class OpenApiConfig {
                 var attributes = new MethodAttributes("application/json", "application/json",
                         new String[0], new String[0], new String[0], null, Locale.getDefault());
                 var login = new io.swagger.v3.oas.models.Operation().operationId("login").addTagsItem("login-controller");
+                var logout = new io.swagger.v3.oas.models.Operation().operationId("logout")
+                        .addTagsItem("logout-controller");
                 var jwks = new io.swagger.v3.oas.models.Operation().operationId("jwks").addTagsItem("jwks-controller");
                 var parser = operationService.getObject();
                 parser.parse(LoginApiDocumentation.class.getAnnotation(io.swagger.v3.oas.annotations.Operation.class),
                         login, openApi, attributes);
                 parser.parse(JwksApiDocumentation.class.getAnnotation(io.swagger.v3.oas.annotations.Operation.class),
                         jwks, openApi, attributes);
+                parser.parse(LogoutApiDocumentation.class.getAnnotation(io.swagger.v3.oas.annotations.Operation.class),
+                        logout, openApi, attributes);
                 openApi.getPaths().putIfAbsent("/api/auth/login", new PathItem().post(login));
+                openApi.getPaths().putIfAbsent("/api/auth/logout", new PathItem().post(logout));
                 openApi.getPaths().putIfAbsent("/.well-known/jwks.json", new PathItem().get(jwks));
             }
             if (environment.acceptsProfiles(Profiles.of("docker"))) {
