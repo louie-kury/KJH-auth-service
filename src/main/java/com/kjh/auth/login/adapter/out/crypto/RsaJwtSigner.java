@@ -73,17 +73,19 @@ public final class RsaJwtSigner implements AccessTokenIssuer, JwtPublicKeys {
     }
 
     @Override
-    public String issue(UUID accountUuid) {
+    public IssuedAccessToken issue(UUID accountUuid, UUID sessionId) {
         Instant issuedAt = clock.instant();
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer(issuer)
                 .audience(List.of(audience))
                 .subject(accountUuid.toString())
+                .claim("sid", sessionId.toString())
                 .issuedAt(issuedAt)
                 .expiresAt(issuedAt.plus(LIFETIME))
                 .build();
         try {
-            return encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
+            return new IssuedAccessToken(encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue(),
+                    claims.getExpiresAt());
         } catch (JwtEncodingException exception) {
             LOGGER.warn("Login access token signing failed ({})", exception.getClass().getSimpleName());
             throw new UnavailableException(exception);

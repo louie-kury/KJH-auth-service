@@ -47,12 +47,30 @@ jobs:
           REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
           MYSQL_PASSWORD: ${{ secrets.MYSQL_PASSWORD }}
           AUTH_GATEWAY_SHARED_SECRET: ${{ secrets.AUTH_GATEWAY_SHARED_SECRET }}
+          AUTH_SESSION_INTERNAL_KEY: ${{ secrets.AUTH_SESSION_INTERNAL_KEY }}
+          AUTH_SESSION_PREVIOUS_INTERNAL_KEY: ${{ secrets.AUTH_SESSION_PREVIOUS_INTERNAL_KEY }}
           BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
           VERIFICATION_CODE_HMAC_KEY: ${{ secrets.VERIFICATION_CODE_HMAC_KEY }}
           AUTH_LOGIN_JWT_PRIVATE_KEY_PEM: ${{ secrets.AUTH_LOGIN_JWT_PRIVATE_KEY_PEM }}
           AUTH_LOGIN_JWT_PUBLIC_JWKS: ${{ secrets.AUTH_LOGIN_JWT_PUBLIC_JWKS }}
         run: |
           set -euo pipefail
+          login_enabled="${AUTH_LOGIN_JWT_ENABLED:-true}"
+          case "${login_enabled,,}" in
+            true)
+              export LC_ALL=C
+              for name in AUTH_SESSION_INTERNAL_KEY AUTH_SESSION_PREVIOUS_INTERNAL_KEY; do
+                value="${!name-}"
+                if [[ "$name" == AUTH_SESSION_PREVIOUS_INTERNAL_KEY && -z "$value" ]]; then continue; fi
+                if [[ ${#value} -lt 32 || ${#value} -gt 256 || "$value" =~ [^!-~] ]]; then
+                  echo "::error::$name must contain 32 to 256 printable ASCII characters without spaces." >&2
+                  exit 1
+                fi
+              done
+              ;;
+            false) ;;
+            *) echo '::error::AUTH_LOGIN_JWT_ENABLED must be true or false.' >&2; exit 1 ;;
+          esac
           : "${EC2_HOST:?}" "${KNOWN_HOSTS:?}"
 
           install -d -m 700 ~/.ssh
@@ -82,8 +100,10 @@ jobs:
           for name in $names; do
             value="${!name-}"
             if [[ -n "$value" ]]; then
-              value="${value//\'/\\\'}"
-              printf "%s='%s'\n" "$name" "$value" >> "$work/actions.env"
+              value="${value//\\/\\\\}"
+              value="${value//\"/\\\"}"
+              value="${value//\$/\$\$}"
+              printf '%s="%s"\n' "$name" "$value" >> "$work/actions.env"
             fi
           done
           remote=$("${ssh_base[@]}" "$EC2_USER@$EC2_HOST" mktemp -d)
@@ -94,6 +114,7 @@ jobs:
           remote=$1
           service=$2
           trap 'rm -rf "$remote"' EXIT
+          docker compose --env-file "$remote/actions.env" -f "$remote/service.yml" config --quiet
           docker compose --env-file "$remote/actions.env" -f "$remote/service.yml" up -d --no-deps --pull always --wait "$service"
           rm -rf "$remote"
           REMOTE

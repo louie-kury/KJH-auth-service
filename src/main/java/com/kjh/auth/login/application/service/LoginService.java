@@ -9,17 +9,20 @@ import com.kjh.auth.login.application.port.out.AccessTokenIssuer;
 import com.kjh.auth.login.application.port.out.LoginCredentialLookup;
 import com.kjh.auth.login.application.service.LoginCredentialVerifier.VerifiedCredentials;
 import com.kjh.auth.login.application.service.RefreshTokenGenerator.IssuedToken;
+import java.util.UUID;
 
 public final class LoginService implements LoginUseCase {
     private final LoginCredentialVerifier credentials;
     private final AccessTokenIssuer accessTokens;
     private final LoginFinalization finalization;
+    private final RefreshTokenGenerator refreshTokens;
 
     public LoginService(LoginCredentialVerifier credentials,
-            AccessTokenIssuer accessTokens, LoginFinalization finalization) {
+            AccessTokenIssuer accessTokens, LoginFinalization finalization, RefreshTokenGenerator refreshTokens) {
         this.credentials = credentials;
         this.accessTokens = accessTokens;
         this.finalization = finalization;
+        this.refreshTokens = refreshTokens;
     }
 
     @Override
@@ -27,9 +30,12 @@ public final class LoginService implements LoginUseCase {
         try {
             VerifiedCredentials verified = credentials.verify(command.loginId(), command.password())
                     .orElseThrow(() -> new LoginException(Error.INVALID_CREDENTIALS));
-            String accessToken = accessTokens.issue(verified.accountUuid());
-            IssuedToken refreshToken = finalization.complete(verified);
-            return new LoginResult(accessToken, refreshToken.value());
+            UUID sessionId = UUID.randomUUID();
+            var accessToken = accessTokens.issue(verified.accountUuid(), sessionId);
+            IssuedToken refreshToken = refreshTokens.generate();
+            boolean replaced = finalization.complete(verified, sessionId, refreshToken);
+            return new LoginResult(accessToken.value(), refreshToken.value(), sessionId, accessToken.expiresAt(),
+                    refreshToken.expiresAt(), replaced);
         } catch (LoginFinalization.RejectedException exception) {
             throw new LoginException(Error.INVALID_CREDENTIALS, exception);
         } catch (LoginCredentialLookup.UnavailableException | AccessTokenIssuer.UnavailableException

@@ -30,8 +30,14 @@ dependencies {
     runtimeOnly 'org.bouncycastle:bcprov-jdk18on:1.87'
     runtimeOnly 'org.flywaydb:flyway-mysql'
     runtimeOnly 'com.mysql:mysql-connector-j'
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
 tasks.named('bootRun') {
     systemProperty 'spring.profiles.active', 'local'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
 }

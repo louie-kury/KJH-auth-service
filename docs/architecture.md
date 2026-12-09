@@ -94,11 +94,11 @@ com.kjh.auth
 - Refresh Token Rotation과 재사용 탐지를 적용한다. 활성 세션에서 재사용이 감지되면 해당 세션을 종료한다. 이미 종료된 이전 세션의 토큰은 거부하되 현재 세션은 유지한다. 정상 동시 갱신은 BFF가 조율하며 응답 유실은 같은 작업 키로 60초 동안 재시도하는 계약을 따른다.
 - 로그인 IP 제한 완화 초기안은 [현재 로그인 정책](api.md#로그인-ip-전달)으로 대체한다. 계정별로 15분 내 인증 10회 실패 시 15분 동안 추가 시도를 제한하고, 성공 시 실패 횟수를 초기화하며 존재하지 않는 아이디에도 동일한 제한과 응답을 적용하는 초기안은 유지한다. 계정별 제한은 아직 구현되지 않은 후속 목표이며 이번 변경에 포함하지 않는다.
 
-후속 작업은 Gateway의 공개 경로·JWT·세션 검사, BFF 세션·IP 전달, Auth Service의 로그인 제한·단일 세션·갱신·폐기·Rotation, Eureka 배포 연동, 저장소 장애 및 동시성 검증이다. JWKS 캐시·장애 정책, 계정 제한의 경합 처리, Redis 고가용성, 구체적인 네트워크 주소와 BFF 세션 정리 방식은 구현 전에 확정한다.
+후속 작업은 Gateway의 공개 경로·JWT·세션 검사, BFF 세션·IP 전달, Auth Service의 로그인 제한·갱신·Rotation, Eureka 배포 연동, 저장소 장애 및 동시성 검증이다. JWKS 캐시·장애 정책, 계정 제한의 경합 처리, Redis 고가용성, 구체적인 네트워크 주소와 BFF 세션 정리 방식은 구현 전에 확정한다.
 
 ## 세션 식별과 상태 확인
 
-**상태: 목표 구조 합의 완료 · 구현 전**
+**상태: Auth 세션 생성·확인·로그아웃 구현, Gateway·BFF 연동과 갱신은 후속 작업**
 
 배경과 대안은 [세션 식별 ADR](adr/0003-session-identification-and-state-check.md)을 따른다.
 
@@ -157,3 +157,9 @@ com.kjh.auth
 가입 애플리케이션의 `MemberProfileSetupService`가 저장 포트와 Member 생성 포트를 조율한다. `signup/adapter/out/http`의 어댑터는 Gateway에 전용 키를 전달하며 닉네임 조회 포트도 구현한다. MySQL 상태·잠금 구현은 공유 계정 출력 어댑터에 둔다. 스케줄러는 `signup/adapter/in/scheduling`에서 재시도 입력 포트를 호출한다. 새 외부 라이브러리는 추가하지 않는다.
 
 가입 세 테이블의 커밋과 Member 생성은 분리한다. 재시도 상태는 MySQL에 영속화하고 같은 UUID의 Member 멱등 생성으로 응답 유실을 복구한다. 계정별 HTTP 시도를 잠금으로 직렬화하는 이유와 비용은 [ADR 0004](adr/0004-member-profile-setup.md)를 따른다. User Service 연동 방식에 관한 이전 미정 항목 중 가입 프로필 생성은 이 계약으로 확정했으며 탈퇴·세션 후속 작업은 포함하지 않는다.
+
+## 세션 구현 경계 (#56)
+
+세션은 로그인 수명주기에 속하므로 `login` 패키지에 배치한다. `LoginService`는 서명·자격 증명 재확인·세션 생성 순서를 조율하고, `LoginFinalization`이 MySQL 커밋 후 `SessionStorePort`로 세션을 저장한다. `SessionService`는 내부 상태 조회와 Refresh Token 해시 기반 종료 입력 포트를 구현한다. Redis 자료구조·Lua·만료는 `RedisSessionStoreAdapter`가 소유한다.
+
+BFF 세션 ID와 Auth 세션 ID는 합치지 않는다. Gateway·BFF 저장소는 수정하지 않으며, Auth 내부 키 주입·상태 확인·로그아웃 라우팅·성공 후 BFF 정리는 후속 연동 조건이다. 갱신·Rotation은 이번 범위에 포함하지 않는다.

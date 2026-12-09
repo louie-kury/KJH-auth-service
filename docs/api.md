@@ -387,7 +387,7 @@ Auth는 `AUTH_MEMBER_GATEWAY_URL`의 Gateway origin으로 호출한다. 기본�
 | 로그인 | `POST /api/auth/login`, JSON 문자열 `loginId`·`password`. `AUTH_LOGIN_JWT_ENABLED=true`와 JWT 키 설정이 필요하다. |
 | 응답 | 성공 200, `Cache-Control: no-store`, `data.accessToken`·`data.refreshToken`. 두 토큰은 BFF 서버에서 보관하며 브라우저에 반환하지 않는다. |
 | 서명·키 선택 | RS256, JWT 헤더 `kid`로 신뢰한 JWKS의 공개 RSA 키를 선택한다. |
-| 클레임 | `iss`는 합의한 HTTPS issuer, `aud`는 합의한 audience를 담은 배열, `sub`는 `account.uuid` 문자열, `iat`·`exp`는 발급·만료 시각이다. `exp - iat`는 900초다. |
+| 클레임 | `iss`는 합의한 HTTPS issuer, `aud`는 합의한 audience를 담은 배열, `sub`는 `account.uuid` 문자열, `iat`·`exp`는 발급·만료 시각이다. `exp - iat`는 현재 테스트용으로 86400초(24시간)다. 배포 목표는 900초(15분)이며 배포 전에 발급 수명을 변경한다. Gateway는 고정 수명을 가정하지 않고 JWT의 `exp`를 검증한다. |
 | 내부 JWKS | `GET /.well-known/jwks.json`, 로그인 기능 활성화 시 표준 `keys` 객체와 공개키만 반환한다. 내부 Compose 주소 후보는 `http://auth-service:8080/.well-known/jwks.json`이며 실제 네트워크에서 연결 가능 여부를 확인한다. |
 | 경로 공개 범위 | 로그인은 자격 증명으로 인증하며 출처·IP 조건은 [로그인 호출 계약](#로그인-ip-전달)을 따른다. 내부 JWKS 조회는 사용자 Access Token 없이 제공되며 Gateway 외부 라우트 추가를 의미하지 않는다. |
 | 실패 | 잘못된 자격 증명 401, 저장소·서명 실패 503. 상세 입력 오류와 응답은 아래 로그인 계약을 따른다. |
@@ -398,7 +398,7 @@ Gateway는 설정된 JWKS 주소로 키를 조회하고 RS256·서명·issuer·a
 
 확인한 Gateway 로컬 구현은 Access Token을 HMAC 공유키로 검증하고 `type=access`·`loginId`·`jti`를 요구한다. Auth의 현재 JWT는 RS256이며 해당 세 필드를 발급하지 않으므로 설정값만 바꿔서는 호환되지 않는다. Gateway의 JWKS 조회·RS256 검증·필수 클레임 검사와 폐기 조회 계약을 별도 작업에서 맞춰야 한다. `X-Internal-Token` 발급은 Gateway→업무 서비스의 별도 계약이며 Access Token 검증 방식 변경과 구분한다. Auth가 Gateway에 맞춰 임의의 클레임이나 다른 서명 방식을 추가하지 않는다.
 
-현재 JWT에는 `sid`가 없으며 세션 확인·Refresh Token 갱신·Rotation·로그아웃·즉시 차단은 후속 구현이다. #35 배포 확인을 해당 기능의 완료로 해석하지 않는다. Gateway 경유 호출의 범위는 [로그인 호출 계약](#로그인-ip-전달)을 따른다.
+로그인 JWT에 `sid`를 발급하고 Auth 세션 확인·로그아웃을 제공한다(#56). Refresh Token 갱신·Rotation과 Gateway·BFF 연동에 의한 즉시 차단은 후속 구현이다. #35 배포 확인을 해당 기능의 완료로 해석하지 않는다. Gateway 경유 호출의 범위는 [로그인 호출 계약](#로그인-ip-전달)을 따른다.
 
 ## 로그인 (AUTH-001)
 
@@ -411,7 +411,7 @@ Gateway는 설정된 JWKS 주소로 키를 조회하고 RS256·서명·issuer·a
 - `loginId`는 ASCII 영문과 숫자 4~20자다. 비교 시 대소문자를 구분하지 않는다.
 - `password`는 짝이 없는 UTF-16 서로게이트를 포함하면 `400 VALIDATION_FAILED`로 거부한다. 정상적인 보조 평면 문자는 허용하고, NFC 정규화 시 대소문자와 앞뒤 공백을 보존한다. 가입 비밀번호의 길이와 구성 규칙은 적용하지 않는다.
 
-성공 응답은 `200 OK`와 `Cache-Control: no-store`를 사용한다. 본문의 `code`는 `200`이며 `data.accessToken`과 `data.refreshToken`은 문자열이다. Refresh Token 갱신은 아직 구현되지 않았으며 AUTH-003에서 제공할 예정이다.
+성공 응답은 `200 OK`와 `Cache-Control: no-store`를 사용한다. 본문의 `code`는 `200`이며 `data.accessToken`과 `data.refreshToken`은 문자열이다. 세션 ID·각 만료 시각·기존 세션 교체 여부도 반환한다. 전체 필드는 아래 로그인 계약을 따른다. Refresh Token 갱신은 아직 구현되지 않았으며 AUTH-003에서 제공할 예정이다.
 
 연동 시 Next.js BFF는 토큰을 서버에서 관리하고 브라우저에 세션 쿠키를 제공한다. 보호 요청에서는 Access JWT를 Gateway에 그대로 전달한다. Next.js와 Gateway 구현은 별도 작업이며 연동 방식은 23번 이슈에서 검토한다.
 
@@ -449,9 +449,9 @@ AUTH-006 이메일 인증번호 발송·검증·증명 폐기는 `X-Client-IP`�
 
 ## 세션 연동의 합의된 원칙
 
-**상태: 계약 합의 완료 · 구현 전**
+**상태: Auth 세션 생성·확인·로그아웃 구현. Gateway·BFF 연동은 별도 작업**
 
-현재 로그인 응답은 data.accessToken과 data.refreshToken 두 필드다. 새 로그인·갱신·로그아웃 계약은 아래 목표 계약에 따로 명시한다.
+현재 로그인 응답은 data.accessToken·data.refreshToken·data.sessionId·data.accessTokenExpiresAt·data.sessionExpiresAt·data.replacedPreviousSession을 포함한다. 아래 로그인 계약은 현재 구현이며 갱신은 후속 구현이다.
 
 ### 구성요소 사이의 전달 정보
 
@@ -477,7 +477,7 @@ JWT payload는 JSON 객체다. **Auth 세션 ID = sid**이며, BFF 세션 ID와�
 
 ## 세션 상태 확인 API
 
-**상태: 계약 합의 완료 · 구현 전**
+**상태: Auth 구현 완료(#56). Gateway 호출 연동·실제 배포 검증은 별도 작업**
 
 | 항목 | 계약 |
 | --- | --- |
@@ -613,9 +613,9 @@ Gateway도 같은 오류 응답 형식을 사용한다. **내부 인증·설정 
 
 ## 로그인·갱신·로그아웃의 목표 계약
 
-**상태: 계약 합의 완료 · 구현 전**
+**상태: 로그인 세션·로그아웃은 Auth에 구현, 갱신·Rotation은 구현 전**
 
-이 절은 앞으로 구현할 계약이다. 위 로그인 절의 현재 응답과 구분한다.
+로그인·로그아웃은 아래 계약을 사용한다. Gateway·BFF 연동과 갱신은 후속 작업이다.
 
 ### 토큰을 받는 주체
 
@@ -745,7 +745,7 @@ Gateway도 같은 오류 응답 형식을 사용한다. **내부 인증·설정 
 
 ### 갱신·로그아웃 입력 제한
 
-**대상: POST /api/auth/refresh, POST /api/auth/logout.** 아래는 합의된 목표 입력 계약이며 아직 구현되지 않았다.
+**대상: POST /api/auth/refresh, POST /api/auth/logout.** 로그아웃에는 아래 입력 계약을 적용한다. 갱신의 입력·작업 키 처리는 후속 구현이다.
 
 | 항목 | 계약 | 위반 시 |
 | --- | --- | --- |
@@ -879,6 +879,17 @@ Eureka·통합 Swagger와 로그인 제한 변경은 별도 후속 작업이다.
 
 ## 미구현 API와 후속 작업
 
-세션 식별·확인·갱신·로그아웃의 목표 계약은 위에 합의했으며 아직 구현되지 않았다. 현재 로그인과 저장 동작을 새 계약으로 바꾸려면 Auth·Gateway·BFF의 연동 구현이 필요하다.
+Auth 세션 식별·확인·로그아웃은 구현했다. 갱신·Rotation과 Gateway·BFF 연동은 아직 구현 전이다. 보호 요청의 즉시 차단 완료 여부는 세 구성요소의 통합 검증으로 판단한다.
 
 남은 세부 항목은 [구현·운영 후속 설계](#세션-구현과-운영에서-추가로-정할-사항)를 따른다. 현재 로그인 IP 검증·제한은 기존 계약을 유지하며, Eureka·통합 Swagger와 로그인 제한 변경은 별도 후속 작업이다.
+
+## #56 구현과 연동 주의사항
+
+- `AUTH_LOGIN_JWT_ENABLED=true`일 때 세션 발급·로그아웃·내부 상태 확인을 활성화한다. 기존 로그인·JWKS 활성화 조건을 유지한다.
+- 테스트 편의를 위한 현재 Access Token 수명 24시간을 유지한다. 배포 목표는 15분이며 배포 전에 발급 코드에서 별도 변경한다. `accessTokenExpiresAt`은 실제 JWT의 `exp`와 같고 로그아웃 로직은 이 수명에 의존하지 않는다.
+- `POST /api/auth/logout`과 `/internal/auth/**`는 `X-Auth-Internal-Key`를 검증한다. 현재 키는 `AUTH_SESSION_INTERNAL_KEY`, 교체 중 이전 키는 선택값 `AUTH_SESSION_PREVIOUS_INTERNAL_KEY`로 주입한다. 키는 32~256자의 공백 없는 ASCII이며 추측 불가능한 전용 난수로 생성한다. 기능 활성화 상태에서 키 누락·형식 오류가 있으면 시작을 거부한다. 중복 헤더도 403이다.
+- Gateway는 외부의 이 헤더를 제거하고 BFF 호출자를 인증한 뒤 자체 키를 주입해야 한다. 로그아웃 경로는 사용자 Access Token 없이 통과시키되 BFF 인증을 유지한다. 이 저장소 변경만으로 현재 Gateway에서 로그아웃이 통과하거나 즉시 차단된다고 보장하지 않는다.
+- 내부 세션 확인 경로는 OpenAPI에서 숨기며 외부 라우트에 추가하지 않는다. TLS·Gateway 전용 네트워크 제한은 배포 환경에서 적용한다. 상태 확인과 로그아웃은 오류 응답에도 `Cache-Control: no-store`를 설정한다.
+- Refresh Token은 32바이트를 패딩 없이 인코딩한 정규 43자 Base64URL이다. 본문 16 KiB 한도와 UUID 정규 형식을 검증한다.
+- 기존 `sid` 없는 Access Token과 계정에만 연결된 Refresh Token은 새 세션으로 변환하지 않는다. 전환 시 재로그인을 요구한다. 구형 정상 형식 토큰의 로그아웃은 부재 토큰과 같은 200이며, 새 세션은 종료하지 않는다.
+- 로그인 응답을 잃으면 새 세션이 반영됐을 수 있다. 자동 로그인 재시도나 보상 삭제를 하지 않는다. 로그아웃 응답 유실은 같은 Refresh Token으로 재시도할 수 있다.

@@ -27,7 +27,7 @@ public final class RefreshTokenGenerator {
         return new IssuedToken(value, hash(value), clock.instant().plus(LIFETIME));
     }
 
-    private static String hash(String value) {
+    public static String hash(String value) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(US_ASCII)));
         } catch (NoSuchAlgorithmException exception) {

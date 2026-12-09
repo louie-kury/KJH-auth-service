@@ -7,7 +7,9 @@ import com.kjh.auth.account.adapter.out.mysql.PendingProfileCompletion;
 import com.kjh.auth.signup.adapter.out.http.GatewayMemberProfileAdapter;
 import com.kjh.auth.account.adapter.out.mysql.LoginCredentialRepository;
 import com.kjh.auth.account.adapter.out.mysql.AccountRepository;
-import com.kjh.auth.login.adapter.out.redis.RedisRefreshTokenStore;
+import com.kjh.auth.login.adapter.out.redis.RedisSessionStoreAdapter;
+import com.kjh.auth.login.application.port.out.SessionStorePort;
+import com.kjh.auth.login.application.service.SessionService;
 import com.kjh.auth.login.application.port.in.LoginUseCase;
 import com.kjh.auth.login.application.port.out.AccessTokenIssuer;
 import com.kjh.auth.login.application.service.LoginCredentialVerifier;
@@ -27,15 +29,25 @@ import java.time.Clock;
 @ConditionalOnProperty(name = "auth.login.jwt.enabled", havingValue = "true")
 class LoginConfig {
     @Bean
+    SessionStorePort sessionStore(@Qualifier("refreshTokenRedisClient") RedisClient redis) {
+        return new RedisSessionStoreAdapter(redis);
+    }
+
+    @Bean
+    SessionService sessionService(SessionStorePort sessions) {
+        return new SessionService(sessions);
+    }
+
+    @Bean
     LoginUseCase loginUseCase(AccountRepository accounts, PlatformTransactionManager transactions,
             LoginCredentialRepository loginCredentials, AccessTokenIssuer accessTokens,
             GatewayMemberProfileAdapter memberProfiles,
-            @Qualifier("refreshTokenRedisClient") RedisClient refreshRedis) {
+            SessionStorePort sessions) {
         var passwordHash = new Argon2PasswordHashAdapter();
         var credentials = new LoginCredentialVerifier(new MysqlLoginCredentialLookup(loginCredentials), passwordHash,
                 passwordHash, new PendingProfileCompletion(accounts, memberProfiles, transactions));
         var finalization = new LoginFinalization(new MysqlLoginCredentialCommit(accounts, loginCredentials, transactions),
-                new RefreshTokenGenerator(Clock.systemUTC()), new RedisRefreshTokenStore(refreshRedis));
-        return new LoginService(credentials, accessTokens, finalization);
+                sessions);
+        return new LoginService(credentials, accessTokens, finalization, new RefreshTokenGenerator(Clock.systemUTC()));
     }
 }
