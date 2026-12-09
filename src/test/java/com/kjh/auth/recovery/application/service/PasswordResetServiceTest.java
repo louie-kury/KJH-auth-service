@@ -1,0 +1,93 @@
+package com.kjh.auth.recovery.application.service;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+import com.kjh.auth.account.domain.Email;
+import com.kjh.auth.account.domain.LoginId;
+import com.kjh.auth.recovery.application.exception.PasswordResetException;
+import com.kjh.auth.recovery.application.exception.PasswordResetException.Error;
+import com.kjh.auth.recovery.application.port.out.PasswordResetAccountLookup;
+import com.kjh.auth.recovery.application.port.out.PasswordResetCodeStore;
+import com.kjh.auth.recovery.application.port.out.PasswordResetEmailSender;
+import com.kjh.auth.recovery.application.port.out.RecoveryRequestLimiter;
+import java.util.Base64;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+class PasswordResetServiceTest {
+    private final PasswordResetAccountLookup accounts = mock(PasswordResetAccountLookup.class);
+    private final PasswordResetCodeStore codes = mock(PasswordResetCodeStore.class);
+    private final PasswordResetEmailSender sender = mock(PasswordResetEmailSender.class);
+    private final RecoveryRequestLimiter limiter = mock(RecoveryRequestLimiter.class);
+    private final PasswordResetSecrets secrets = new PasswordResetSecrets(
+            Base64.getEncoder().encodeToString(new byte[32]));
+    private final PasswordResetService service = new PasswordResetService(accounts, codes, sender, limiter, secrets);
+    private final UUID accountId = UUID.randomUUID();
+    private final LoginId loginId = new LoginId("guardian1");
+    private final Email email = new Email("guardian@example.com");
+
+    @BeforeEach
+    void setup() {
+        when(accounts.find(loginId, email)).thenReturn(Optional.of(accountId));
+        when(codes.reserve(eq(email), anyString(), anyString())).thenReturn(true);
+        when(codes.activate(eq(email), anyString(), anyString())).thenReturn(true);
+    }
+
+    @Test
+    void reservesDigestThenSendsCodeAndActivatesIt() {
+        service.countSendRequest();
+        service.sendCode(loginId, email);
+        var code = ArgumentCaptor.forClass(String.class);
+        var issuance = ArgumentCaptor.forClass(String.class);
+        var digest = ArgumentCaptor.forClass(String.class);
+        var order = inOrder(limiter, accounts, codes, sender);
+        order.verify(limiter).countGlobalRequest();
+        order.verify(limiter).countEmailRequest(email);
+        order.verify(accounts).find(loginId, email);
+        order.verify(codes).reserve(eq(email), issuance.capture(), digest.capture());
+        order.verify(sender).send(eq(email), code.capture());
+        order.verify(codes).activate(email, issuance.getValue(), digest.getValue());
+        assertTrue(code.getValue().matches("[0-9]{6}"));
+        assertEquals(secrets.codeDigest(accountId, loginId, email, code.getValue()), digest.getValue());
+        assertNotEquals(code.getValue(), digest.getValue());
+    }
+
+    @Test
+    void unmatchedAccountIsLimitedButNeverReceivesCode() {
+        when(accounts.find(loginId, email)).thenReturn(Optional.empty());
+        service.sendCode(loginId, email);
+        verify(limiter).countEmailRequest(email);
+        verifyNoInteractions(codes, sender);
+    }
+
+    @Test
+    void deliveryFailureCancelsReservationAndKeepsAcceptance() {
+        doThrow(new PasswordResetException(Error.SERVICE_UNAVAILABLE)).when(sender).send(eq(email), anyString());
+        assertDoesNotThrow(() -> service.sendCode(loginId, email));
+        verify(codes).cancel(eq(email), anyString());
+        verify(codes, never()).activate(any(), anyString(), anyString());
+    }
+
+    @Test
+    void storageAndCleanupFailureKeepAcceptance() {
+        when(codes.reserve(eq(email), anyString(), anyString()))
+                .thenThrow(new PasswordResetException(Error.SERVICE_UNAVAILABLE));
+        doThrow(new PasswordResetException(Error.SERVICE_UNAVAILABLE)).when(codes).cancel(eq(email), anyString());
+        assertDoesNotThrow(() -> service.sendCode(loginId, email));
+        verifyNoInteractions(sender);
+    }
+
+    @Test
+    void digestBindsAccountLoginIdEmailAndPurposeAndNormalizesLoginCase() {
+        String digest = secrets.codeDigest(accountId, loginId, email, "123456");
+        assertEquals(digest, secrets.codeDigest(accountId, new LoginId("GUARDIAN1"), email, "123456"));
+        assertNotEquals(digest, secrets.codeDigest(UUID.randomUUID(), loginId, email, "123456"));
+        assertNotEquals(digest, secrets.codeDigest(accountId, new LoginId("guardian2"), email, "123456"));
+        assertNotEquals(digest, secrets.codeDigest(accountId, loginId, new Email("other@example.com"), "123456"));
+        assertThrows(IllegalArgumentException.class, () -> new PasswordResetSecrets("bad-key"));
+    }
+}

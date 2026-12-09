@@ -1,0 +1,71 @@
+package com.kjh.auth.recovery.adapter.out.redis;
+
+import com.kjh.auth.account.domain.Email;
+import com.kjh.auth.recovery.application.exception.PasswordResetException;
+import com.kjh.auth.recovery.application.exception.PasswordResetException.Error;
+import com.kjh.auth.recovery.application.port.out.PasswordResetCodeStore;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.List;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.dao.DataAccessException;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
+
+public final class RedisPasswordResetCodeStore implements PasswordResetCodeStore {
+    private static final String PREFIX = "auth:{password-reset}:";
+    private static final RedisScript<Long> RESERVE = script("reserve-password-reset-code");
+    private static final RedisScript<Long> COMPLETE = script("complete-email-code");
+    private final StringRedisTemplate redis;
+
+    public RedisPasswordResetCodeStore(StringRedisTemplate redis) {
+        this.redis = redis;
+    }
+
+    @Override
+    public boolean reserve(Email email, String issuanceId, String digest) {
+        long result = execute(RESERVE, keys(email), issuanceId, digest);
+        if (result < 0) {
+            throw new PasswordResetException(Error.SERVICE_UNAVAILABLE);
+        }
+        return result == 1;
+    }
+
+    @Override
+    public boolean activate(Email email, String issuanceId, String digest) {
+        return execute(COMPLETE, keys(email), issuanceId, digest) == 1;
+    }
+
+    @Override
+    public void cancel(Email email, String issuanceId) {
+        execute(COMPLETE, keys(email), issuanceId, "");
+    }
+
+    private long execute(RedisScript<Long> script, List<String> keys, String... args) {
+        try {
+            Long result = redis.execute(script, keys, (Object[]) args);
+            if (result != null) {
+                return result;
+            }
+        } catch (DataAccessException exception) {
+            throw new PasswordResetException(Error.SERVICE_UNAVAILABLE, exception);
+        }
+        throw new PasswordResetException(Error.SERVICE_UNAVAILABLE);
+    }
+
+    private static List<String> keys(Email email) {
+        try {
+            String hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(email.value().getBytes(StandardCharsets.US_ASCII)));
+            return List.of(PREFIX + "pending:" + hash, PREFIX + "code:" + hash);
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("Cannot hash password reset lookup key", exception);
+        }
+    }
+
+    private static RedisScript<Long> script(String name) {
+        return RedisScript.of(new ClassPathResource("redis/" + name + ".lua"), Long.class);
+    }
+}

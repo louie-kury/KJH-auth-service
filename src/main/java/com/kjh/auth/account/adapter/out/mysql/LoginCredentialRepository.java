@@ -20,6 +20,15 @@ public interface LoginCredentialRepository extends JpaRepository<LoginCredential
     Optional<String> findRecoverableLoginId(@Param("email") String email);
 
     @Query("""
+            select account.uuid from LoginCredentialEntity credential join credential.account account
+            where credential.loginId = :loginId and account.email = :email
+                and account.status = 'ACTIVE' and account.deletedAt is null
+                and credential.passwordHash is not null and credential.passwordHash <> ''
+                and credential.loginId <> ''
+            """)
+    Optional<String> findPasswordResetAccount(@Param("loginId") String loginId, @Param("email") String email);
+
+    @Query("""
             select new com.kjh.auth.account.adapter.out.mysql.LoginCredentialSnapshot(
                 account.id, account.uuid, credential.passwordHash,
                 account.matchesActiveStatus, account.deletedAt)

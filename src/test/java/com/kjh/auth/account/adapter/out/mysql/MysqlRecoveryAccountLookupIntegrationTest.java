@@ -83,6 +83,11 @@ class MysqlRecoveryAccountLookupIntegrationTest {
         entityManager.persist(new LoginCredentialEntity(account, loginId, "test-only-password-hash"));
         flush();
         assertEquals(recoverable ? Optional.of(loginId) : Optional.empty(), lookup.findLoginId(email));
+        assertEquals(recoverable ? Optional.of(uuid) : Optional.empty(), resetAccount(loginId, email));
+        assertEquals(recoverable ? Optional.of(uuid) : Optional.empty(),
+                resetAccount(loginId.toUpperCase(java.util.Locale.ROOT), email));
+        assertEquals(Optional.empty(), resetAccount("other-login", email));
+        assertEquals(Optional.empty(), resetAccount(loginId, new Email("other@example.com")));
     }
 
     @Test
@@ -94,6 +99,7 @@ class MysqlRecoveryAccountLookupIntegrationTest {
                 .setParameter("id", account.id()).executeUpdate();
         entityManager.clear();
         assertEquals(Optional.empty(), lookup.findLoginId(email));
+        assertEquals(Optional.empty(), resetAccount(loginId, email));
     }
 
     @ParameterizedTest
@@ -103,6 +109,7 @@ class MysqlRecoveryAccountLookupIntegrationTest {
         entityManager.persist(new LoginCredentialEntity(account, loginId, passwordHash));
         flush();
         assertEquals(Optional.empty(), lookup.findLoginId(email));
+        assertEquals(Optional.empty(), resetAccount(loginId, email));
     }
 
     @Test
@@ -111,6 +118,7 @@ class MysqlRecoveryAccountLookupIntegrationTest {
         entityManager.persist(new LoginCredentialEntity(account, "", "test-only-password-hash"));
         flush();
         assertEquals(Optional.empty(), lookup.findLoginId(email));
+        assertEquals(Optional.empty(), resetAccount(loginId, email));
     }
 
     @Test
@@ -118,6 +126,7 @@ class MysqlRecoveryAccountLookupIntegrationTest {
         account("ACTIVE", "COMPLETED");
         flush();
         assertEquals(Optional.empty(), lookup.findLoginId(email));
+        assertEquals(Optional.empty(), resetAccount(loginId, email));
     }
 
     @Test
@@ -141,4 +150,9 @@ class MysqlRecoveryAccountLookupIntegrationTest {
         entityManager.flush();
         entityManager.clear();
     }
+    private Optional<String> resetAccount(String id, Email address) {
+        return new JpaRepositoryFactory(entityManager).getRepository(LoginCredentialRepository.class)
+                .findPasswordResetAccount(id, address.value());
+    }
+
 }

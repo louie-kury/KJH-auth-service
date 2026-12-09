@@ -489,3 +489,7 @@ Remove-Item Env:AUTH_RECOVERY_TEST_MYSQL_URL, Env:AUTH_RECOVERY_TEST_MYSQL_USER,
 202·429·503의 실제 JSON·Content-Type·Cache-Control과 생성된 OpenAPI 예시·미디어 타입·헤더를 대조하고, 429 Retry-After와 202 전용 스키마의 정수 상수·필수 data.message·문자열 타입을 검사한다. `.\gradlew.bat test --tests com.kjh.auth.config.LoginIdRecoveryOpenApiContractTest`로 외부 DB·Redis·Brevo 없이 실행한다. MySQL 사례는 위 전용 컨테이너·환경변수를 사용한다.
 
 2026-12-09 수정 전 빈 아이디 MySQL 검사 1개와 OpenAPI 계약 검사 4개의 실패를 재현했다. 수정 후 격리 MySQL 8.4.13·Redis 8.2.11 및 JDK 17에서 `--offline --no-daemon clean build` 통과: 전체 103개 중 95개 실행·통과, 기존 세션 Redis 조건부 검사 8개 건너뜀, 실패·오류 0이다. MySQL 12개·Redis 7개·아이디 찾기 OpenAPI 4개 검사는 모두 실행·통과했다. 테스트 계정·Redis 키가 남지 않은 것을 확인했다. 실제 Brevo 전달·Gateway 연동은 수행하지 않았다.
+
+## 비밀번호 재설정 인증번호 요청 (#62)
+
+`PasswordResetServiceTest`는 계정 매칭, 발송 순서, HMAC 결합, 불일치·발송/저장 장애의 동일 접수와 정리를 검증한다. `PasswordResetControllerTest`는 입력·202·429와 파싱 전 전체 요청 제한을 검증한다. `BrevoPasswordResetEmailSenderTest`는 메일 본문·수신자·공급자 승인/오류를 검사한다. 기존 MySQL 복구 통합 검사에 아이디·이메일 동시 매칭과 대소문자·계정 상태·비밀번호 부재 검사를 추가했다. `RedisPasswordResetCodeStoreIntegrationTest`는 발송 후 활성화·5분 TTL·예약 만료·이전 요청의 정리 격리를 실제 Redis에서 확인한다. 기존 `AUTH_RECOVERY_TEST_*` 전용 저장소 환경변수와 실행 안전 조건을 그대로 사용한다.
