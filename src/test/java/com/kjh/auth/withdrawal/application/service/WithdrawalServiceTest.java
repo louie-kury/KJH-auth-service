@@ -1,0 +1,87 @@
+package com.kjh.auth.withdrawal.application.service;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+import com.kjh.auth.login.application.port.out.LoginPasswordVerifier;
+import com.kjh.auth.login.application.port.out.SessionStorePort;
+import com.kjh.auth.login.domain.SessionStatus;
+import com.kjh.auth.withdrawal.application.exception.WithdrawalException;
+import com.kjh.auth.withdrawal.application.exception.WithdrawalException.Error;
+import com.kjh.auth.withdrawal.application.port.out.WithdrawalIdentityPort;
+import com.kjh.auth.withdrawal.application.port.out.WithdrawalStorePort;
+import java.util.UUID;
+import java.util.function.Consumer;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class WithdrawalServiceTest {
+    private final UUID account = UUID.randomUUID();
+    private final UUID session = UUID.randomUUID();
+    private final WithdrawalIdentityPort identities = mock(WithdrawalIdentityPort.class);
+    private final WithdrawalStorePort store = mock(WithdrawalStorePort.class);
+    private final SessionStorePort sessions = mock(SessionStorePort.class);
+    private final LoginPasswordVerifier passwords = mock(LoginPasswordVerifier.class);
+    private final WithdrawalService service = new WithdrawalService(identities, store, sessions, passwords);
+    private String hash = "stored-hash";
+
+    @BeforeEach
+    void setup() {
+        when(identities.authenticate("token")).thenReturn(new WithdrawalIdentityPort.Identity(account, session));
+        when(sessions.check(account, session)).thenReturn(SessionStatus.ACTIVE);
+        doAnswer(call -> {
+            Consumer<String> authorize = call.getArgument(1);
+            authorize.accept(hash);
+            return null;
+        }).when(store).withdraw(eq(account), any());
+    }
+
+    @Test
+    void verifiesNormalizedPasswordBeforeRevokingSessions() {
+        when(passwords.matches("가-password", hash)).thenReturn(true);
+        service.withdraw("token", "가-password");
+        var ordered = inOrder(sessions, passwords);
+        ordered.verify(sessions).check(account, session);
+        ordered.verify(passwords).matches("가-password", hash);
+        ordered.verify(sessions).revokeAll(account);
+    }
+
+    @Test
+    void wrongPasswordDoesNotRevokeSessions() {
+        assertError(Error.INVALID_PASSWORD, () -> service.withdraw("token", "wrong"));
+        verify(sessions, never()).revokeAll(any());
+    }
+
+    @Test
+    void socialOnlyAccountIsRejected() {
+        hash = null;
+        assertError(Error.WITHDRAWAL_NOT_ALLOWED, () -> service.withdraw("token", "password"));
+        verifyNoInteractions(passwords);
+        verify(sessions, never()).revokeAll(any());
+    }
+
+    @Test
+    void expiredOrRevokedSessionCannotWithdraw() {
+        when(sessions.check(account, session)).thenReturn(SessionStatus.SESSION_LOGGED_OUT);
+        assertError(Error.AUTHENTICATION_REQUIRED, () -> service.withdraw("token", "password"));
+        verifyNoInteractions(passwords);
+    }
+
+    @Test
+    void redisFailureIsReportedAndNotHidden() {
+        when(passwords.matches(anyString(), eq(hash))).thenReturn(true);
+        doThrow(new SessionStorePort.UnavailableException()).when(sessions).revokeAll(account);
+        assertError(Error.SERVICE_UNAVAILABLE, () -> service.withdraw("token", "password"));
+    }
+
+    @Test
+    void missingOrOversizedPasswordDoesNotEnterTransaction() {
+        assertError(Error.INVALID_PASSWORD, () -> service.withdraw("token", null));
+        assertError(Error.INVALID_PASSWORD, () -> service.withdraw("token", "a".repeat(513)));
+        verifyNoInteractions(store);
+    }
+
+    private static void assertError(Error expected, Runnable operation) {
+        assertEquals(expected, assertThrows(WithdrawalException.class, operation::run).error());
+    }
+}

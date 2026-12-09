@@ -21,7 +21,8 @@ public record Email(String value) {
         }
         String local = trimmed.substring(0, separator);
         String domain = trimmed.substring(separator + 1);
-        if (!LOCAL.matcher(local).matches() || !DOMAIN.matcher(domain).matches()) {
+        if (!LOCAL.matcher(local).matches() || !DOMAIN.matcher(domain).matches()
+                || "deleted.invalid".equalsIgnoreCase(domain)) {
             throw new IllegalArgumentException("Invalid email format");
         }
         value = trimmed.toLowerCase(Locale.ROOT);

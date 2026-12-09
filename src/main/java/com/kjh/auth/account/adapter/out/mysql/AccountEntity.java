@@ -2,6 +2,7 @@ package com.kjh.auth.account.adapter.out.mysql;
 
 import com.kjh.auth.account.domain.Account;
 import com.kjh.auth.account.domain.ProfileSetupStatus;
+import com.kjh.auth.withdrawal.domain.WithdrawalRegion;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -67,6 +68,27 @@ public class AccountEntity {
 
     @Column(name = "deleted_at")
     private LocalDateTime deletedAt;
+
+    @Column(name = "withdrawal_cleanup_pending", nullable = false)
+    private boolean withdrawalCleanupPending;
+
+    boolean withdrawn() {
+        return "WITHDRAWN".equals(status) && deletedAt != null;
+    }
+
+    void withdraw(LocalDateTime now) {
+        status = "WITHDRAWN";
+        deletedAt = now;
+        email = "deleted_" + uuid + "@deleted.invalid";
+        name = "탈퇴한 회원";
+        phoneNumber = "";
+        address = WithdrawalRegion.retain(address);
+        withdrawalCleanupPending = true;
+    }
+
+    void completeWithdrawalCleanup() {
+        withdrawalCleanupPending = false;
+    }
 
     protected AccountEntity() {
     }
