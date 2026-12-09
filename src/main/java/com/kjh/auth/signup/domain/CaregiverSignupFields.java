@@ -1,6 +1,7 @@
 package com.kjh.auth.signup.domain;
 
 import com.kjh.auth.account.domain.LoginId;
+import com.kjh.auth.account.domain.PasswordPolicy;
 import com.kjh.auth.signup.domain.exception.InvalidBirthDateException;
 
 import java.time.LocalDate;
@@ -76,21 +77,11 @@ public final class CaregiverSignupFields {
     }
 
     public static boolean passwordMatchesLoginId(String normalizedPassword, LoginId loginId) {
-        return loginId != null && normalizedPassword.equalsIgnoreCase(loginId.value());
+        return PasswordPolicy.matchesLoginId(normalizedPassword, loginId);
     }
 
     public static String validatePassword(String normalizedPassword) {
-        if (!hasLength(normalizedPassword, 15, 64)
-                || normalizedPassword.codePoints().anyMatch(CaregiverSignupFields::invalidPasswordCodePoint)
-                || ANY_WHITESPACE.matcher(normalizedPassword).replaceAll("").isEmpty()) {
-            throw new IllegalArgumentException("Invalid caregiver password");
-        }
-        return normalizedPassword;
-    }
-
-    private static boolean invalidPasswordCodePoint(int codePoint) {
-        return Character.isISOControl(codePoint)
-                || (codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE);
+        return PasswordPolicy.validate(normalizedPassword);
     }
 
     private static boolean hasLength(String value, int min, int max) {

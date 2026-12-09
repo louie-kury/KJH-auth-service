@@ -12,6 +12,9 @@ public interface SessionStorePort {
 
     void logout(String tokenHash);
 
+    /** Ends every active session for the account, preserving token expiration and inactive history. */
+    void revokeAll(UUID accountId);
+
     final class UnavailableException extends RuntimeException {
         public UnavailableException() {
         }

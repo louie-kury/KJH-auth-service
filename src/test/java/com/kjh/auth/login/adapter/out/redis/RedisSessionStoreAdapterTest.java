@@ -56,6 +56,32 @@ class RedisSessionStoreAdapterTest {
     }
 
     @Test
+    void revokeAllEndsCurrentAndPreservesInactiveHistoryOtherAccountsAndExpiration() {
+        UUID account = UUID.randomUUID();
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        UUID otherAccount = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        var oldToken = tokens.generate();
+        var currentToken = tokens.generate();
+        sessions.create(account, first, oldToken.hash(), oldToken.expiresAt());
+        sessions.create(account, second, currentToken.hash(), currentToken.expiresAt());
+        var otherToken = tokens.generate();
+        sessions.create(otherAccount, other, otherToken.hash(), otherToken.expiresAt());
+        sessions.revokeAll(account);
+        sessions.revokeAll(account);
+        assertEquals(SessionStatus.SESSION_REPLACED, sessions.check(account, first));
+        assertEquals(SessionStatus.SESSION_LOGGED_OUT, sessions.check(account, second));
+        assertEquals(SessionStatus.ACTIVE, sessions.check(otherAccount, other));
+        try (var connection = redis.connect()) {
+            assertEquals(currentToken.expiresAt().toEpochMilli(),
+                    connection.sync().pexpiretime("auth:session:state:" + second));
+            assertEquals(currentToken.expiresAt().toEpochMilli(),
+                    connection.sync().pexpiretime("auth:session:refresh:" + currentToken.hash()));
+        }
+    }
+
+    @Test
     void logoutIsIdempotentAndRetainsHashAndReasonWithoutExtendingExpiration() {
         UUID account = UUID.randomUUID();
         UUID session = UUID.randomUUID();

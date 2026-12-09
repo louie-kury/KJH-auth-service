@@ -64,6 +64,16 @@ public final class RedisSessionStoreAdapter implements SessionStorePort {
             if redis.call('GET', current) == session then redis.call('DEL', current) end
             return 1
             """;
+    private static final String REVOKE_ALL = """
+            local session = redis.call('GET', KEYS[1])
+            if not session then return 1 end
+            local state = ARGV[1] .. 'state:' .. session
+            if redis.call('HGET', state, 'status') == 'ACTIVE' then
+                redis.call('HSET', state, 'status', 'SESSION_LOGGED_OUT')
+            end
+            redis.call('DEL', KEYS[1])
+            return 1
+            """;
     private final RedisClient redis;
 
     public RedisSessionStoreAdapter(RedisClient redis) {
@@ -110,6 +120,20 @@ public final class RedisSessionStoreAdapter implements SessionStorePort {
         try (var connection = redis.connect()) {
             Long result = connection.sync().eval(LOGOUT, ScriptOutputType.INTEGER,
                     new String[]{refreshKey(tokenHash)}, PREFIX);
+            if (Long.valueOf(1).equals(result)) {
+                return;
+            }
+        } catch (RedisException exception) {
+            throw unavailable(exception);
+        }
+        throw new UnavailableException();
+    }
+
+    @Override
+    public void revokeAll(UUID accountId) {
+        try (var connection = redis.connect()) {
+            Long result = connection.sync().eval(REVOKE_ALL, ScriptOutputType.INTEGER,
+                    new String[]{accountKey(accountId)}, PREFIX);
             if (Long.valueOf(1).equals(result)) {
                 return;
             }

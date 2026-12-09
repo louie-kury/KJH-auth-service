@@ -37,6 +37,8 @@ class LoginSessionTest {
         when(issuer.issue(eq(account), any()))
                 .thenReturn(new IssuedAccessToken("test-access", now.plus(Duration.ofHours(24))));
         when(credentials.commit(any())).thenReturn(true);
+        when(credentials.createSessionIfCurrent(any(), any())).thenAnswer(invocation -> Optional.of(
+                invocation.<java.util.function.BooleanSupplier>getArgument(1).getAsBoolean()));
     }
 
     @Test
@@ -97,5 +99,43 @@ class LoginSessionTest {
         verify(sessions).logout(RefreshTokenGenerator.hash(token));
         doThrow(new SessionStorePort.UnavailableException()).when(sessions).logout(anyString());
         assertThrows(SessionStorePort.UnavailableException.class, () -> service.logout(token));
+    }
+
+    @Test
+    void staleCredentialsNeverCreateOrReplaceSession() {
+        verified();
+        doReturn(Optional.empty()).when(credentials).createSessionIfCurrent(any(), any());
+        var rejected = assertThrows(LoginException.class, () -> login.authenticate(command));
+        assertEquals(LoginException.Error.INVALID_CREDENTIALS, rejected.error());
+        verifyNoInteractions(sessions);
+    }
+
+    @Test
+    void sessionGateUsesRehashedCredentialAndCleansUpOnDatabaseCommitFailure() {
+        verified();
+        when(verifier.verify(any(), anyString()))
+                .thenReturn(Optional.of(new VerifiedCredentials(1, account, "old-hash", "new-hash")));
+        doAnswer(invocation -> {
+            invocation.<java.util.function.BooleanSupplier>getArgument(1).getAsBoolean();
+            throw new LoginCredentialCommit.UnavailableException(new Exception());
+        }).when(credentials).createSessionIfCurrent(any(), any());
+        var error = assertThrows(LoginException.class, () -> login.authenticate(command));
+        assertEquals(LoginException.Error.SERVICE_UNAVAILABLE, error.error());
+        verify(credentials).createSessionIfCurrent(
+                eq(new LoginCredentialCommit.CommitRequest(1, account, "new-hash", null)), any());
+        verify(sessions).logout(anyString());
+    }
+
+    @Test
+    void cleanupFailureDoesNotHideOriginalFinalizationFailure() {
+        verified();
+        var original = new LoginCredentialCommit.UnavailableException(new Exception());
+        var cleanup = new SessionStorePort.UnavailableException();
+        doThrow(original).when(credentials).createSessionIfCurrent(any(), any());
+        doThrow(cleanup).when(sessions).logout(anyString());
+        var error = assertThrows(LoginException.class, () -> login.authenticate(command));
+        assertEquals(LoginException.Error.SERVICE_UNAVAILABLE, error.error());
+        assertSame(original, error.getCause().getCause());
+        assertArrayEquals(new Throwable[]{cleanup}, original.getSuppressed());
     }
 }

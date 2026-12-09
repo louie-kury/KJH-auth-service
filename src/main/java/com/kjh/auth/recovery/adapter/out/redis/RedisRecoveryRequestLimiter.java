@@ -16,7 +16,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 
 public final class RedisRecoveryRequestLimiter implements RecoveryRequestLimiter {
-    private static final String PREFIX = "auth:recovery:login-id:";
+    private final String prefix;
     private static final RedisScript<Long> GLOBAL = RedisScript.of(
             new ClassPathResource("redis/count-verification-request.lua"), Long.class);
     private static final RedisScript<Long> EMAIL = RedisScript.of(
@@ -24,12 +24,17 @@ public final class RedisRecoveryRequestLimiter implements RecoveryRequestLimiter
     private final StringRedisTemplate redis;
 
     public RedisRecoveryRequestLimiter(StringRedisTemplate redis) {
+        this(redis, "auth:recovery:login-id:");
+    }
+
+    public RedisRecoveryRequestLimiter(StringRedisTemplate redis, String prefix) {
         this.redis = redis;
+        this.prefix = prefix;
     }
 
     @Override
     public void countGlobalRequest() {
-        count(GLOBAL, PREFIX + "global", UUID.randomUUID().toString(), "100");
+        count(GLOBAL, prefix + "global", UUID.randomUUID().toString(), "100");
     }
 
     @Override
@@ -37,7 +42,7 @@ public final class RedisRecoveryRequestLimiter implements RecoveryRequestLimiter
         try {
             String hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                     .digest(email.value().getBytes(StandardCharsets.US_ASCII)));
-            count(EMAIL, PREFIX + "email:" + hash, UUID.randomUUID().toString());
+            count(EMAIL, prefix + "email:" + hash, UUID.randomUUID().toString());
         } catch (NoSuchAlgorithmException exception) {
             throw new IllegalStateException("Cannot hash email lookup key", exception);
         }

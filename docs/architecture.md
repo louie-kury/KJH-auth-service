@@ -167,3 +167,7 @@ BFF 세션 ID와 Auth 세션 ID는 합치지 않는다. Gateway·BFF 저장소�
 ## 아이디 찾기 구성 (#60)
 
 `recovery`는 아이디 찾기 웹 입력, 유스케이스, 계정 조회·메일 발송·요청 제한 출력 포트와 Brevo·Redis 어댑터를 소유한다. 기존 계정 테이블 조회 구현은 `account.adapter.out.mysql`에 두고 `LoginIdRecoveryConfig`에서 조립한다. 가입용 이메일 증명·코드·상태는 공유하지 않는다. Brevo 연결과 발신자·비밀값 설정, 이메일 정규화와 JSON 입력 검사는 기존 방식을 재사용한다. 스키마·의존성·비동기 실행 인프라는 추가하지 않는다.
+
+## 비밀번호 재설정 구성 (#62)
+
+recovery가 아이디·가입 이메일 확인, 인증번호 발송·검증과 재설정 권한의 수명을 관리한다. 공유 PasswordPolicy는 account/domain에 두고 기존 가입 검증 메서드는 같은 정책으로 위임한다. 가입 동작과 공개 메서드는 보존한다. MysqlPasswordResetCommitAdapter가 잠금·상태 재확인·세션 종료·비밀번호 커밋을 담당한다. 세션 자료구조는 login의 SessionStorePort가 소유하며 단일 활성 세션 포인터를 종료한다. 이전에 대체된 세션은 이미 비활성 상태이고 만료·이력을 유지한다.
