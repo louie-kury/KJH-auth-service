@@ -1,7 +1,7 @@
 package com.kjh.auth.recovery.application.exception;
 
 public final class PasswordResetException extends RuntimeException {
-    public enum Error { SERVICE_UNAVAILABLE }
+    public enum Error { INVALID_RESET_CODE, SERVICE_UNAVAILABLE }
 
     private final Error error;
 

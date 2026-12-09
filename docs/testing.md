@@ -493,3 +493,5 @@ Remove-Item Env:AUTH_RECOVERY_TEST_MYSQL_URL, Env:AUTH_RECOVERY_TEST_MYSQL_USER,
 ## 비밀번호 재설정 인증번호 요청 (#62)
 
 `PasswordResetServiceTest`는 계정 매칭, 발송 순서, HMAC 결합, 불일치·발송/저장 장애의 동일 접수와 정리를 검증한다. `PasswordResetControllerTest`는 입력·202·429와 파싱 전 전체 요청 제한을 검증한다. `BrevoPasswordResetEmailSenderTest`는 메일 본문·수신자·공급자 승인/오류를 검사한다. 기존 MySQL 복구 통합 검사에 아이디·이메일 동시 매칭과 대소문자·계정 상태·비밀번호 부재 검사를 추가했다. `RedisPasswordResetCodeStoreIntegrationTest`는 발송 후 활성화·5분 TTL·예약 만료·이전 요청의 정리 격리를 실제 Redis에서 확인한다. 기존 `AUTH_RECOVERY_TEST_*` 전용 저장소 환경변수와 실행 안전 조건을 그대로 사용한다.
+
+#62 인증번호 검증 검사는 코드와 계정·아이디·이메일 결합, 잘못된 입력의 동일 오류, 256비트 토큰 발급과 해시 저장, 실제 Redis의 만료·5회 실패 폐기·시간당 실패 제한·이전 권한 폐기와 8개 동시 검증 중 1개 성공을 확인한다. `PasswordResetOpenApiContractTest`는 실제 HTTP·springdoc에서 발송/검증 경로·필수 필드·응답 상태와 검증 토큰 응답의 JSON·no-store를 확인한다.

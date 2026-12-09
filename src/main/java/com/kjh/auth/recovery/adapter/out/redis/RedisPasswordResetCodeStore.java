@@ -3,12 +3,14 @@ package com.kjh.auth.recovery.adapter.out.redis;
 import com.kjh.auth.account.domain.Email;
 import com.kjh.auth.recovery.application.exception.PasswordResetException;
 import com.kjh.auth.recovery.application.exception.PasswordResetException.Error;
+import com.kjh.auth.recovery.application.exception.LoginIdRecoveryException;
 import com.kjh.auth.recovery.application.port.out.PasswordResetCodeStore;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.UUID;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -18,6 +20,8 @@ public final class RedisPasswordResetCodeStore implements PasswordResetCodeStore
     private static final String PREFIX = "auth:{password-reset}:";
     private static final RedisScript<Long> RESERVE = script("reserve-password-reset-code");
     private static final RedisScript<Long> COMPLETE = script("complete-email-code");
+    private static final RedisScript<Long> VERIFY = script("verify-password-reset-code");
+    private static final RedisScript<Long> COUNT = script("count-verification-request");
     private final StringRedisTemplate redis;
 
     public RedisPasswordResetCodeStore(StringRedisTemplate redis) {
@@ -41,6 +45,28 @@ public final class RedisPasswordResetCodeStore implements PasswordResetCodeStore
     @Override
     public void cancel(Email email, String issuanceId) {
         execute(COMPLETE, keys(email), issuanceId, "");
+    }
+
+    @Override
+    public void countVerificationRequest() {
+        requireWithinLimit(execute(COUNT, List.of(PREFIX + "verify:global"), UUID.randomUUID().toString(), "600"));
+    }
+
+    @Override
+    public boolean verify(String codeDigest, String tokenDigest, Grant grant) {
+        List<String> emailKeys = keys(grant.email());
+        long result = execute(VERIFY, List.of(emailKeys.get(1), emailKeys.get(1) + ":attempts",
+                        PREFIX + "token:" + tokenDigest, emailKeys.get(1) + ":grant"),
+                UUID.randomUUID().toString(), codeDigest, grant.accountId().toString(),
+                grant.loginId().value(), grant.email().value(), PREFIX + "token:", tokenDigest);
+        requireWithinLimit(result);
+        return result == 0;
+    }
+
+    private static void requireWithinLimit(long wait) {
+        if (wait > 0) {
+            throw new LoginIdRecoveryException(LoginIdRecoveryException.Error.RATE_LIMITED, wait);
+        }
     }
 
     private long execute(RedisScript<Long> script, List<String> keys, String... args) {

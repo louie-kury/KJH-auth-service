@@ -4,6 +4,8 @@ import com.kjh.auth.account.domain.Email;
 import com.kjh.auth.account.domain.LoginId;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.HexFormat;
@@ -30,6 +32,21 @@ public final class PasswordResetSecrets {
 
     public String newCode() {
         return String.format(Locale.ROOT, "%06d", random.nextInt(1_000_000));
+    }
+
+    public String newToken() {
+        byte[] bytes = new byte[32];
+        random.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    public static String tokenDigest(String token) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(token.getBytes(StandardCharsets.US_ASCII)));
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("Cannot hash password reset token", exception);
+        }
     }
 
     public String codeDigest(UUID accountId, LoginId loginId, Email email, String code) {

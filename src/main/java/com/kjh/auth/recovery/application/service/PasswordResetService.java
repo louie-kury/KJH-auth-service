@@ -7,6 +7,7 @@ import com.kjh.auth.recovery.application.exception.PasswordResetException.Error;
 import com.kjh.auth.recovery.application.port.in.PasswordResetUseCase;
 import com.kjh.auth.recovery.application.port.out.PasswordResetAccountLookup;
 import com.kjh.auth.recovery.application.port.out.PasswordResetCodeStore;
+import com.kjh.auth.recovery.application.port.out.PasswordResetCodeStore.Grant;
 import com.kjh.auth.recovery.application.port.out.PasswordResetEmailSender;
 import com.kjh.auth.recovery.application.port.out.RecoveryRequestLimiter;
 import java.util.UUID;
@@ -39,6 +40,22 @@ public final class PasswordResetService implements PasswordResetUseCase {
     public void sendCode(LoginId loginId, Email email) {
         limiter.countEmailRequest(email);
         accounts.find(loginId, email).ifPresent(accountId -> send(accountId, loginId, email));
+    }
+
+    @Override
+    public void countVerificationRequest() {
+        codes.countVerificationRequest();
+    }
+
+    @Override
+    public String verifyCode(LoginId loginId, Email email, String code) {
+        UUID accountId = accounts.find(loginId, email).orElse(new UUID(0, 0));
+        String token = secrets.newToken();
+        String digest = secrets.codeDigest(accountId, loginId, email, code);
+        if (!codes.verify(digest, PasswordResetSecrets.tokenDigest(token), new Grant(accountId, loginId, email))) {
+            throw new PasswordResetException(Error.INVALID_RESET_CODE);
+        }
+        return token;
     }
 
     private void send(UUID accountId, LoginId loginId, Email email) {

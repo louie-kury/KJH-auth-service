@@ -9,6 +9,7 @@ import com.kjh.auth.account.domain.Email;
 import com.kjh.auth.account.domain.LoginId;
 import com.kjh.auth.common.adapter.in.web.GlobalExceptionHandler;
 import com.kjh.auth.recovery.application.exception.LoginIdRecoveryException;
+import com.kjh.auth.recovery.application.exception.PasswordResetException;
 import com.kjh.auth.recovery.application.port.in.PasswordResetUseCase;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -61,5 +62,35 @@ class PasswordResetControllerTest {
         mvc.perform(post(PATH).contentType(MediaType.APPLICATION_JSON).content("{"))
                 .andExpect(status().isTooManyRequests()).andExpect(header().string("Retry-After", "22"))
                 .andExpect(header().string("Cache-Control", "no-store"));
+    }
+
+    @Test
+    void verifiesCodeAndReturnsNonCacheableResetToken() throws Exception {
+        when(reset.verifyCode(any(), any(), eq("123456"))).thenReturn("test-reset-token");
+        mvc.perform(post("/api/auth/password-reset/verify").contentType(MediaType.APPLICATION_JSON)
+                        .content(BODY.replace("}", ",\"code\":\"123456\"}")))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.data.resetToken").value("test-reset-token"));
+        verify(reset).countVerificationRequest();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"null", "123456", "\"12345\"", "\"1234567\"", "\"abcdef\""})
+    void verificationRequiresSixDigitString(String code) throws Exception {
+        mvc.perform(post("/api/auth/password-reset/verify").contentType(MediaType.APPLICATION_JSON)
+                        .content(BODY.replace("}", ",\"code\":" + code + "}")))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errorCode").value("VALIDATION_FAILED"));
+        verify(reset).countVerificationRequest();
+        verify(reset, never()).verifyCode(any(), any(), anyString());
+    }
+
+    @Test
+    void invalidVerificationHasSamePublicErrorAndNoToken() throws Exception {
+        when(reset.verifyCode(any(), any(), anyString())).thenThrow(
+                new PasswordResetException(PasswordResetException.Error.INVALID_RESET_CODE));
+        mvc.perform(post("/api/auth/password-reset/verify").contentType(MediaType.APPLICATION_JSON)
+                        .content(BODY.replace("}", ",\"code\":\"123456\"}")))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errorCode").value("INVALID_RESET_CODE"))
+                .andExpect(jsonPath("$.data.resetToken").doesNotExist());
     }
 }

@@ -7,4 +7,8 @@ public interface PasswordResetUseCase {
     void countSendRequest();
 
     void sendCode(LoginId loginId, Email email);
+
+    void countVerificationRequest();
+
+    String verifyCode(LoginId loginId, Email email, String code);
 }

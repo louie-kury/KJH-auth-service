@@ -8,6 +8,7 @@ import com.kjh.auth.common.adapter.in.web.dto.ErrorResponse;
 import com.kjh.auth.common.adapter.in.web.dto.FieldError;
 import com.kjh.auth.common.adapter.in.web.dto.SuccessResponse;
 import com.kjh.auth.recovery.adapter.in.web.docs.PasswordResetCodeApiDocumentation;
+import com.kjh.auth.recovery.adapter.in.web.docs.PasswordResetVerifyApiDocumentation;
 import com.kjh.auth.recovery.application.exception.LoginIdRecoveryException;
 import com.kjh.auth.recovery.application.exception.PasswordResetException;
 import com.kjh.auth.recovery.application.port.in.PasswordResetUseCase;
@@ -40,6 +41,19 @@ public final class PasswordResetController {
         reset.sendCode(loginId(body), email(body));
         return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).body(new SuccessResponse(202,
                 Map.of("message", "아이디와 이메일이 일치하는 계정이 있으면 인증번호를 보내드립니다.")));
+    }
+
+    @PasswordResetVerifyApiDocumentation
+    @PostMapping("/api/auth/password-reset/verify")
+    public ResponseEntity<SuccessResponse> verifyCode(HttpServletRequest request) {
+        reset.countVerificationRequest();
+        Map<String, Object> body = bodyReader.read(request);
+        if (!(body.get("code") instanceof String code) || !code.matches("[0-9]{6}")) {
+            throw invalid("code", "인증번호는 숫자 6자리로 입력해 주세요.");
+        }
+        String token = reset.verifyCode(loginId(body), email(body), code);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(new SuccessResponse(200, Map.of("resetToken", token)));
     }
 
     private static LoginId loginId(Map<String, Object> body) {
@@ -81,7 +95,11 @@ public final class PasswordResetController {
 
     @ExceptionHandler(PasswordResetException.class)
     public ResponseEntity<ErrorResponse> resetError(PasswordResetException exception) {
-        return ResponseEntity.status(503).cacheControl(CacheControl.noStore()).body(new ErrorResponse(
-                503, exception.error().name(), "인증 서비스를 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.", null));
+        boolean invalid = exception.error() == PasswordResetException.Error.INVALID_RESET_CODE;
+        int status = invalid ? 400 : 503;
+        String message = invalid ? "인증번호를 확인할 수 없습니다. 인증번호를 확인하거나 다시 요청해 주세요."
+                : "인증 서비스를 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.";
+        return ResponseEntity.status(status).cacheControl(CacheControl.noStore())
+                .body(new ErrorResponse(status, exception.error().name(), message, null));
     }
 }

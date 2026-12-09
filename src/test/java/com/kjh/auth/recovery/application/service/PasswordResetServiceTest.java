@@ -90,4 +90,26 @@ class PasswordResetServiceTest {
         assertNotEquals(digest, secrets.codeDigest(accountId, loginId, new Email("other@example.com"), "123456"));
         assertThrows(IllegalArgumentException.class, () -> new PasswordResetSecrets("bad-key"));
     }
+
+    @Test
+    void verificationReturnsOnlyTokenAndPersistsOnlyItsDigest() {
+        when(codes.verify(anyString(), anyString(), any())).thenReturn(true);
+        service.countVerificationRequest();
+        String token = service.verifyCode(loginId, email, "123456");
+        assertTrue(token.matches("[A-Za-z0-9_-]{43}"));
+        assertEquals(32, Base64.getUrlDecoder().decode(token).length);
+        verify(codes).countVerificationRequest();
+        verify(codes).verify(secrets.codeDigest(accountId, loginId, email, "123456"),
+                PasswordResetSecrets.tokenDigest(token), new PasswordResetCodeStore.Grant(accountId, loginId, email));
+    }
+
+    @Test
+    void invalidAndUnmatchedAccountBothReturnSameVerificationError() {
+        var first = assertThrows(PasswordResetException.class, () -> service.verifyCode(loginId, email, "123456"));
+        when(accounts.find(loginId, email)).thenReturn(Optional.empty());
+        var second = assertThrows(PasswordResetException.class, () -> service.verifyCode(loginId, email, "123456"));
+        assertEquals(Error.INVALID_RESET_CODE, first.error());
+        assertEquals(first.error(), second.error());
+        verify(codes).verify(eq(secrets.codeDigest(new UUID(0, 0), loginId, email, "123456")), anyString(), any());
+    }
 }
