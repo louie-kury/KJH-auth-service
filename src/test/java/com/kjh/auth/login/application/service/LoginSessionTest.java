@@ -98,4 +98,31 @@ class LoginSessionTest {
         doThrow(new SessionStorePort.UnavailableException()).when(sessions).logout(anyString());
         assertThrows(SessionStorePort.UnavailableException.class, () -> service.logout(token));
     }
+
+    @Test
+    void resetBetweenFirstCommitAndSessionCreationRevokesUnreturnedSession() {
+        verified();
+        when(credentials.commit(any())).thenReturn(true, false);
+        var rejected = assertThrows(LoginException.class, () -> login.authenticate(command));
+        assertEquals(LoginException.Error.INVALID_CREDENTIALS, rejected.error());
+        var hash = org.mockito.ArgumentCaptor.forClass(String.class);
+        var order = inOrder(credentials, sessions);
+        order.verify(credentials).commit(any());
+        order.verify(sessions).create(eq(account), any(), hash.capture(), any());
+        order.verify(credentials).commit(any());
+        order.verify(sessions).logout(hash.getValue());
+    }
+
+    @Test
+    void postCreationCheckUsesRehashedCredentialAndCleansUpOnDatabaseFailure() {
+        verified();
+        when(verifier.verify(any(), anyString()))
+                .thenReturn(Optional.of(new VerifiedCredentials(1, account, "old-hash", "new-hash")));
+        when(credentials.commit(any())).thenReturn(true)
+                .thenThrow(new LoginCredentialCommit.UnavailableException(new Exception()));
+        var error = assertThrows(LoginException.class, () -> login.authenticate(command));
+        assertEquals(LoginException.Error.SERVICE_UNAVAILABLE, error.error());
+        verify(credentials).commit(new LoginCredentialCommit.CommitRequest(1, account, "new-hash", null));
+        verify(sessions).logout(anyString());
+    }
 }

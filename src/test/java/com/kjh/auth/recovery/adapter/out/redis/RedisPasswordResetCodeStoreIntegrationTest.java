@@ -150,6 +150,34 @@ class RedisPasswordResetCodeStoreIntegrationTest {
     }
 
     @Test
+    void consumingGrantAlsoClearsOutstandingCodeAndCannotBeRepeated() throws Exception {
+        activate("digest-1");
+        String hash = "a".repeat(64);
+        assertTrue(verify("digest-1", hash));
+        Grant grant = store.findGrant(hash).orElseThrow();
+        activate("digest-2");
+        assertTrue(store.consumeGrant(hash, grant));
+        assertTrue(store.findGrant(hash).isEmpty());
+        assertFalse(store.consumeGrant(hash, grant));
+        assertFalse(redis.hasKey(key("code")));
+        assertFalse(redis.hasKey(key("pending")));
+        assertFalse(redis.hasKey(key("code") + ":grant"));
+    }
+
+    @Test
+    void expiredOrMismatchedGrantCannotBeConsumed() {
+        activate("digest-1");
+        String hash = "a".repeat(64);
+        assertTrue(verify("digest-1", hash));
+        Grant grant = store.findGrant(hash).orElseThrow();
+        assertFalse(store.consumeGrant(hash, new Grant(UUID.randomUUID(), grant.loginId(), grant.email())));
+        assertTrue(store.findGrant(hash).isPresent());
+        redis.expire("auth:{password-reset}:token:" + hash, Duration.ZERO);
+        assertTrue(store.findGrant(hash).isEmpty());
+        assertFalse(store.consumeGrant(hash, grant));
+    }
+
+    @Test
     void concurrentVerificationIssuesExactlyOneGrant() throws Exception {
         activate("digest-1");
         var pool = Executors.newFixedThreadPool(8);

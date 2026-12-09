@@ -495,3 +495,7 @@ Remove-Item Env:AUTH_RECOVERY_TEST_MYSQL_URL, Env:AUTH_RECOVERY_TEST_MYSQL_USER,
 `PasswordResetServiceTest`는 계정 매칭, 발송 순서, HMAC 결합, 불일치·발송/저장 장애의 동일 접수와 정리를 검증한다. `PasswordResetControllerTest`는 입력·202·429와 파싱 전 전체 요청 제한을 검증한다. `BrevoPasswordResetEmailSenderTest`는 메일 본문·수신자·공급자 승인/오류를 검사한다. 기존 MySQL 복구 통합 검사에 아이디·이메일 동시 매칭과 대소문자·계정 상태·비밀번호 부재 검사를 추가했다. `RedisPasswordResetCodeStoreIntegrationTest`는 발송 후 활성화·5분 TTL·예약 만료·이전 요청의 정리 격리를 실제 Redis에서 확인한다. 기존 `AUTH_RECOVERY_TEST_*` 전용 저장소 환경변수와 실행 안전 조건을 그대로 사용한다.
 
 #62 인증번호 검증 검사는 코드와 계정·아이디·이메일 결합, 잘못된 입력의 동일 오류, 256비트 토큰 발급과 해시 저장, 실제 Redis의 만료·5회 실패 폐기·시간당 실패 제한·이전 권한 폐기와 8개 동시 검증 중 1개 성공을 확인한다. `PasswordResetOpenApiContractTest`는 실제 HTTP·springdoc에서 발송/검증 경로·필수 필드·응답 상태와 검증 토큰 응답의 JSON·no-store를 확인한다.
+
+#62 PasswordResetFlowIntegrationTest는 실제 MySQL·Redis·Argon2id와 운영 어댑터로 발송→검증→변경, 기존/새 비밀번호 로그인, 기존 세션 전체 종료·다른 계정 보존, 토큰 재사용, 8개 동시 변경 중 1개 성공, 세션 장애 롤백, DB 커밋 실패 후 비밀번호 보존, 인증 후 이메일·정지·탈퇴·삭제 변경 거부, 재설정과 겹친 이전 비밀번호 로그인 종료를 검증한다. 기존 AUTH_RECOVERY_TEST_* 전용 저장소 환경변수·안전 제한을 사용한다. PasswordPolicyTest와 서비스 검사는 Unicode 길이·공백·제어 문자·단독 surrogate·NFC·확인 값·아이디 일치 거부, 입력 오류 시 토큰 보존과 해싱 실패를 확인한다. PasswordResetConfigTest는 JWT 비활성 모드의 시작 호환성과 세션 종료 수단 부재 시 변경 거부를 검사한다. OpenAPI 검사는 3개 API·필수 필드·실제 HTTP 응답을 확인한다.
+
+2026-12-09 #62 최종 검증: 격리 MySQL 8.4.13·Redis 8.2.11, JDK 17·Gradle Wrapper에서 `--offline --no-daemon clean build` 통과. `AUTH_RECOVERY_TEST_*`와 `AUTH_SESSION_TEST_REDIS_URI`를 지정해 조건부 검사도 실행했다. 실제 Brevo 전달·Gateway·프런트엔드·배포 검증은 수행하지 않았다.

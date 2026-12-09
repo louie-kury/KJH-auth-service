@@ -11,6 +11,8 @@ import com.kjh.auth.recovery.application.port.out.PasswordResetAccountLookup;
 import com.kjh.auth.recovery.application.port.out.PasswordResetCodeStore;
 import com.kjh.auth.recovery.application.port.out.PasswordResetEmailSender;
 import com.kjh.auth.recovery.application.port.out.RecoveryRequestLimiter;
+import com.kjh.auth.recovery.application.port.out.PasswordResetCommitPort;
+import com.kjh.auth.common.application.port.out.PasswordHashPort;
 import java.util.Base64;
 import java.util.Optional;
 import java.util.UUID;
@@ -23,9 +25,12 @@ class PasswordResetServiceTest {
     private final PasswordResetCodeStore codes = mock(PasswordResetCodeStore.class);
     private final PasswordResetEmailSender sender = mock(PasswordResetEmailSender.class);
     private final RecoveryRequestLimiter limiter = mock(RecoveryRequestLimiter.class);
+    private final PasswordResetCommitPort commits = mock(PasswordResetCommitPort.class);
+    private final PasswordHashPort passwords = mock(PasswordHashPort.class);
     private final PasswordResetSecrets secrets = new PasswordResetSecrets(
             Base64.getEncoder().encodeToString(new byte[32]));
-    private final PasswordResetService service = new PasswordResetService(accounts, codes, sender, limiter, secrets);
+    private final PasswordResetService service = new PasswordResetService(
+            accounts, codes, sender, limiter, secrets, commits, passwords);
     private final UUID accountId = UUID.randomUUID();
     private final LoginId loginId = new LoginId("guardian1");
     private final Email email = new Email("guardian@example.com");
@@ -111,5 +116,72 @@ class PasswordResetServiceTest {
         assertEquals(Error.INVALID_RESET_CODE, first.error());
         assertEquals(first.error(), second.error());
         verify(codes).verify(eq(secrets.codeDigest(new UUID(0, 0), loginId, email, "123456")), anyString(), any());
+    }
+
+    @Test
+    void resetConsumesGrantBeforeHashingAndCommitsNormalizedPassword() {
+        String token = secrets.newToken();
+        String digest = PasswordResetSecrets.tokenDigest(token);
+        var grant = new PasswordResetCodeStore.Grant(accountId, loginId, email);
+        when(codes.findGrant(digest)).thenReturn(Optional.of(grant));
+        when(codes.consumeGrant(digest, grant)).thenReturn(true);
+        when(passwords.hash(anyString())).thenReturn("new-hash");
+        service.resetPassword(token, "A".repeat(14) + "e\u0301", "A".repeat(14) + "\u00e9");
+        var order = inOrder(codes, passwords, commits);
+        order.verify(codes).findGrant(digest);
+        order.verify(codes).consumeGrant(digest, grant);
+        order.verify(passwords).hash("A".repeat(14) + "\u00e9");
+        order.verify(commits).reset(grant, "new-hash");
+    }
+
+    @Test
+    void invalidPasswordOrConfirmationPreservesToken() {
+        String token = secrets.newToken();
+        for (String password : new String[]{"short", " ".repeat(15), "a".repeat(65), "valid-password\n"}) {
+            var error = assertThrows(PasswordResetException.class,
+                    () -> service.resetPassword(token, password, password));
+            assertEquals(Error.INVALID_PASSWORD, error.error());
+        }
+        assertEquals(Error.INVALID_PASSWORD, assertThrows(PasswordResetException.class,
+                () -> service.resetPassword(token, "valid-password-123", "different-password")).error());
+        verifyNoInteractions(codes, passwords, commits);
+    }
+
+    @Test
+    void passwordMatchingLoginIdPreservesToken() {
+        String token = secrets.newToken();
+        when(codes.findGrant(anyString())).thenReturn(Optional.of(new PasswordResetCodeStore.Grant(
+                accountId, new LoginId("abcdefghijklmnop"), email)));
+        assertEquals(Error.INVALID_PASSWORD, assertThrows(PasswordResetException.class,
+                () -> service.resetPassword(token, "ABCDEFGHIJKLMNOP", "ABCDEFGHIJKLMNOP")).error());
+        verify(codes, never()).consumeGrant(anyString(), any());
+        verifyNoInteractions(passwords, commits);
+    }
+
+    @Test
+    void malformedExpiredAndRacedTokenNeverHashOrCommit() {
+        assertEquals(Error.INVALID_RESET_TOKEN, assertThrows(PasswordResetException.class,
+                () -> service.resetPassword("not-a-token", "valid-password-123", "valid-password-123")).error());
+        String token = secrets.newToken();
+        when(codes.findGrant(anyString())).thenReturn(Optional.empty());
+        assertEquals(Error.INVALID_RESET_TOKEN, assertThrows(PasswordResetException.class,
+                () -> service.resetPassword(token, "valid-password-123", "valid-password-123")).error());
+        when(codes.findGrant(anyString())).thenReturn(Optional.of(new PasswordResetCodeStore.Grant(
+                accountId, loginId, email)));
+        assertEquals(Error.INVALID_RESET_TOKEN, assertThrows(PasswordResetException.class,
+                () -> service.resetPassword(token, "valid-password-123", "valid-password-123")).error());
+        verifyNoInteractions(passwords, commits);
+    }
+
+    @Test
+    void hashingFailureIsUnavailableAndNeverCommitsConsumedToken() {
+        String token = secrets.newToken();
+        when(codes.findGrant(anyString())).thenReturn(Optional.of(new PasswordResetCodeStore.Grant(
+                accountId, loginId, email)));
+        when(codes.consumeGrant(anyString(), any())).thenReturn(true);
+        when(passwords.hash(anyString())).thenThrow(new IllegalStateException("hash unavailable"));
+        assertEquals(Error.SERVICE_UNAVAILABLE, assertThrows(PasswordResetException.class,
+                () -> service.resetPassword(token, "valid-password-123", "valid-password-123")).error());
+        verifyNoInteractions(commits);
     }
 }

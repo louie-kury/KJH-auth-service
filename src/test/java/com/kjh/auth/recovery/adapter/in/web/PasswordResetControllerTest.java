@@ -93,4 +93,40 @@ class PasswordResetControllerTest {
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errorCode").value("INVALID_RESET_CODE"))
                 .andExpect(jsonPath("$.data.resetToken").doesNotExist());
     }
+
+    @Test
+    void confirmsUsingOnlyResetTokenAndPasswordFields() throws Exception {
+        mvc.perform(post("/api/auth/password-reset/confirm").contentType(MediaType.APPLICATION_JSON).content(
+                        "{\"resetToken\":\"test-token\",\"password\":\"new-password-123\","
+                                + "\"passwordConfirm\":\"new-password-123\",\"accountId\":\"ignored\"}"))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.data.message").value("비밀번호가 재설정되었습니다. 다시 로그인해 주세요."))
+                .andExpect(jsonPath("$.data.resetToken").doesNotExist());
+        verify(reset).countResetRequest();
+        verify(reset).resetPassword("test-token", "new-password-123", "new-password-123");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"resetToken\":1}",
+            "{\"resetToken\":\"token\",\"password\":null}",
+            "{\"resetToken\":\"token\",\"password\":\"new-password-123\",\"passwordConfirm\":1}"})
+    void confirmRequiresStringsBeforeUseCase(String body) throws Exception {
+        mvc.perform(post("/api/auth/password-reset/confirm").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errorCode").value("VALIDATION_FAILED"));
+        verify(reset).countResetRequest();
+        verify(reset, never()).resetPassword(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void confirmReturnsSpecificInvalidTokenAndPasswordErrors() throws Exception {
+        for (var error : new PasswordResetException.Error[]{PasswordResetException.Error.INVALID_RESET_TOKEN,
+                PasswordResetException.Error.INVALID_PASSWORD}) {
+            doThrow(new PasswordResetException(error)).when(reset).resetPassword(anyString(), anyString(), anyString());
+            mvc.perform(post("/api/auth/password-reset/confirm").contentType(MediaType.APPLICATION_JSON).content(
+                            "{\"resetToken\":\"test-token\",\"password\":\"new-password-123\","
+                                    + "\"passwordConfirm\":\"new-password-123\"}"))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errorCode").value(error.name()))
+                    .andExpect(header().string("Cache-Control", "no-store"));
+        }
+    }
 }

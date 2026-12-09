@@ -49,6 +49,14 @@ public final class PasswordResetSecrets {
         }
     }
 
+    public static boolean isToken(String token) {
+        if (token == null || !token.matches("[A-Za-z0-9_-]{43}")) {
+            return false;
+        }
+        return Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(Base64.getUrlDecoder().decode(token)).equals(token);
+    }
+
     public String codeDigest(UUID accountId, LoginId loginId, Email email, String code) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");

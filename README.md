@@ -193,3 +193,11 @@ HTTP 구간의 서비스 키는 암호화되지 않는다. 외부 접근 차단�
 외부 서비스 없이 핵심 흐름을 확인하려면 `.\gradlew.bat test --tests com.kjh.auth.recovery.* --tests com.kjh.auth.account.adapter.out.mysql.MysqlRecoveryAccountLookupTest`를 실행한다.
 
 아이디 찾기의 실제 MySQL·Redis 통합 검사는 `AUTH_RECOVERY_TEST_MYSQL_URL`·`AUTH_RECOVERY_TEST_MYSQL_USER`·`AUTH_RECOVERY_TEST_MYSQL_PASSWORD`·`AUTH_RECOVERY_TEST_REDIS_URI`를 지정해 실행한다. 로컬 전용 MySQL `auth_recovery_test` DB와 Redis DB 15만 허용한다. 일회용 컨테이너 준비·실행·정리는 [실제 저장소 검사](docs/testing.md#아이디-찾기-실제-저장소-회귀-검사-60-리뷰-반영)를 따른다.
+
+### 비밀번호 재설정 (AUTH-007·AUTH-010, #62)
+
+1. `POST /api/auth/password-reset/code`: 아이디·가입 이메일이 일치하면 5분 유효한 인증번호를 발송한다.
+2. `POST /api/auth/password-reset/verify`: 아이디·이메일·인증번호를 검증하고 5분짜리 일회용 `resetToken`을 발급한다.
+3. `POST /api/auth/password-reset/confirm`: `resetToken`·`password`·`passwordConfirm`으로 비밀번호를 바꾸고 기존 Auth 세션을 모두 종료한다.
+
+기존 Brevo·HMAC·MySQL·Redis 설정을 사용하며 새 의존성·스키마는 없다. 세션 종료 수단이 없는 JWT 비활성 모드에서는 변경을 거부한다. 입력 오류는 토큰을 보존하지만 토큰 소비 후 장애는 이메일 재인증이 필요하다. 상세 입력·제한·오류와 실패 경계는 [API 계약](docs/api.md#비밀번호-재설정-완료-62)을 따른다. 실제 Brevo 전달·Gateway 세션 확인·프런트엔드 연동은 별도 검증이다.

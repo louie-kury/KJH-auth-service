@@ -11,4 +11,8 @@ public interface PasswordResetUseCase {
     void countVerificationRequest();
 
     String verifyCode(LoginId loginId, Email email, String code);
+
+    void countResetRequest();
+
+    void resetPassword(String token, String password, String passwordConfirm);
 }

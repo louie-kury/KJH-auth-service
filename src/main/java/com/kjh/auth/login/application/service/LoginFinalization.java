@@ -22,7 +22,20 @@ public final class LoginFinalization {
                     verified.verifiedPasswordHash(), verified.replacementPasswordHash()))) {
                 throw new RejectedException();
             }
-            return sessions.create(verified.accountUuid(), sessionId, token.hash(), token.expiresAt());
+            boolean replaced = sessions.create(verified.accountUuid(), sessionId, token.hash(), token.expiresAt());
+            try {
+                // Reset may commit after the first DB check but before Redis session creation.
+                String effectiveHash = verified.replacementPasswordHash() == null
+                        ? verified.verifiedPasswordHash() : verified.replacementPasswordHash();
+                if (!credentials.commit(new CommitRequest(verified.accountId(), verified.accountUuid(),
+                        effectiveHash, null))) {
+                    throw new RejectedException();
+                }
+            } catch (RejectedException | LoginCredentialCommit.UnavailableException exception) {
+                sessions.logout(token.hash());
+                throw exception;
+            }
+            return replaced;
         } catch (LoginCredentialCommit.UnavailableException | SessionStorePort.UnavailableException exception) {
             throw new UnavailableException(exception);
         }

@@ -49,13 +49,13 @@ class PasswordResetOpenApiContractTest {
     }
 
     @Test
-    void documentsBothOperationsAndRequiredFields() throws Exception {
+    void documentsThreeOperationsAndRequiredFields() throws Exception {
         var response = client.send(HttpRequest.newBuilder(base.resolve("/v3/api-docs")).GET().build(),
                 HttpResponse.BodyHandlers.ofString());
         assertEquals(200, response.statusCode());
         Map<?, ?> document = json.readValue(response.body(), Map.class);
         Map<?, ?> paths = object(document.get("paths"));
-        for (String endpoint : new String[]{"code", "verify"}) {
+        for (String endpoint : new String[]{"code", "verify", "confirm"}) {
             var operation = object(object(paths.get("/api/auth/password-reset/" + endpoint)).get("post"));
             var request = object(operation.get("requestBody"));
             assertEquals(true, request.get("required"));
@@ -63,8 +63,13 @@ class PasswordResetOpenApiContractTest {
             String ref = (String) object(media.get("schema")).get("$ref");
             var schemas = object(object(document.get("components")).get("schemas"));
             var schema = object(schemas.get(ref.substring(ref.lastIndexOf('/') + 1)));
-            var required = assertInstanceOf(java.util.List.class, schema.get("required"));
-            assertTrue(required.containsAll(java.util.List.of("loginId", "email")));
+            java.util.List<?> required = assertInstanceOf(java.util.List.class, schema.get("required"));
+            if (endpoint.equals("confirm")) {
+                assertTrue(required.containsAll(java.util.List.of("resetToken", "password", "passwordConfirm")));
+                assertFalse(required.contains("accountId"));
+            } else {
+                assertTrue(required.containsAll(java.util.List.of("loginId", "email")));
+            }
             if (endpoint.equals("verify")) {
                 assertTrue(required.contains("code"));
             }
@@ -85,6 +90,19 @@ class PasswordResetOpenApiContractTest {
         assertTrue(response.headers().firstValue("Content-Type").orElseThrow().startsWith("application/json"));
         var body = json.readValue(response.body(), Map.class);
         assertEquals("test-only-token", object(body.get("data")).get("resetToken"));
+    }
+
+    @Test
+    void realHttpConfirmReturnsMessageWithoutCredentialsOrTokens() throws Exception {
+        var request = HttpRequest.newBuilder(base.resolve("/api/auth/password-reset/confirm"))
+                .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(
+                        "{\"resetToken\":\"test-only-token\",\"password\":\"new-password-123\","
+                                + "\"passwordConfirm\":\"new-password-123\"}")).build();
+        var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, response.statusCode());
+        assertEquals("no-store", response.headers().firstValue("Cache-Control").orElseThrow());
+        assertFalse(response.body().contains("new-password-123"));
+        assertFalse(response.body().contains("test-only-token"));
     }
 
     private static Map<?, ?> object(Object value) {
