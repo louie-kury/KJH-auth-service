@@ -451,7 +451,7 @@ AUTH-006 이메일 인증번호 발송·검증·증명 폐기는 `X-Client-IP`�
 
 **상태: Auth 세션 생성·확인·로그아웃 구현. Gateway·BFF 연동은 별도 작업**
 
-현재 로그인 응답은 data.accessToken과 data.refreshToken 두 필드다. 새 로그인·갱신·로그아웃 계약은 아래 목표 계약에 따로 명시한다.
+현재 로그인 응답은 data.accessToken·data.refreshToken·data.sessionId·data.accessTokenExpiresAt·data.sessionExpiresAt·data.replacedPreviousSession을 포함한다. 아래 로그인 계약은 현재 구현이며 갱신은 후속 구현이다.
 
 ### 구성요소 사이의 전달 정보
 

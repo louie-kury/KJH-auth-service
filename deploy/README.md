@@ -49,3 +49,15 @@ Runner의 종료 처리는 원격 폴더 생성·업로드 전부터 등록하�
 ## 배포 확인
 
 Actions 에서 개발 PC 배포 또는 운영 EC2 배포가 성공했는지 확인합니다. 실패 로그에는 비어 있는 키 이름만 나오고 값은 나오지 않습니다.
+
+## 세션 API 호출 키 (#56)
+
+GitHub Environment `dev`와 `prod`에 Secret `AUTH_SESSION_INTERNAL_KEY`를 각각 등록한다. 환경별로 추측 불가능한 별도 난수를 사용하며 해당 환경의 Gateway와 Auth에 같은 값을 주입한다. 예를 들어 암호학적으로 안전한 32바이트 난수의 64자 hex 표현을 사용할 수 있다. JWT 서명 키·기존 서비스 공유키와 재사용하지 않는다. 키 원문은 저장소·채팅·로그에 남기지 않는다.
+
+개발·운영 워크플로는 이 Secret을 `deploy/service.yml`을 통해 컨테이너로 전달한다. `AUTH_LOGIN_JWT_ENABLED`의 배포 기본값은 `true`다. 활성화 시 현재 키는 필수이며 32~256자의 공백 없는 ASCII여야 한다. 이전 키 `AUTH_SESSION_PREVIOUS_INTERNAL_KEY`는 교체 기간에만 같은 이름의 선택 Secret으로 등록한다. 이전 키가 있으면 같은 형식을 검증한다.
+
+두 워크플로는 키 검사를 교체 명령 전에 실행한다. 개발은 Docker 호출 전, 운영은 SSH·업로드 전에 차단한다. Compose 전체 설정도 `config --quiet`로 확인한 뒤에만 컨테이너를 교체한다. 키 누락·형식 오류·설정 오류가 있으면 기존 컨테이너를 교체하지 않는다. 로그인 비활성화 시 세션 키는 요구하지 않는다. 수동 Compose 실행에서도 로그인 활성화 전에 키를 준비해야 한다.
+
+키 교체는 새 값을 현재 키, 직전 값을 이전 키로 설정하고 Gateway를 새 값으로 전환한 뒤 이전 값을 제거한다. Gateway가 외부 내부 키 헤더를 제거하고 자체 `X-Auth-Internal-Key`를 주입하는 연동과 TLS·네트워크 제한은 별도 적용이 필요하다. 이 저장소에서 Gateway 설정이나 GitHub Secrets 값을 생성·등록하지 않는다.
+
+내 PC PowerShell에서는 `.\deploy\test-dev-preflight.ps1`, Bash에서는 `bash deploy/test-prod-cleanup.sh`로 실제 워크플로 본문을 모의 호출로 검증한다. 각각 13개·17개 검사이며 개발 검사도 CI에 포함한다. 실제 배포·Secrets·Gateway 연동을 검증하는 명령은 아니다.

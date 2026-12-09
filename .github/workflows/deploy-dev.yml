@@ -48,11 +48,26 @@ jobs:
           REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
           MYSQL_PASSWORD: ${{ secrets.MYSQL_PASSWORD }}
           AUTH_GATEWAY_SHARED_SECRET: ${{ secrets.AUTH_GATEWAY_SHARED_SECRET }}
+          AUTH_SESSION_INTERNAL_KEY: ${{ secrets.AUTH_SESSION_INTERNAL_KEY }}
+          AUTH_SESSION_PREVIOUS_INTERNAL_KEY: ${{ secrets.AUTH_SESSION_PREVIOUS_INTERNAL_KEY }}
           BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
           VERIFICATION_CODE_HMAC_KEY: ${{ secrets.VERIFICATION_CODE_HMAC_KEY }}
           AUTH_LOGIN_JWT_PRIVATE_KEY_PEM: ${{ secrets.AUTH_DEV_JWT_PRIVATE_KEY_PEM }}
           AUTH_LOGIN_JWT_PUBLIC_JWKS: ${{ secrets.AUTH_DEV_JWT_PUBLIC_JWKS }}
         run: |
           $ErrorActionPreference = 'Stop'
+          $loginEnabled = $env:AUTH_LOGIN_JWT_ENABLED
+          if ([string]::IsNullOrEmpty($loginEnabled)) { $loginEnabled = 'true' }
+          if ($loginEnabled -notin @('true', 'false')) { throw 'AUTH_LOGIN_JWT_ENABLED must be true or false.' }
+          if ($loginEnabled -eq 'true') {
+            foreach ($name in @('AUTH_SESSION_INTERNAL_KEY', 'AUTH_SESSION_PREVIOUS_INTERNAL_KEY')) {
+              $value = [Environment]::GetEnvironmentVariable($name)
+              if ($name -eq 'AUTH_SESSION_PREVIOUS_INTERNAL_KEY' -and [string]::IsNullOrEmpty($value)) { continue }
+              if ([string]::IsNullOrEmpty($value) -or $value.Length -lt 32 -or $value.Length -gt 256 -or
+                  $value -cmatch '[^!-~]') { throw "$name must contain 32 to 256 printable ASCII characters without spaces." }
+            }
+          }
+          docker compose -f deploy/service.yml config --quiet
+          if ($LASTEXITCODE -ne 0) { throw '배포 설정 검증에 실패했습니다.' }
           docker compose -f deploy/service.yml up -d --no-deps --pull always --wait auth-service
           if ($LASTEXITCODE -ne 0) { throw '배포에 실패했습니다.' }

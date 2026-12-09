@@ -43,6 +43,10 @@ jobs:
       - name: 3. Gradle 설정 (캐시)
         uses: gradle/actions/setup-gradle@v4
 
+      - name: 개발 배포 사전 검증 테스트
+        shell: pwsh
+        run: ./deploy/test-dev-preflight.ps1
+
       - name: 4. 빌드 및 테스트
         run: |
           bash deploy/test-prod-cleanup.sh
