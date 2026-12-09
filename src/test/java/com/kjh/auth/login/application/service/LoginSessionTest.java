@@ -37,6 +37,8 @@ class LoginSessionTest {
         when(issuer.issue(eq(account), any()))
                 .thenReturn(new IssuedAccessToken("test-access", now.plus(Duration.ofHours(24))));
         when(credentials.commit(any())).thenReturn(true);
+        when(credentials.createSessionIfCurrent(any(), any())).thenAnswer(invocation -> Optional.of(
+                invocation.<java.util.function.BooleanSupplier>getArgument(1).getAsBoolean()));
     }
 
     @Test
@@ -100,29 +102,40 @@ class LoginSessionTest {
     }
 
     @Test
-    void resetBetweenFirstCommitAndSessionCreationRevokesUnreturnedSession() {
+    void staleCredentialsNeverCreateOrReplaceSession() {
         verified();
-        when(credentials.commit(any())).thenReturn(true, false);
+        doReturn(Optional.empty()).when(credentials).createSessionIfCurrent(any(), any());
         var rejected = assertThrows(LoginException.class, () -> login.authenticate(command));
         assertEquals(LoginException.Error.INVALID_CREDENTIALS, rejected.error());
-        var hash = org.mockito.ArgumentCaptor.forClass(String.class);
-        var order = inOrder(credentials, sessions);
-        order.verify(credentials).commit(any());
-        order.verify(sessions).create(eq(account), any(), hash.capture(), any());
-        order.verify(credentials).commit(any());
-        order.verify(sessions).logout(hash.getValue());
+        verifyNoInteractions(sessions);
     }
 
     @Test
-    void postCreationCheckUsesRehashedCredentialAndCleansUpOnDatabaseFailure() {
+    void sessionGateUsesRehashedCredentialAndCleansUpOnDatabaseCommitFailure() {
         verified();
         when(verifier.verify(any(), anyString()))
                 .thenReturn(Optional.of(new VerifiedCredentials(1, account, "old-hash", "new-hash")));
-        when(credentials.commit(any())).thenReturn(true)
-                .thenThrow(new LoginCredentialCommit.UnavailableException(new Exception()));
+        doAnswer(invocation -> {
+            invocation.<java.util.function.BooleanSupplier>getArgument(1).getAsBoolean();
+            throw new LoginCredentialCommit.UnavailableException(new Exception());
+        }).when(credentials).createSessionIfCurrent(any(), any());
         var error = assertThrows(LoginException.class, () -> login.authenticate(command));
         assertEquals(LoginException.Error.SERVICE_UNAVAILABLE, error.error());
-        verify(credentials).commit(new LoginCredentialCommit.CommitRequest(1, account, "new-hash", null));
+        verify(credentials).createSessionIfCurrent(
+                eq(new LoginCredentialCommit.CommitRequest(1, account, "new-hash", null)), any());
         verify(sessions).logout(anyString());
+    }
+
+    @Test
+    void cleanupFailureDoesNotHideOriginalFinalizationFailure() {
+        verified();
+        var original = new LoginCredentialCommit.UnavailableException(new Exception());
+        var cleanup = new SessionStorePort.UnavailableException();
+        doThrow(original).when(credentials).createSessionIfCurrent(any(), any());
+        doThrow(cleanup).when(sessions).logout(anyString());
+        var error = assertThrows(LoginException.class, () -> login.authenticate(command));
+        assertEquals(LoginException.Error.SERVICE_UNAVAILABLE, error.error());
+        assertSame(original, error.getCause().getCause());
+        assertArrayEquals(new Throwable[]{cleanup}, original.getSuppressed());
     }
 }

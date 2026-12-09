@@ -267,19 +267,19 @@ class PasswordResetFlowIntegrationTest {
     }
 
     @Test
-    void inFlightOldPasswordLoginCannotCreateUsableSessionAfterReset() throws Exception {
+    void staleLoginCannotReplaceNewPasswordSessionAfterReset() throws Exception {
         var verified = verifier.verify(loginId, OLD_PASSWORD).orElseThrow();
         String token = verifiedToken();
         var reachedCreate = new CountDownLatch(1);
         var continueCreate = new CountDownLatch(1);
-        var delayedSessions = spy(sessions);
+        var delayedCredentials = spy(new MysqlLoginCredentialCommit(accounts, credentials, transactions));
         doAnswer(invocation -> {
+            Object committed = invocation.callRealMethod();
             reachedCreate.countDown();
             assertTrue(continueCreate.await(10, TimeUnit.SECONDS));
-            return invocation.callRealMethod();
-        }).when(delayedSessions).create(eq(accountId), any(), anyString(), any());
-        var finalization = new LoginFinalization(new MysqlLoginCredentialCommit(accounts, credentials, transactions),
-                delayedSessions);
+            return committed;
+        }).when(delayedCredentials).commit(any());
+        var finalization = new LoginFinalization(delayedCredentials, sessions);
         UUID session = UUID.randomUUID();
         var refresh = tokens.generate();
         trackSession(accountId, session, refresh.hash());
@@ -288,10 +288,18 @@ class PasswordResetFlowIntegrationTest {
             var result = pool.submit(() -> finalization.complete(verified, session, refresh));
             assertTrue(reachedCreate.await(10, TimeUnit.SECONDS));
             service.resetPassword(token, NEW_PASSWORD, NEW_PASSWORD);
+            var newCredentials = verifier.verify(loginId, NEW_PASSWORD).orElseThrow();
+            UUID newSession = UUID.randomUUID();
+            var newRefresh = tokens.generate();
+            trackSession(accountId, newSession, newRefresh.hash());
+            new LoginFinalization(new MysqlLoginCredentialCommit(accounts, credentials, transactions), sessions)
+                    .complete(newCredentials, newSession, newRefresh);
+            assertEquals(SessionStatus.ACTIVE, sessions.check(accountId, newSession));
             continueCreate.countDown();
             var failure = assertThrows(ExecutionException.class, () -> result.get(10, TimeUnit.SECONDS));
             assertInstanceOf(LoginFinalization.RejectedException.class, failure.getCause());
-            assertEquals(SessionStatus.SESSION_LOGGED_OUT, sessions.check(accountId, session));
+            assertEquals(SessionStatus.SESSION_INVALID, sessions.check(accountId, session));
+            assertEquals(SessionStatus.ACTIVE, sessions.check(accountId, newSession));
         } finally {
             continueCreate.countDown();
             pool.shutdownNow();

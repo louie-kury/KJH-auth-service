@@ -22,20 +22,22 @@ public final class LoginFinalization {
                     verified.verifiedPasswordHash(), verified.replacementPasswordHash()))) {
                 throw new RejectedException();
             }
-            boolean replaced = sessions.create(verified.accountUuid(), sessionId, token.hash(), token.expiresAt());
+            String effectiveHash = verified.replacementPasswordHash() == null
+                    ? verified.verifiedPasswordHash() : verified.replacementPasswordHash();
             try {
-                // Reset may commit after the first DB check but before Redis session creation.
-                String effectiveHash = verified.replacementPasswordHash() == null
-                        ? verified.verifiedPasswordHash() : verified.replacementPasswordHash();
-                if (!credentials.commit(new CommitRequest(verified.accountId(), verified.accountUuid(),
-                        effectiveHash, null))) {
-                    throw new RejectedException();
+                // Keep credential rechecking and Redis replacement under the same account lock as reset.
+                return credentials.createSessionIfCurrent(new CommitRequest(verified.accountId(),
+                                verified.accountUuid(), effectiveHash, null),
+                        () -> sessions.create(verified.accountUuid(), sessionId, token.hash(), token.expiresAt()))
+                        .orElseThrow(RejectedException::new);
+            } catch (LoginCredentialCommit.UnavailableException | SessionStorePort.UnavailableException exception) {
+                try {
+                    sessions.logout(token.hash());
+                } catch (SessionStorePort.UnavailableException cleanupFailure) {
+                    exception.addSuppressed(cleanupFailure);
                 }
-            } catch (RejectedException | LoginCredentialCommit.UnavailableException exception) {
-                sessions.logout(token.hash());
                 throw exception;
             }
-            return replaced;
         } catch (LoginCredentialCommit.UnavailableException | SessionStorePort.UnavailableException exception) {
             throw new UnavailableException(exception);
         }
