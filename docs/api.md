@@ -743,6 +743,19 @@ Gateway도 같은 오류 응답 형식을 사용한다. **내부 인증·설정 
 
 이전 세션의 로그아웃 요청이 현재 세션을 종료하지 않도록 대상 Auth 세션 ID를 비교한다.
 
+로그아웃의 성공·오류 응답은 모두 `Cache-Control: no-store`를 반환한다. OpenAPI의 전용 `LogoutSuccess`는 정수 상수 `code: 200`과 `data: null`을 정의한다. 다른 API의 `EmptySuccess`는 변경하지 않는다.
+
+| 로그아웃 HTTP | errorCode | 응답 의미 |
+| --- | --- | --- |
+| 400 | VALIDATION_FAILED | 필수값·타입·형식 오류 또는 잘못된 JSON. 필드 식별이 가능할 때만 details 제공 |
+| 403 | REQUEST_SOURCE_UNTRUSTED | Gateway 전용 키 누락·불일치·중복. 본문 검증보다 먼저 판정 |
+| 413 | REQUEST_BODY_TOO_LARGE | 실제 요청 본문 16 KiB 초과 |
+| 415 | UNSUPPORTED_MEDIA_TYPE | Content-Type 누락 또는 application/json이 아닌 요청 |
+| 503 | SERVICE_UNAVAILABLE | 세션 저장소 장애 또는 종료 결과 확인 불가. 성공으로 처리하지 않음 |
+| 500 | INTERNAL_SERVER_ERROR | 예상하지 못한 내부 오류. 내부 예외 내용은 응답에 포함하지 않음 |
+
+Swagger는 상태별 실제 code·errorCode·message 예시를 제공하며, 400은 details가 있는 필드 오류와 details가 생략되는 JSON 오류 예시를 구분한다.
+
 ### 갱신·로그아웃 입력 제한
 
 **대상: POST /api/auth/refresh, POST /api/auth/logout.** 로그아웃에는 아래 입력 계약을 적용한다. 갱신의 입력·작업 키 처리는 후속 구현이다.
