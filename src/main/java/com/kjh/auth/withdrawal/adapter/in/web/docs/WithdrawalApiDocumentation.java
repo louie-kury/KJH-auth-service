@@ -6,6 +6,7 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -18,10 +19,8 @@ import java.lang.annotation.Target;
 @Retention(RetentionPolicy.RUNTIME)
 @Operation(
     summary = "비밀번호 재확인 후 회원탈퇴",
-    description = "Bearer Access JWT의 sub·sid와 활성 Auth 세션으로 본인을 확인합니다. 계정 ID를 받지 않습니다. "
-            + "현재 비밀번호는 NFC 정규화 후 확인합니다. 성공 시 복구할 수 없고 기존 세션을 모두 종료합니다. "
-            + "200은 Auth 탈퇴 커밋을 뜻하며 Member 정리는 완료 확인까지 영속 재시도합니다. "
-            + "응답 유실 후 재요청은 종료된 세션으로 401입니다. 소셜 전용 계정은 409입니다.",
+    description = "로그인 상태와 현재 비밀번호를 확인해 탈퇴합니다. 탈퇴는 취소할 수 없습니다. "
+            + "Member 정리는 별도로 처리합니다.",
     tags = "회원탈퇴",
     parameters = @Parameter(
         name = "Authorization",
@@ -41,34 +40,208 @@ import java.lang.annotation.Target;
     responses = {
         @ApiResponse(
             responseCode = "200",
-            description = "Auth 탈퇴 완료. Member 정리는 완료 확인까지 재시도합니다.",
-            headers = @Header(name = "Cache-Control", schema = @Schema(example = "no-store")),
+            description = "Auth 탈퇴 완료",
+            headers = @Header(
+                name = "Cache-Control",
+                schema = @Schema(type = "string", example = "no-store")
+            ),
             content = @Content(
                 mediaType = "application/json",
-                schema = @Schema(implementation = WithdrawalApiDocumentation.WithdrawalSuccess.class)
+                schema = @Schema(implementation = WithdrawalApiDocumentation.WithdrawalSuccess.class),
+                examples = @ExampleObject(
+                    name = "success",
+                    value = """
+                    {
+                      "code": 200,
+                      "data": null
+                    }
+                    """
+                )
             )
         ),
         @ApiResponse(
             responseCode = "400",
-            description = "VALIDATION_FAILED: password 문자열만 허용합니다.",
-            content = @Content(schema = @Schema(implementation = ErrorResponse.class))
+            description = "입력 오류",
+            headers = @Header(
+                name = "Cache-Control",
+                schema = @Schema(type = "string", example = "no-store")
+            ),
+            content = @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = {
+                    @ExampleObject(
+                        name = "fieldValidation",
+                        value = """
+                        {
+                          "code": 400,
+                          "errorCode": "VALIDATION_FAILED",
+                          "message": "입력한 정보를 다시 확인해 주세요.",
+                          "details": [
+                            {
+                              "field": "password",
+                              "message": "현재 비밀번호를 입력해 주세요."
+                            }
+                          ]
+                        }
+                        """
+                    ),
+                    @ExampleObject(
+                        name = "invalidJson",
+                        value = """
+                        {
+                          "code": 400,
+                          "errorCode": "VALIDATION_FAILED",
+                          "message": "입력한 정보를 다시 확인해 주세요."
+                        }
+                        """
+                    )
+                }
+            )
         ),
         @ApiResponse(
             responseCode = "401",
-            description = "AUTHENTICATION_REQUIRED 또는 INVALID_PASSWORD",
-            content = @Content(schema = @Schema(implementation = ErrorResponse.class))
+            description = "인증 또는 비밀번호 오류",
+            headers = @Header(
+                name = "Cache-Control",
+                schema = @Schema(type = "string", example = "no-store")
+            ),
+            content = @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = {
+                    @ExampleObject(
+                        name = "authenticationRequired",
+                        value = """
+                        {
+                          "code": 401,
+                          "errorCode": "AUTHENTICATION_REQUIRED",
+                          "message": "다시 로그인한 후 시도해 주세요."
+                        }
+                        """
+                    ),
+                    @ExampleObject(
+                        name = "invalidPassword",
+                        value = """
+                        {
+                          "code": 401,
+                          "errorCode": "INVALID_PASSWORD",
+                          "message": "현재 비밀번호를 확인해 주세요."
+                        }
+                        """
+                    )
+                }
+            )
         ),
         @ApiResponse(
             responseCode = "409",
-            description = "WITHDRAWAL_NOT_ALLOWED: 로컬 비밀번호가 없는 계정",
-            content = @Content(schema = @Schema(implementation = ErrorResponse.class))
+            description = "비밀번호가 없는 계정",
+            headers = @Header(
+                name = "Cache-Control",
+                schema = @Schema(type = "string", example = "no-store")
+            ),
+            content = @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = @ExampleObject(
+                    name = "socialAccount",
+                    value = """
+                    {
+                      "code": 409,
+                      "errorCode": "WITHDRAWAL_NOT_ALLOWED",
+                      "message": "현재 계정은 비밀번호 확인을 통한 탈퇴를 지원하지 않습니다."
+                    }
+                    """
+                )
+            )
         ),
-        @ApiResponse(responseCode = "413", description = "REQUEST_BODY_TOO_LARGE"),
-        @ApiResponse(responseCode = "415", description = "UNSUPPORTED_MEDIA_TYPE"),
+        @ApiResponse(
+            responseCode = "413",
+            description = "요청 본문 크기 초과",
+            headers = @Header(
+                name = "Cache-Control",
+                schema = @Schema(type = "string", example = "no-store")
+            ),
+            content = @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = @ExampleObject(
+                    name = "bodyTooLarge",
+                    value = """
+                    {
+                      "code": 413,
+                      "errorCode": "REQUEST_BODY_TOO_LARGE",
+                      "message": "요청 내용이 너무 깁니다. 내용을 줄여 다시 시도해 주세요."
+                    }
+                    """
+                )
+            )
+        ),
+        @ApiResponse(
+            responseCode = "415",
+            description = "지원하지 않는 요청 형식",
+            headers = @Header(
+                name = "Cache-Control",
+                schema = @Schema(type = "string", example = "no-store")
+            ),
+            content = @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = @ExampleObject(
+                    name = "unsupportedMediaType",
+                    value = """
+                    {
+                      "code": 415,
+                      "errorCode": "UNSUPPORTED_MEDIA_TYPE",
+                      "message": "요청 형식이 올바르지 않습니다. 다시 시도해 주세요."
+                    }
+                    """
+                )
+            )
+        ),
         @ApiResponse(
             responseCode = "503",
-            description = "SERVICE_UNAVAILABLE: MySQL·Redis 장애. 이미 종료된 세션은 복구하지 않습니다.",
-            content = @Content(schema = @Schema(implementation = ErrorResponse.class))
+            description = "일시적인 처리 장애",
+            headers = @Header(
+                name = "Cache-Control",
+                schema = @Schema(type = "string", example = "no-store")
+            ),
+            content = @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = @ExampleObject(
+                    name = "serviceUnavailable",
+                    value = """
+                    {
+                      "code": 503,
+                      "errorCode": "SERVICE_UNAVAILABLE",
+                      "message": "일시적으로 탈퇴를 처리할 수 없습니다. 잠시 후 다시 시도해 주세요."
+                    }
+                    """
+                )
+            )
+        ),
+        @ApiResponse(
+            responseCode = "500",
+            description = "내부 오류",
+            headers = @Header(
+                name = "Cache-Control",
+                schema = @Schema(type = "string", example = "no-store")
+            ),
+            content = @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = @ExampleObject(
+                    name = "internalServerError",
+                    value = """
+                    {
+                      "code": 500,
+                      "errorCode": "INTERNAL_SERVER_ERROR",
+                      "message": "일시적으로 요청을 처리할 수 없습니다. 잠시 후 다시 시도해 주세요."
+                    }
+                    """
+                )
+            )
         )
     }
 )
