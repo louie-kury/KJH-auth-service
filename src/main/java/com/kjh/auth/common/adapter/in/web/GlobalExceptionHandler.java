@@ -5,6 +5,7 @@ import com.kjh.auth.common.adapter.in.web.dto.FieldError;
 import com.kjh.auth.signup.application.exception.CaregiverSignupException;
 import com.kjh.auth.signup.application.exception.EmailVerificationException;
 import com.kjh.auth.login.application.exception.LoginException;
+import com.kjh.auth.login.application.port.out.SessionStorePort;
 import com.kjh.auth.signup.application.exception.LoginIdLookupUnavailableException;
 import com.kjh.auth.signup.application.exception.NicknameLookupUnavailableException;
 import com.kjh.auth.signup.domain.exception.InvalidBirthDateException;
@@ -50,6 +51,11 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler({LoginIdLookupUnavailableException.class, NicknameLookupUnavailableException.class})
     public ResponseEntity<ErrorResponse> availabilityLookupUnavailable() {
+        return error(EmailVerificationErrorCode.SERVICE_UNAVAILABLE, null, 0);
+    }
+
+    @ExceptionHandler(SessionStorePort.UnavailableException.class)
+    public ResponseEntity<ErrorResponse> sessionUnavailable() {
         return error(EmailVerificationErrorCode.SERVICE_UNAVAILABLE, null, 0);
     }
 

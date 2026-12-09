@@ -2,31 +2,28 @@ package com.kjh.auth.login.application.service;
 
 import com.kjh.auth.login.application.port.out.LoginCredentialCommit;
 import com.kjh.auth.login.application.port.out.LoginCredentialCommit.CommitRequest;
-import com.kjh.auth.login.application.port.out.RefreshTokenStore;
+import com.kjh.auth.login.application.port.out.SessionStorePort;
 import com.kjh.auth.login.application.service.LoginCredentialVerifier.VerifiedCredentials;
 import com.kjh.auth.login.application.service.RefreshTokenGenerator.IssuedToken;
+import java.util.UUID;
 
 public final class LoginFinalization {
     private final LoginCredentialCommit credentials;
-    private final RefreshTokenGenerator tokens;
-    private final RefreshTokenStore tokenStore;
+    private final SessionStorePort sessions;
 
-    public LoginFinalization(LoginCredentialCommit credentials, RefreshTokenGenerator tokens, RefreshTokenStore tokenStore) {
+    public LoginFinalization(LoginCredentialCommit credentials, SessionStorePort sessions) {
         this.credentials = credentials;
-        this.tokens = tokens;
-        this.tokenStore = tokenStore;
+        this.sessions = sessions;
     }
 
-    public IssuedToken complete(VerifiedCredentials verified) {
+    public boolean complete(VerifiedCredentials verified, UUID sessionId, IssuedToken token) {
         try {
             if (!credentials.commit(new CommitRequest(verified.accountId(), verified.accountUuid(),
                     verified.verifiedPasswordHash(), verified.replacementPasswordHash()))) {
                 throw new RejectedException();
             }
-            IssuedToken token = tokens.generate();
-            tokenStore.save(verified.accountUuid(), token.hash(), token.expiresAt());
-            return token;
-        } catch (LoginCredentialCommit.UnavailableException | RefreshTokenStore.UnavailableException exception) {
+            return sessions.create(verified.accountUuid(), sessionId, token.hash(), token.expiresAt());
+        } catch (LoginCredentialCommit.UnavailableException | SessionStorePort.UnavailableException exception) {
             throw new UnavailableException(exception);
         }
     }

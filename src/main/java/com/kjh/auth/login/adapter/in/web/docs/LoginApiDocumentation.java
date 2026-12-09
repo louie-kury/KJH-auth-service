@@ -48,7 +48,11 @@ import java.lang.annotation.Target;
                       "code": 200,
                       "data": {
                         "accessToken": "example-access-token",
-                        "refreshToken": "example-refresh-token"
+                        "refreshToken": "example-refresh-token",
+                        "sessionId": "dd8df758-9b4f-45d1-a2ac-044ed9e563df",
+                        "accessTokenExpiresAt": "2026-12-10T00:00:00Z",
+                        "sessionExpiresAt": "2026-12-16T00:00:00Z",
+                        "replacedPreviousSession": false
                       }
                     }
                     """

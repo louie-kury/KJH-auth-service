@@ -31,7 +31,8 @@ final class LoginWebMapper {
     }
 
     static LoginResponse toResponse(LoginResult result) {
-        return new LoginResponse(result.accessToken(), result.refreshToken());
+        return new LoginResponse(result.accessToken(), result.refreshToken(), result.sessionId(),
+                result.accessTokenExpiresAt(), result.sessionExpiresAt(), result.replacedPreviousSession());
     }
 
     private static String requireString(Map<String, Object> body, String field, String message) {
