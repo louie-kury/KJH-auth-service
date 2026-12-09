@@ -481,3 +481,11 @@ Remove-Item Env:AUTH_RECOVERY_TEST_MYSQL_URL, Env:AUTH_RECOVERY_TEST_MYSQL_USER,
 실제 Brevo 전달과 Gateway·프런트엔드 연동은 이 검사에 포함하지 않는다. 기본 환경에서 조건부 검사가 건너뛰어지는 결과와 실제 저장소를 지정해 실행한 결과를 구분한다.
 
 2026-12-09 격리 MySQL 8.4.13·Redis 8.2.11에서 JDK 17·Gradle Wrapper `--offline --no-daemon clean build`를 실행해 통과했다. 신규 MySQL 11개·Redis 7개 통합 검사 18개 모두 실행·통과했고 건너뜀·실패·오류가 없다. 전체 98개 중 90개 실행·통과, 별도 환경변수가 필요한 기존 세션 Redis 검사 8개 건너뜀, 실패·오류 0이다. 실제 Brevo 전달·Gateway 연동은 실행하지 않았다.
+
+### 빈 아이디·아이디 찾기 OpenAPI 회귀 검사 (#60 추가 리뷰 반영)
+
+`MysqlRecoveryAccountLookupIntegrationTest.emptyLoginIdIsNotRecoverable`는 DB 제약상 허용되는 빈 아이디와 유효한 비밀번호 해시를 넣어 실제 JPA 조회에서 발송 대상이 제외되는지 확인한다. `LoginIdRecoveryOpenApiContractTest`는 기존 로그아웃 계약 검사처럼 임의 로컬 포트의 실제 컨트롤러·전역 오류 처리기·springdoc을 실행하고 복구 유스케이스만 테스트 대역으로 바꾼다.
+
+202·429·503의 실제 JSON·Content-Type·Cache-Control과 생성된 OpenAPI 예시·미디어 타입·헤더를 대조하고, 429 Retry-After와 202 전용 스키마의 정수 상수·필수 data.message·문자열 타입을 검사한다. `.\gradlew.bat test --tests com.kjh.auth.config.LoginIdRecoveryOpenApiContractTest`로 외부 DB·Redis·Brevo 없이 실행한다. MySQL 사례는 위 전용 컨테이너·환경변수를 사용한다.
+
+2026-12-09 수정 전 빈 아이디 MySQL 검사 1개와 OpenAPI 계약 검사 4개의 실패를 재현했다. 수정 후 격리 MySQL 8.4.13·Redis 8.2.11 및 JDK 17에서 `--offline --no-daemon clean build` 통과: 전체 103개 중 95개 실행·통과, 기존 세션 Redis 조건부 검사 8개 건너뜀, 실패·오류 0이다. MySQL 12개·Redis 7개·아이디 찾기 OpenAPI 4개 검사는 모두 실행·통과했다. 테스트 계정·Redis 키가 남지 않은 것을 확인했다. 실제 Brevo 전달·Gateway 연동은 수행하지 않았다.

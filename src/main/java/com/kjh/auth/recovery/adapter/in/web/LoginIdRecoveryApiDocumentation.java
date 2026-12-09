@@ -1,7 +1,6 @@
 package com.kjh.auth.recovery.adapter.in.web;
 
 import com.kjh.auth.common.adapter.in.web.dto.ErrorResponse;
-import com.kjh.auth.common.adapter.in.web.dto.SuccessResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -27,23 +26,87 @@ import java.lang.annotation.Target;
         content = @Content(mediaType = "application/json", schema = @Schema(implementation = EmailRequest.class))
     ),
     responses = {
-        @ApiResponse(responseCode = "202", description = "요청 접수. 메일 전달 성공을 보장하지 않습니다.",
-            content = @Content(mediaType = "application/json", schema = @Schema(implementation = SuccessResponse.class),
-                examples = @ExampleObject(value = "{\"code\":202,\"data\":{\"message\":\"입력한 이메일로 가입된 계정이 있으면 아이디를 보내드립니다.\"}}"))),
-        @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED: 이메일·JSON 형식 오류",
-            content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
-        @ApiResponse(responseCode = "429", description = "RATE_LIMITED: 전체 또는 이메일별 한도 초과",
-            headers = @Header(name = "Retry-After", description = "다시 요청할 때까지 남은 초",
-                schema = @Schema(type = "integer", format = "int64")),
-            content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
-        @ApiResponse(responseCode = "503", description = "SERVICE_UNAVAILABLE: DB·Redis 처리 장애",
-            content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+        @ApiResponse(
+            responseCode = "202",
+            description = "요청 접수. 메일 전달 성공을 보장하지 않습니다.",
+            headers = @Header(name = "Cache-Control", schema = @Schema(type = "string", example = "no-store")),
+            content = @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = LoginIdRecoveryApiDocumentation.Accepted.class),
+                examples = @ExampleObject(
+                    name = "response",
+                    value = """
+                    {
+                      "code": 202,
+                      "data": {"message": "입력한 이메일로 가입된 계정이 있으면 아이디를 보내드립니다."}
+                    }
+                    """
+                )
+            )
+        ),
+        @ApiResponse(
+            responseCode = "400",
+            description = "VALIDATION_FAILED: 이메일·JSON 형식 오류",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))
+        ),
+        @ApiResponse(
+            responseCode = "429",
+            description = "RATE_LIMITED: 전체 또는 이메일별 한도 초과",
+            headers = {
+                @Header(name = "Cache-Control", schema = @Schema(type = "string", example = "no-store")),
+                @Header(name = "Retry-After", description = "다시 요청할 때까지 남은 초",
+                    schema = @Schema(type = "integer", format = "int64", example = "60"))
+            },
+            content = @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = @ExampleObject(
+                    name = "response",
+                    value = """
+                    {
+                      "code": 429,
+                      "errorCode": "RATE_LIMITED",
+                      "message": "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요."
+                    }
+                    """
+                )
+            )
+        ),
+        @ApiResponse(
+            responseCode = "503",
+            description = "SERVICE_UNAVAILABLE: DB·Redis 처리 장애",
+            headers = @Header(name = "Cache-Control", schema = @Schema(type = "string", example = "no-store")),
+            content = @Content(
+                mediaType = "application/json",
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = @ExampleObject(
+                    name = "response",
+                    value = """
+                    {
+                      "code": 503,
+                      "errorCode": "SERVICE_UNAVAILABLE",
+                      "message": "일시적으로 요청을 처리할 수 없습니다. 잠시 후 다시 시도해 주세요."
+                    }
+                    """
+                )
+            )
+        ),
         @ApiResponse(responseCode = "413", ref = "#/components/responses/RequestBodyTooLarge"),
         @ApiResponse(responseCode = "415", ref = "#/components/responses/UnsupportedMediaType"),
         @ApiResponse(responseCode = "500", ref = "#/components/responses/InternalServerError")
     }
 )
-public @interface LoginIdRecoveryApiDocumentation {}
+public @interface LoginIdRecoveryApiDocumentation {
+    @Schema(name = "LoginIdRecoveryAccepted", requiredProperties = {"code", "data"})
+    record Accepted(
+            @Schema(description = "요청 접수 HTTP 상태 코드", example = "202", _const = "202") int code,
+            AcceptedData data) {}
+
+    @Schema(name = "LoginIdRecoveryAcceptedData", requiredProperties = "message")
+    record AcceptedData(
+            @Schema(description = "가입 여부와 관계없이 표시할 안내",
+                    example = "입력한 이메일로 가입된 계정이 있으면 아이디를 보내드립니다.") String message) {}
+}
 
 record EmailRequest(@Schema(description = "가입 이메일", example = "guardian@example.com",
         requiredMode = Schema.RequiredMode.REQUIRED) String email) {}

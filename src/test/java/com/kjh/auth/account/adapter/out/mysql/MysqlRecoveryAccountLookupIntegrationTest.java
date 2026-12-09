@@ -106,6 +106,14 @@ class MysqlRecoveryAccountLookupIntegrationTest {
     }
 
     @Test
+    void emptyLoginIdIsNotRecoverable() {
+        AccountEntity account = account("ACTIVE", "COMPLETED");
+        entityManager.persist(new LoginCredentialEntity(account, "", "test-only-password-hash"));
+        flush();
+        assertEquals(Optional.empty(), lookup.findLoginId(email));
+    }
+
+    @Test
     void accountWithoutLocalCredentialIsNotRecoverable() {
         account("ACTIVE", "COMPLETED");
         flush();

@@ -918,3 +918,7 @@ Auth 세션 식별·확인·로그아웃은 구현했다. 갱신·Rotation과 Ga
 - 오류: 입력·JSON 오류 `400 VALIDATION_FAILED`, 본문 초과 `413 REQUEST_BODY_TOO_LARGE`, 미지원 미디어 타입 `415 UNSUPPORTED_MEDIA_TYPE`, 전체·이메일별 제한 `429 RATE_LIMITED`와 `Retry-After`, DB·Redis 장애 또는 Redis 결과 부재 `503 SERVICE_UNAVAILABLE`. 제한·저장소 장애 시 발송하지 않는다.
 - Brevo에 동기로 한 번 요청하며 자동 재시도하지 않는다. 발송 실패는 개인정보 없는 내부 경고를 남기고 동일한 202를 유지한다. 비동기 큐·IP 제한·응답 시간 균일화는 구현하지 않아 응답 시간으로 가입 여부를 추측할 가능성이 남는다. 전체 한도를 소진하면 정상 사용자도 제한될 수 있다.
 - 프런트엔드·Gateway 라우팅과 공개 경로 등록은 별도 작업이다.
+
+### 아이디 찾기 응답 명세 정합성 (#60 리뷰 반영)
+
+복구 조회는 비밀번호 해시뿐 아니라 빈 로그인 아이디도 제외한다. OpenAPI의 전용 `LoginIdRecoveryAccepted`는 정수 상수 `code: 202`와 필수 `data`를 정의하고, `LoginIdRecoveryAcceptedData`의 `message`는 필수 문자열이다. 실제 응답 생성과 공용 `SuccessResponse`는 유지한다. 202·429·503은 `application/json`과 `Cache-Control: no-store`를 명시하며, 429는 정수 초 단위 `Retry-After`도 문서화한다.

@@ -15,6 +15,7 @@ public interface LoginCredentialRepository extends JpaRepository<LoginCredential
             select credential.loginId from LoginCredentialEntity credential join credential.account account
             where account.email = :email and account.status = 'ACTIVE' and account.deletedAt is null
                 and credential.passwordHash is not null and credential.passwordHash <> ''
+                and credential.loginId <> ''
             """)
     Optional<String> findRecoverableLoginId(@Param("email") String email);
 
