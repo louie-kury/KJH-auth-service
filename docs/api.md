@@ -387,7 +387,7 @@ Auth는 `AUTH_MEMBER_GATEWAY_URL`의 Gateway origin으로 호출한다. 기본�
 | 로그인 | `POST /api/auth/login`, JSON 문자열 `loginId`·`password`. `AUTH_LOGIN_JWT_ENABLED=true`와 JWT 키 설정이 필요하다. |
 | 응답 | 성공 200, `Cache-Control: no-store`, `data.accessToken`·`data.refreshToken`. 두 토큰은 BFF 서버에서 보관하며 브라우저에 반환하지 않는다. |
 | 서명·키 선택 | RS256, JWT 헤더 `kid`로 신뢰한 JWKS의 공개 RSA 키를 선택한다. |
-| 클레임 | `iss`는 합의한 HTTPS issuer, `aud`는 합의한 audience를 담은 배열, `sub`는 `account.uuid` 문자열, `iat`·`exp`는 발급·만료 시각이다. `exp - iat`는 900초다. |
+| 클레임 | `iss`는 합의한 HTTPS issuer, `aud`는 합의한 audience를 담은 배열, `sub`는 `account.uuid` 문자열, `iat`·`exp`는 발급·만료 시각이다. `exp - iat`는 현재 테스트용으로 86400초(24시간)다. 배포 목표는 900초(15분)이며 배포 전에 발급 수명을 변경한다. Gateway는 고정 수명을 가정하지 않고 JWT의 `exp`를 검증한다. |
 | 내부 JWKS | `GET /.well-known/jwks.json`, 로그인 기능 활성화 시 표준 `keys` 객체와 공개키만 반환한다. 내부 Compose 주소 후보는 `http://auth-service:8080/.well-known/jwks.json`이며 실제 네트워크에서 연결 가능 여부를 확인한다. |
 | 경로 공개 범위 | 로그인은 자격 증명으로 인증하며 출처·IP 조건은 [로그인 호출 계약](#로그인-ip-전달)을 따른다. 내부 JWKS 조회는 사용자 Access Token 없이 제공되며 Gateway 외부 라우트 추가를 의미하지 않는다. |
 | 실패 | 잘못된 자격 증명 401, 저장소·서명 실패 503. 상세 입력 오류와 응답은 아래 로그인 계약을 따른다. |

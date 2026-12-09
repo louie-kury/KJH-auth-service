@@ -60,4 +60,4 @@ GitHub Environment `dev`와 `prod`에 Secret `AUTH_SESSION_INTERNAL_KEY`를 각�
 
 키 교체는 새 값을 현재 키, 직전 값을 이전 키로 설정하고 Gateway를 새 값으로 전환한 뒤 이전 값을 제거한다. Gateway가 외부 내부 키 헤더를 제거하고 자체 `X-Auth-Internal-Key`를 주입하는 연동과 TLS·네트워크 제한은 별도 적용이 필요하다. 이 저장소에서 Gateway 설정이나 GitHub Secrets 값을 생성·등록하지 않는다.
 
-내 PC PowerShell에서는 `.\deploy\test-dev-preflight.ps1`, Bash에서는 `bash deploy/test-prod-cleanup.sh`로 실제 워크플로 본문을 모의 호출로 검증한다. 각각 13개·17개 검사이며 개발 검사도 CI에 포함한다. 실제 배포·Secrets·Gateway 연동을 검증하는 명령은 아니다.
+내 PC PowerShell에서는 `.\deploy\test-dev-preflight.ps1`, Bash에서는 `bash deploy/test-prod-cleanup.sh`로 실제 워크플로 본문을 모의 호출로 검증한다. 각각 13개·21개 검사이며 개발 검사도 CI에 포함한다. 운영 검사는 Docker Compose와 Node.js로 실제 환경 파일 해석과 현재·이전 키, 여러 줄 PEM·JWKS의 보존을 확인한다. 실제 배포·Secrets·Gateway 연동을 검증하는 명령은 아니다.

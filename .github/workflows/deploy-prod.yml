@@ -100,8 +100,10 @@ jobs:
           for name in $names; do
             value="${!name-}"
             if [[ -n "$value" ]]; then
-              value="${value//\'/\\\'}"
-              printf "%s='%s'\n" "$name" "$value" >> "$work/actions.env"
+              value="${value//\\/\\\\}"
+              value="${value//\"/\\\"}"
+              value="${value//\$/\$\$}"
+              printf '%s="%s"\n' "$name" "$value" >> "$work/actions.env"
             fi
           done
           remote=$("${ssh_base[@]}" "$EC2_USER@$EC2_HOST" mktemp -d)
