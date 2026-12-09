@@ -410,3 +410,20 @@ Auth #40 작업 코드, Member `29344e1`, Gateway 로컬 `a02a698` 작업트리�
 - 관련 웹·서비스·Redis 어댑터·OpenAPI 검사 36개가 실행·통과했다. 정상·잘못된 본문 모두 전체 한도·장애 처리가 본문 검사와 이메일 조회보다 먼저 적용됨을 확인했다.
 - 격리 MySQL 8.4.13·Redis 8.2.11에서 이메일 인증 통합 12개·가입 통합 13개, 총 25개가 건너뜀·실패 없이 통과했다. 서로 다른 미발급 이메일로 전체 한도까지 요청한 뒤 다음 요청이 DB 조회·이메일별 키 생성 없이 차단되고, 전체 키의 항목 수가 600 이하·TTL이 60초 이하이며 만료 후 요청을 다시 처리함을 검증했다. 이메일별 실패·코드·증명 회귀 검사도 유지했다. 전용 컨테이너 두 개는 종료 후 정리했다.
 - 최종 `.\gradlew.bat clean build` 통과: 285개 중 240개 실행·통과, 외부 저장소 조건부 검사 45개 건너뜀, 실패·오류 0이다. 이메일·가입 통합 25개는 위 별도 실행 결과와 구분한다. 배포 서버·실제 Gateway·Member·Brevo 연동과 나머지 조건부 저장소·로그인 검사는 실행하지 않았다.
+
+## 세션·로그아웃 검사 (#56)
+
+내 PC에서 JDK 17·Gradle Wrapper로 실행한다. `LoginSessionTest`는 서명·자격 증명 재확인·Redis 실패 시 토큰 미반환과 세션 ID·만료 응답을 검증한다. `RsaJwtSessionTest`는 실제 RS256 서명과 sub·sid·exp를 확인한다. `SessionControllerTest`는 호출 키·교체·중복 헤더·경로 변형·본문 제한·토큰 형식·UUID·오류 및 no-store를 확인한다. `SessionConfigurationTest`는 기능 활성화와 전용 키 누락 시 시작 거부를 확인한다.
+
+`RedisSessionStoreAdapterTest`는 `AUTH_SESSION_TEST_REDIS_URI`를 명시한 경우에만 실행한다. 반드시 전용 테스트 Redis를 지정한다. 기존 데이터의 전체 삭제는 하지 않지만 테스트용 세션 키를 생성한다. 로그인·교체·로그아웃·TTL·충돌·부재·만료·8개 동시 로그인·이전 로그아웃과 새 로그인 경합·저장소 장애를 실제 Redis에서 검증한다.
+
+내 PC PowerShell에서 전용 Redis를 준비한 뒤 실행한다.
+
+```powershell
+$env:AUTH_SESSION_TEST_REDIS_URI = 'redis://127.0.0.1:<테스트포트>'
+.\gradlew.bat clean build --no-daemon
+```
+
+기본 CI에서는 위 환경변수가 없으면 Redis 검사만 건너뛴다. 테스트용 Access Token 수명은 현재 24시간이며 로그아웃은 그 수명에 의존하지 않는다. Gateway·BFF·실제 배포 환경과 MySQL 연동은 이 검사 범위에 포함하지 않는다.
+
+2026-12-09 내 PC의 격리 Redis 8.2.11에서 `clean build`를 실행했다. 39개 실행·통과, 건너뜀·실패·오류 0이다. 검증 후 전용 컨테이너를 정리했다. 기존 테스트 파일과 의존성이 제거된 최신 dev를 기준으로 이번 검사만 추가했으며, 과거 문서의 전체 테스트 수와 구분한다.
