@@ -435,3 +435,11 @@ $env:AUTH_SESSION_TEST_REDIS_URI = 'redis://127.0.0.1:<테스트포트>'
 ### #57 재리뷰: 환경 파일 특수문자 보존
 
 운영 워크플로는 백슬래시·큰따옴표·달러 기호를 이스케이프한 큰따옴표 값으로 환경 파일을 작성한다. 운영 회귀 검사 21개에서 실제 Docker Compose 파서로 생성된 파일을 읽고 키를 비교한다. 현재·이전 키의 끝 백슬래시, 허용 ASCII 전체, 변수 확장처럼 보이는 문자열을 검증한다. 기본값과 끝 백슬래시 두 사례는 실제 컨테이너 환경 모델과 여러 줄 합성 PEM·JWKS도 비교한다. 개발 회귀 검사 13개도 유지하며 실제 배포와 Secrets 접근은 수행하지 않는다.
+
+## 아이디 찾기 검사 (#60)
+
+`LoginIdRecoveryServiceTest`와 `LoginIdRecoveryControllerTest`는 가짜 계정 조회·메일 발송·요청 제한으로 정규화, 미등록·대상 외 계정의 미발송, 발송 실패의 동일 응답, 요청 제한의 선적용, Retry-After, 입력·본문 경계와 저장소 장애를 확인한다. `BrevoLoginIdEmailSenderTest`는 모의 HTTP 서버로 수신자·평문 아이디 안내·발송 접수 확인과 외부 오류 변환을 검증한다. `RedisRecoveryRequestLimiterTest`와 `MysqlRecoveryAccountLookupTest`는 모의 저장소로 전용 키·한도 전달과 장애 시 차단·예외 원인 보존을 검증한다.
+
+JDK 17에서 `.\gradlew.bat test --tests com.kjh.auth.recovery.* --tests com.kjh.auth.account.adapter.out.mysql.MysqlRecoveryAccountLookupTest`로 실행한다. 이 검사에는 실제 MySQL 쿼리·계정 상태 필터, Redis Lua 실행·시간 경계·동시 요청, 실제 Brevo 전달·Gateway 공개 경로 검증을 포함하지 않는다. 모의 테스트를 실제 저장소 통합 검증으로 해석하지 않는다.
+
+2026-12-09 JDK 17·Gradle Wrapper에서 `--offline --no-daemon clean build`와 테스트 경고 정리 후 `--offline --no-daemon build`를 실행해 통과했다. 전체 70개 중 62개 실행·통과, 기존 외부 Redis 조건부 검사 8개 건너뜀, 실패·오류 0이다. 이번 아이디 찾기 신규 검사 31개는 모두 실행·통과했다. 실제 MySQL·Redis·Brevo·Gateway 통합 검증은 수행하지 않았다.
