@@ -20,7 +20,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.transaction.PlatformTransactionManager;
 
 @Configuration(proxyBeanMethods = false)
-@ConditionalOnProperty(name = "auth.login.jwt.enabled", havingValue = "true")
 class WithdrawalConfig {
     @Bean
     WithdrawalStorePort withdrawalStore(AccountRepository accounts, LoginCredentialRepository credentials,
@@ -29,6 +28,7 @@ class WithdrawalConfig {
     }
 
     @Bean
+    @ConditionalOnProperty(name = "auth.login.jwt.enabled", havingValue = "true")
     WithdrawalService withdrawalService(JwtPublicKeys keys, @Value("${auth.login.jwt.issuer}") String issuer,
             @Value("${auth.login.jwt.audience}") String audience,
             WithdrawalStorePort accounts, SessionStorePort sessions) {
