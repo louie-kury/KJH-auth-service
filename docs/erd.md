@@ -2,7 +2,7 @@
 
 [데이터 설계](database.md)
 
-현재 V1·V2에 적용된 테이블은 `account`, `login_credential`, `user_profile`이다. 나머지는 설계 대상이다.
+현재 V1~V4에 적용된 테이블은 `account`, `login_credential`, `user_profile`이다. 나머지는 설계 대상이다.
 
 ## 테이블 구조
 
@@ -106,6 +106,8 @@ erDiagram
 | `address` | `VARCHAR(255)` | NOT NULL | — | — |
 | `email` | `VARCHAR(254)` | NOT NULL | — | — |
 | `terms_agreed` | `TINYINT(1)` | NOT NULL | — | — |
+| `profile_setup_status` | `VARCHAR(20)` | NOT NULL | `COMPLETED` | V3 |
+| `withdrawal_cleanup_pending` | `TINYINT(1)` | NOT NULL | `0` | V4, Member 탈퇴 정리 대기 |
 | `created_at` | `DATETIME` | NOT NULL | — | — |
 | `updated_at` | `DATETIME` | NOT NULL | — | — |
 | `deleted_at` | `DATETIME` | NULL | `NULL` | — |
@@ -119,6 +121,8 @@ erDiagram
 | `uk_account_email` | UNIQUE | `email` |
 | `idx_account_status_created` | INDEX | `status`, `created_at` |
 | `idx_account_phone` | INDEX | `phone_number` |
+| `idx_account_profile_setup` | INDEX | `profile_setup_status`, `id` |
+| `idx_account_withdrawal_cleanup` | INDEX | `withdrawal_cleanup_pending`, `status`, `id` |
 
 **외래키**
 
@@ -285,6 +289,8 @@ identity 트랜잭셔널 아웃박스
 
 #### `svc_identity.user_profile`
 
+V3 이후 닉네임 유일성은 Member가 담당한다. Auth는 초기 닉네임을 보관하며 탈퇴 시 탈퇴한 회원으로 치환한다.
+
 닉네임과 사용자 유형
 
 | 컬럼 | 타입 | NULL | 기본값 | 속성 / 주석 |
@@ -302,7 +308,6 @@ identity 트랜잭셔널 아웃박스
 | --- | --- | --- |
 | `PRIMARY` | PRIMARY KEY | `id` |
 | `uk_profile_account` | UNIQUE | `account_id` |
-| `uk_profile_nickname` | UNIQUE | `nickname` |
 | `idx_profile_type` | INDEX | `user_type`, `nickname` |
 
 **외래키**

@@ -23,7 +23,7 @@
 - 본문의 `code`는 실제 HTTP 상태와 일치한다. 프런트엔드의 오류 분기는 `errorCode`를 사용한다.
 - 필드별 유효성 오류는 `VALIDATION_FAILED`로 반환하고 오류가 한 개여도 `details` 배열에 `field`와 `message`를 포함한다. 식별 가능한 모든 필드 오류를 수집한다.
 - 비즈니스 오류와 필드를 식별할 수 없는 잘못된 JSON에는 `details`를 생략한다.
-- 두 API에서 기존·탈퇴 계정의 이메일은 `409 EMAIL_ALREADY_EXISTS`로 거부한다. `message`는 `이미 사용 중인 이메일입니다. 다른 이메일을 입력해 주세요.`이며 `details`는 생략한다.
+- 두 API에서 현재 account.email에 등록된 이메일은 `409 EMAIL_ALREADY_EXISTS`로 거부한다. `message`는 `이미 사용 중인 이메일입니다. 다른 이메일을 입력해 주세요.`이며 `details`는 생략한다.
 - `rejectedValue`는 기본 생략한다. 비밀번호·인증번호·가입 증명값 등 민감한 입력은 포함하지 않는다. 내부 예외나 DB 오류를 응답에 노출하지 않는다.
 
 ### 이메일 인증번호 발송
@@ -67,7 +67,7 @@ Content-Type: application/json
 | --------- | --------------------------- | ------------------------------------------------------ |
 | `400`     | `VALIDATION_FAILED`         | 이메일 누락·타입·형식 오류, 잘못된 JSON                |
 | `413`     | `REQUEST_BODY_TOO_LARGE`    | 공통 요청 본문 한도 초과                               |
-| `409`     | `EMAIL_ALREADY_EXISTS`      | 기존·탈퇴 계정에 등록된 이메일                         |
+| `409`     | `EMAIL_ALREADY_EXISTS`      | 현재 account.email에 등록된 이메일                         |
 | `429`     | `EMAIL_RESEND_COOLDOWN`     | 같은 이메일의 발송 예약·재발송 간격 60초 제한          |
 | `429`     | `EMAIL_SEND_LIMIT_EXCEEDED` | 같은 이메일로 최근 1시간 발송 5회 도달                 |
 | `429`     | `RATE_LIMITED`              | 서비스 전체 발송 한도 초과                          |
@@ -166,7 +166,7 @@ Cache-Control: no-store
 | `400`     | `VERIFICATION_CODE_MISMATCH`    | 활성 인증번호와 제출한 번호가 불일치                                      |
 | `400`     | `VERIFICATION_CODE_UNAVAILABLE` | 사용 가능한 코드 없음. 미발급·만료·이미 소비·실패 한도에 따른 무효화 포함 |
 | `413`     | `REQUEST_BODY_TOO_LARGE`        | 공통 요청 본문 한도 초과                                                  |
-| `409`     | `EMAIL_ALREADY_EXISTS`          | 기존·탈퇴 계정에 등록된 이메일. 인증번호 발송 후 가입된 경우 포함         |
+| `409`     | `EMAIL_ALREADY_EXISTS`          | 현재 account.email에 등록된 이메일. 인증번호 발송 후 가입된 경우 포함         |
 | `429`     | `RATE_LIMITED`                  | 서비스 전체 검증 요청 또는 이메일별 검증 실패 한도 초과                          |
 | `503`     | `SERVICE_UNAVAILABLE`           | MySQL 이메일 조회 또는 Redis 처리 실패                                    |
 
@@ -948,3 +948,38 @@ Auth 세션 식별·확인·로그아웃은 구현했다. 갱신·Rotation과 Ga
 계정과 자격 증명을 잠가 활성·미탈퇴·아이디·이메일·로컬 비밀번호를 재확인한다. 기존 세션을 종료한 뒤 새 Argon2id 해시를 MySQL에 커밋한다. 세션 종료 실패는 비밀번호 변경을 롤백한다. DB 커밋 실패 시 기존 비밀번호를 유지하지만 이미 종료한 세션은 복구하지 않는다. 로그인은 재해시 커밋 이후 계정·자격 증명을 다시 잠가 현재 해시를 확인하고, 같은 잠금을 유지한 채 Redis 세션을 교체한다. 재설정과 새 비밀번호 로그인이 완료된 뒤 재개한 이전 요청은 정상 세션을 대체하기 전에 거부된다.
 
 성공 응답은 HTTP 200 `{"code":200,"data":{"message":"비밀번호가 재설정되었습니다. 다시 로그인해 주세요."}}`이며 자동 로그인하지 않는다. 전체 변경 요청은 파싱 전 최근 1분 600회로 제한하고 초과 시 429 `RATE_LIMITED`·`Retry-After`를 반환한다. 성공·처리 오류에는 `Cache-Control: no-store`를 적용한다. JWT 비활성으로 세션 저장소가 없는 모드에서는 503으로 변경을 거부한다.
+
+## 회원탈퇴 (#64, AUTH-011)
+
+POST /api/auth/withdrawal (Gateway 외부 경로 /auth-service/api/auth/withdrawal)
+
+Authorization: Bearer <Access JWT>와 Content-Type: application/json을 보낸다. 본문은 password 문자열 하나만 허용한다. 본문 accountId·신원 헤더로 대상을 선택하지 않으며 JWT의 검증된 sub·sid로 결정한다. JWT 비활성 모드는 404다. 모든 응답은 Cache-Control: no-store다. 본문 크기 상한은 16 KiB, 비밀번호 상한은 UTF-16 512단위이며 공백을 제거하지 않고 NFC 정규화 후 현재 해시와 비교한다.
+
+요청 예시:
+
+~~~json
+{"password":"현재 비밀번호"}
+~~~
+
+| HTTP | errorCode | 의미 |
+| --- | --- | --- |
+| 200 | 없음 | Auth 탈퇴·익명화·세션 종료 커밋 완료. 응답은 {"code":200,"data":null} |
+| 400 | VALIDATION_FAILED | JSON 오류, password 누락·타입 오류, 추가 필드 |
+| 401 | AUTHENTICATION_REQUIRED | JWT 누락·중복 헤더·서명/클레임 오류, 비활성 세션, 정지·이미 탈퇴한 계정 |
+| 401 | INVALID_PASSWORD | 비밀번호 불일치·빈 문자열·상한 초과 |
+| 409 | WITHDRAWAL_NOT_ALLOWED | 로컬 비밀번호가 없는 소셜 전용 계정 |
+| 413 | REQUEST_BODY_TOO_LARGE | 16 KiB 초과 |
+| 415 | UNSUPPORTED_MEDIA_TYPE | application/json이 아닌 본문 |
+| 503 | SERVICE_UNAVAILABLE | 계정·세션 저장소 장애 또는 DB 커밋 실패 |
+
+탈퇴는 취소·복구하지 않는다. 로그인과 같은 계정 잠금 안에서 현재 비밀번호와 활성 세션을 재확인하고 기존 세션 전체를 종료한 뒤 익명화를 커밋한다. Redis 실패는 DB를 롤백한다. DB 커밋 실패 시 원본 DB는 보존하지만 이미 종료한 세션은 복구하지 않는다. 중복·동시 요청 중 최초 요청만 성공하며 후속 요청은 401이다. 성공 응답 유실 후 재요청도 401이므로 클라이언트는 이를 실패한 탈퇴의 증거로 해석하지 않는다.
+
+200은 Auth 완료만 의미한다. Member 정리 대기 상태는 같은 트랜잭션에 저장하며 Member의 204를 확인할 때까지 재시도한다. Member가 없거나 202·404·5xx·시간 초과이면 대기 상태를 유지한다. Member 비노출·관계 정리 완료를 Auth 200으로 판단하지 않는다.
+
+### Member 정리 내부 계약 제안 (Member #27 구현 전)
+
+Auth는 설정된 Gateway origin에 DELETE /member-service/api/internal/profiles/{계정 UUID}를 전송한다. 기존 전용 X-Auth-Service-Key와 HTTPS·명시적으로 허용한 내부 HTTP 설정, 1초 연결·2초 읽기 제한을 재사용한다. 리다이렉트를 따르지 않는다. 요청 본문은 없다.
+
+Member는 신뢰된 Auth만 허용하고 UUID 단위 정리·비노출·개인정보 제거·양방향 관계 정리를 커밋한 뒤 204를 반환해야 한다. 이미 정리되었거나 원래 프로필이 없는 계정도 탈퇴 tombstone을 유지한 뒤 204를 반환해야 한다. 이후 같은 UUID로 프로필 생성·수정·관계 생성이 불가능해야 하며, 중복 요청·응답 유실·다중 Auth 인스턴스에도 같은 결과를 보장해야 한다. 202는 접수만 뜻하며 완료 확인으로 사용하지 않는다. 404도 완료로 간주하지 않는다. 새 UUID 재가입에는 영향을 주지 않는다.
+
+이 경로·204 의미·인증·tombstone 계약은 Auth 측 구현과 테스트에 반영한 제안이다. 실제 Member #27 및 Gateway의 내부 경로·인증 연동을 완료하기 전에는 end-to-end 완료를 선언하지 않는다.

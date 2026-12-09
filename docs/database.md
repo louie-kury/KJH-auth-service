@@ -17,7 +17,7 @@ MySQL 8.4.13을 사용한다. Auth Service는 로그인 정보를 관리하고 M
 - 공개 식별자는 하이픈을 포함한 36자 UUID 문자열이며 Access JWT의 `sub`는 `account.uuid`다. Gateway의 전달 필드와 대상 서비스의 신뢰 조건은 [아키텍처](architecture.md#구조-결정에-필요한-입력)를 따른다.
 - 공통 사용자 유형 값은 `CAREGIVER`, `VETERINARIAN`이다. 보호자 가입 시 `CAREGIVER`를 부여한다.
 - 계정 상태 값은 `PENDING`, `ACTIVE`, `WITHDRAWN`, `SUSPENDED`다. 성별 값은 `MALE`, `FEMALE`, `UNKNOWN`이다.
-- 애플리케이션은 [이메일 정규화 기준](security.md#보호자-가입용-이메일-인증)을 따른다. `account.email`은 `VARCHAR(254) NOT NULL`, `utf8mb4_0900_ai_ci`와 `uk_account_email` 고유 제약을 사용한다. 탈퇴한 계정의 이메일은 재가입에 사용할 수 없다. 탈퇴 후 아이디 재사용 허용 여부는 미결정이다.
+- 애플리케이션은 [이메일 정규화 기준](security.md#보호자-가입용-이메일-인증)을 따른다. `account.email`은 `VARCHAR(254) NOT NULL`, `utf8mb4_0900_ai_ci`와 `uk_account_email` 고유 제약을 사용한다. 탈퇴 시 이메일·아이디를 UUID 기반 대체값으로 바꾸므로 원래 값은 재가입에 사용할 수 있다(#64).
 
 ## Flyway 운영
 
@@ -31,7 +31,7 @@ MySQL 스키마 변경은 Flyway로 관리한다. V1은 `svc_identity`에 보호
 
 ## 가입 이메일 인증 저장 경계 (AUTH-006)
 
-- 발송 예약 전과 인증번호 검증·소비 전에 `account.email`을 계정 상태 조건 없이 조회한다. 정규화한 이메일을 이메일 고유 제약과 같은 비교 기준으로 확인하며, 기존·탈퇴 계정이면 발송과 증명값 발급을 거부한다. MySQL 조회 실패 시에도 거부한다.
+- 발송 예약 전과 인증번호 검증·소비 전에 `account.email`을 계정 상태 조건 없이 조회한다. 정규화한 이메일을 이메일 고유 제약과 같은 비교 기준으로 확인하며, 현재 account.email에 등록되어 있으면 발송과 증명값 발급을 거부한다. 익명화로 해제한 원래 이메일은 재인증할 수 있다. MySQL 조회 실패 시에도 거부한다.
 - MySQL 이메일 조회와 이후 Redis 처리는 하나의 원자적 작업으로 묶지 않는다. 조회 이후의 동시 가입 충돌은 최종 가입의 `uk_account_email` 고유 제약으로 보호한다.
 - 발송 예약과 발송 한도 반영, 코드 활성화와 이전 코드 폐기, 코드 비교와 시도 횟수 갱신 또는 성공 시 소비를 각각 Redis의 원자적 작업으로 처리한다. 유효기간과 한도는 [보안 정책](security.md#보호자-가입용-이메일-인증)을 따른다.
 - 스크립트가 코드와 이메일·IP·서비스 전체 제한 키를 함께 갱신할 수 있도록 AUTH-006의 Redis 쓰기는 단일 주 노드에서 처리한다.
@@ -175,3 +175,25 @@ Redis의 원자성은 해당 Redis에서 연산이 끼어들지 않도록 하는
 MySQL은 독립 트랜잭션에서 account → login_credential 순서로 비관적 잠금을 잡고 계정·아이디·이메일·활성·미탈퇴·로컬 자격 증명을 재확인한다. 로그인과 같은 잠금 순서를 사용한다. 기존 Auth 세션을 종료한 뒤 비밀번호를 갱신·커밋한다. Redis 종료 실패는 MySQL 변경을 롤백한다. MySQL 커밋 실패 시 이미 수행한 세션 종료는 보존한다.
 
 로그인은 기존 재해시 커밋을 유지한다. 이후 독립 트랜잭션에서 account → login_credential 순서로 다시 잠가 현재 해시를 확인하고, 잠금을 유지한 채 Redis 세션을 교체한 뒤 트랜잭션을 마친다. 재설정도 같은 잠금을 사용하므로 이전 자격 증명 요청은 새 비밀번호로 만든 정상 세션을 대체하기 전에 거부된다. Redis 장애가 발생해도 먼저 커밋한 재해시는 유지한다. 세션 생성 후 DB 커밋이 실패하면 해당 세션을 로그아웃하고 토큰을 반환하지 않으며, 정리 실패는 원래 오류의 suppressed 예외로 보존한다. 스키마·마이그레이션은 추가하지 않는다.
+
+## 회원탈퇴 저장 경계 (#64)
+
+V4__add_account_withdrawal.sql은 account.withdrawal_cleanup_pending(기본값 0)과 (withdrawal_cleanup_pending, status, id) 인덱스를 추가한다. V3에서 이미 Auth의 닉네임 UNIQUE를 제거했으므로 user_profile 스키마는 변경하지 않는다. V4는 기존 행을 탈퇴시키거나 삭제하지 않는다. 코드 롤백 시 추가 열을 남겨 대기 작업을 보존한다. 탈퇴 데이터는 복구하지 않는다.
+
+독립 트랜잭션에서 account → login_credential 순서로 비관적 잠금을 잡는다. 활성 계정·활성 세션·현재 비밀번호를 재확인한 뒤 Redis 세션 전체를 종료하고 다음 값을 함께 커밋한다. 행의 id·uuid·연결 키·user_type·gender·birth_date는 유지한다.
+
+| 대상 | 탈퇴 후 값 |
+| --- | --- |
+| account.status / deleted_at | WITHDRAWN / UTC 탈퇴 시각 |
+| account.email | deleted_<계정 UUID>@deleted.invalid |
+| account.name / phone_number | 탈퇴한 회원 / 빈 문자열 |
+| account.address | 인식한 시·군·구, 인식 불가 시 빈 문자열 |
+| login_credential.login_id / password_hash | deleted_<계정 UUID> / NULL |
+| user_profile.nickname | 탈퇴한 회원 |
+| account.withdrawal_cleanup_pending | 1, Member 204 확인 후 별도 트랜잭션에서 0 |
+
+Redis 실패는 DB 트랜잭션을 롤백한다. DB 커밋 실패 시 DB 원본은 유지하지만 이미 종료한 세션은 복구하지 않는다. 대체 이메일·아이디 충돌도 같은 실패 정책을 따른다. MySQL DDL은 원자적 다중 명령 트랜잭션이 아니므로 V4 부분 적용 시 실제 열·인덱스 상태를 확인한 뒤 복구한다.
+
+Member 정리 대기 플래그는 탈퇴와 같은 커밋에 기록하는 영속 작업이다. 작업자는 30초 기본 간격으로 상한 ID를 고정해 100개씩 순회하고, 한 순회 종료 후 실패 항목을 다시 읽는다. 신규 탈퇴가 계속 들어와도 기존 실패 작업의 다음 순회가 끝없이 밀리지 않는다. 재시작 시 커서는 0부터 시작하며 미완료 플래그를 다시 읽는다. 여러 인스턴스의 중복 호출·응답 유실은 Member의 UUID 단위 멱등 DELETE로 처리한다. 204 후 DB 확인 저장 실패도 다시 요청한다. 실패 중에는 1을 유지하고 경고를 기록하며 Auth 탈퇴를 되돌리지 않는다.
+
+대기 상태는 account의 WITHDRAWN·withdrawal_cleanup_pending = 1 조건으로 확인한다. 완료는 pending = 0으로 확인한다. 새 UUID 재가입에는 대기 상태나 이전 Member 데이터를 연결하지 않는다. 성별·생년월일·축약 지역은 무기한 보관하며 탈퇴 시각 기준 연령대를 계산할 수 있다.

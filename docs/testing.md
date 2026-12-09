@@ -505,3 +505,14 @@ Remove-Item Env:AUTH_RECOVERY_TEST_MYSQL_URL, Env:AUTH_RECOVERY_TEST_MYSQL_USER,
 PasswordResetFlowIntegrationTest.staleLoginCannotReplaceNewPasswordSessionAfterReset은 A의 첫 DB 검증 완료 → 비밀번호 재설정 → 새 비밀번호 로그인 B 완료 → A 재개 순서로 실제 MySQL·Redis 요청을 교차 실행한다. 수정 전 B의 상태가 ACTIVE 대신 SESSION_REPLACED가 되어 실패했다. 수정 후 A는 세션 생성 전에 거부되고 B는 ACTIVE를 유지해야 한다. LoginSessionTest는 변경된 저장 포트, 재해시된 해시 사용, 세션 생성 후 DB 커밋 오류의 정리와 원래 오류 보존을 검증한다.
 
 2026-12-09 리뷰 수정 검증: 위 회귀 검사 1개의 수정 전 실패를 확인한 뒤 관련 로그인·재설정 집중 검사와 전체 --offline --no-daemon clean build를 통과했다. 격리 MySQL 8.4.13·Redis 8.2.11, JDK 17에서 전체 177개 실행·통과, 실패·오류·건너뜀 0이다. 실제 Brevo·Gateway·프런트엔드·배포는 검증하지 않았다.
+
+## 회원탈퇴 검증 (#64)
+
+- WithdrawalServiceTest·JwtWithdrawalIdentityAdapterTest·WithdrawalRegionTest: JWT 위조·만료·issuer/audience·신원 누락, 비활성 세션, 비밀번호 불일치·NFC·상한, 소셜 전용 계정 거부, 주소 상세정보 제거·해석 실패 및 예약 이메일 도메인을 검사한다.
+- WithdrawalFlowIntegrationTest: 실제 MySQL·Redis·Argon2id로 익명화·원본 행/키/성별/생년월일/유형 보존, 이메일·아이디 재사용과 새 UUID 분리, 여러 탈퇴 계정의 동일 닉네임, 중복 및 8개 동시 요청 중 1회 성공, Redis 장애 롤백, DB 커밋 실패 후 원본 DB 보존·종료된 세션 미복구를 확인한다. 이전에 검증한 로그인과 잠금을 잡은 동시 로그인, 탈퇴 후 프로필 재생성 방지도 검사한다.
+- WithdrawalCleanupServiceTest·MemberWithdrawalHttpTest: 영속 대기 재조회·재시작, 순회 상한과 실패 항목 재시도, 204 이후 DB 확인 저장 실패, 동일 UUID DELETE·전용 서비스 키, 200/202/404/409/503을 완료로 오인하지 않는 동작을 검사한다. HTTP 검사는 운영과 같은 JDK 클라이언트를 사용한다.
+- WithdrawalOpenApiContractTest: 실제 HTTP·springdoc에서 필수 password·Bearer 헤더, 추가 계정 ID 거부, 200/400/401/409/413/415/503 응답, no-store, 성공 JSON의 code=200·data=null, JWT 비활성 모드 404를 확인한다.
+
+2026-12-09 최종 검증: JDK 17, 격리 MySQL 8.4.13·Redis 8.2.11에서 Gradle Wrapper --offline --no-daemon clean build 통과. 전체 218개 실행·통과, 실패·오류·건너뜀 0. #64 관련 41개를 포함한다. AUTH_RECOVERY_TEST_MYSQL_URL·AUTH_RECOVERY_TEST_MYSQL_USER·AUTH_RECOVERY_TEST_MYSQL_PASSWORD·AUTH_RECOVERY_TEST_REDIS_URI 및 AUTH_SESSION_TEST_REDIS_URI를 전용 로컬 저장소로 지정했다. 기존 검사와 같은 auth_recovery_test 스키마와 Redis DB 15 안전 제한을 사용하며 운영 저장소는 사용하지 않았다.
+
+실제 Member #27의 프로필 비노출·관계 정리·tombstone과 Gateway의 기존 Access JWT 거부, BFF 쿠키·세션 정리, 실제 메일 전달·배포는 검증하지 않았다. Member 내부 DELETE는 Auth 측 계약 테스트까지 완료했으며 실제 연동 완료를 의미하지 않는다.
