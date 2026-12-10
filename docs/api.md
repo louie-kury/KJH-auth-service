@@ -878,7 +878,7 @@ Eureka·통합 Swagger와 로그인 제한 변경은 별도 후속 작업이다.
 | Redis | 키·자료구조·스크립트, 세대·소유권 조건부 연산, 차단·전체 세션 무효화 절차 |
 | 암호화 | nonce·추가 인증 데이터·키 ID 형식, Secrets Manager 접근·캐시·배포별 키 교체 절차 |
 | BFF | 쿠키 이름, CSRF 토큰 전달·검증, 브라우저 응답 필드·안내 문구·대기 예산 |
-| 배포 | TLS·접근 제한, 점검·재개 절차, 장애 감지·failover·복구 시험 방법 |
+| 배포 | BFF–Gateway 외부 구간 TLS와 Auth 경로 접근 제한(Gateway–Auth 세션 확인은 [내부 호출 인증](#내부-호출-인증과-시간-제한)의 같은 호스트 기준, 호스트 분리 시 TLS 필수), 점검·재개 절차, 장애 감지·failover·복구 시험 방법 |
 
 정책과 선택 이유의 전체 요약은 [ADR](adr/0003-session-identification-and-state-check.md#정책별-선택-이유)을 따른다.
 
