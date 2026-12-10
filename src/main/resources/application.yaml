@@ -85,4 +85,5 @@ eureka:
     service-url:
       defaultZone: ${EUREKA_CLIENT_SERVICEURL_DEFAULTZONE}
   instance:
+    instance-id: ${spring.cloud.client.hostname}:${spring.application.name}
     hostname: ${EUREKA_INSTANCE_HOSTNAME:auth-service}
