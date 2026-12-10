@@ -593,7 +593,7 @@ Gateway도 같은 오류 응답 형식을 사용한다. **내부 인증·설정 
 
 | 항목 | 확정 내용 |
 | --- | --- |
-| 전송·접근 | TLS + 전용 비밀값 + Gateway만 허용하는 네트워크 제한 |
+| 전송·접근 | 같은 호스트 내부 Docker 네트워크(`http://auth-service:8080`) + 전용 비밀값. 포트 외부 비공개. Auth를 Gateway와 다른 호스트로 분리하면 TLS 필수 |
 | 비밀값 분리 | BFF–Gateway 비밀값과 재사용하지 않음 |
 | 비밀값 주입·보호 | 환경 설정으로 주입, 저장소·요청 로그에 기록하지 않음 |
 | 헤더 처리 | 외부 입력의 내부 인증 헤더를 전달하지 않고 Gateway가 자체 값 설정 |
@@ -902,7 +902,7 @@ Auth 세션 식별·확인·로그아웃은 구현했다. 갱신·Rotation과 Ga
 - 테스트 편의를 위한 현재 Access Token 수명 24시간을 유지한다. 배포 목표는 15분이며 배포 전에 발급 코드에서 별도 변경한다. `accessTokenExpiresAt`은 실제 JWT의 `exp`와 같고 로그아웃 로직은 이 수명에 의존하지 않는다.
 - `POST /api/auth/logout`과 `/internal/auth/**`는 `X-Auth-Internal-Key`를 검증한다. 현재 키는 `AUTH_SESSION_INTERNAL_KEY`, 교체 중 이전 키는 선택값 `AUTH_SESSION_PREVIOUS_INTERNAL_KEY`로 주입한다. 키는 32~256자의 공백 없는 ASCII이며 추측 불가능한 전용 난수로 생성한다. 기능 활성화 상태에서 키 누락·형식 오류가 있으면 시작을 거부한다. 중복 헤더도 403이다.
 - Gateway는 외부의 이 헤더를 제거하고 BFF 호출자를 인증한 뒤 자체 키를 주입해야 한다. 로그아웃 경로는 사용자 Access Token 없이 통과시키되 BFF 인증을 유지한다. 이 저장소 변경만으로 현재 Gateway에서 로그아웃이 통과하거나 즉시 차단된다고 보장하지 않는다.
-- 내부 세션 확인 경로는 OpenAPI에서 숨기며 외부 라우트에 추가하지 않는다. TLS·Gateway 전용 네트워크 제한은 배포 환경에서 적용한다. 상태 확인과 로그아웃은 오류 응답에도 `Cache-Control: no-store`를 설정한다.
+- 내부 세션 확인 경로는 OpenAPI에서 숨기며 외부 라우트에 추가하지 않는다. 운영 Gateway는 같은 호스트 내부 Docker 네트워크의 `http://auth-service:8080` 또는 HTTPS 주소로만 호출하며(louie-kury/gateway#53), 포트 외부 비공개는 배포 환경에서 보장한다. 상태 확인과 로그아웃은 오류 응답에도 `Cache-Control: no-store`를 설정한다.
 - Refresh Token은 32바이트를 패딩 없이 인코딩한 정규 43자 Base64URL이다. 본문 16 KiB 한도와 UUID 정규 형식을 검증한다.
 - 기존 `sid` 없는 Access Token과 계정에만 연결된 Refresh Token은 새 세션으로 변환하지 않는다. 전환 시 재로그인을 요구한다. 구형 정상 형식 토큰의 로그아웃은 부재 토큰과 같은 200이며, 새 세션은 종료하지 않는다.
 - 로그인 응답을 잃으면 새 세션이 반영됐을 수 있다. 자동 로그인 재시도나 보상 삭제를 하지 않는다. 로그아웃 응답 유실은 같은 Refresh Token으로 재시도할 수 있다.
