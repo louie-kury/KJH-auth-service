@@ -63,7 +63,7 @@ try {
         if ($script:dockerCalls.Count -ne $expectedCalls) { throw "Unexpected Docker calls: $script:scenario" }
         if ($allowed -and $script:dockerCalls[0] -notmatch ' config --quiet$') { throw 'Compose validation must run first.' }
         $runCalls = @($script:dockerCalls | Where-Object { $_ -match '^run ' })
-        if ($runCalls.Count -and $runCalls[0] -notlike 'run --rm --network fixture-net -e MYSQL_PWD mysql:8.4.13 mysql -h fixture-db -P 3306 -u fixture -N -B -e SELECT COUNT(*) FROM information_schema.columns *withdrawal_cleanup_pending*svc_identity') {
+        if ($runCalls.Count -and $runCalls[0] -notlike 'run --rm --network fixture-net -e MYSQL_PWD mysql:8.4.13 mysql -h fixture-db -P 3306 -u fixture -N -B -e SELECT (SELECT COUNT(*) FROM information_schema.columns *withdrawal_cleanup_pending*uk_profile_nickname*svc_identity') {
             throw "Unexpected schema check: $script:scenario"
         }
         foreach ($name in @('AUTH_SESSION_INTERNAL_KEY', 'AUTH_SESSION_PREVIOUS_INTERNAL_KEY', 'MYSQL_PASSWORD')) {

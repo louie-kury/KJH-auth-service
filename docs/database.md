@@ -23,7 +23,7 @@ MySQL 8.4.13을 사용한다. Auth Service는 로그인 정보를 관리하고 M
 
 MySQL 스키마 변경은 `src/main/resources/db/migration`의 V 파일을 순서대로 DB에 직접 적용한다(#66). dev·prod DB는 Flyway 이력(`flyway_schema_history`)을 사용하지 않으며 애플리케이션의 Flyway도 비활성화되어 있다. Flyway는 통합 테스트의 임시 DB 스키마 생성에만 사용한다. V1은 `svc_identity`에 보호자 가입용 `account`, `login_credential`, `user_profile` 테이블을 생성한다. 가입 API를 사용하기 전에 기존 스키마와 권한을 확인한다.
 
-- 배포는 컨테이너 교체 전에 `deploy/schema-check.sql`을 실행하고 결과가 `1`이 아니거나 조회에 실패하면 중단한다. 현재 쿼리는 V4의 `account.withdrawal_cleanup_pending` 컬럼을 확인한다.
+- 배포는 컨테이너 교체 전에 `deploy/schema-check.sql`을 실행하고 결과가 `1`이 아니거나 조회에 실패하면 중단한다. 현재 쿼리는 V4의 `account.withdrawal_cleanup_pending` 컬럼이 있고 V3에서 제거한 `user_profile.uk_profile_nickname`이 없는지 확인한다. 탈퇴는 모든 닉네임을 같은 값으로 익명화하므로 이 고유 인덱스가 남아 있으면 두 번째 탈퇴부터 실패한다.
 - 새 V 파일을 추가하면 같은 변경에서 `deploy/schema-check.sql`이 그 V 파일의 적용 결과를 확인하도록 갱신한다.
 - DDL은 애플리케이션 계정이 아닌 DDL 권한 계정으로 적용하고, 적용 후 실제 컬럼·인덱스·제약 상태를 조회해 V 파일 전체가 반영됐는지 확인한다.
 

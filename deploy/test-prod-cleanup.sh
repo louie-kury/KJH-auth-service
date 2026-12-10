@@ -182,7 +182,7 @@ for scenario in config_failure schema_applied schema_missing check_failure; do
   esac || { echo "FAIL: remote_$scenario exit=$result calls=$calls"; exit 1; }
   head -n 1 "$case_dir/docker-calls" | grep -q 'config --quiet$'
   if [[ "$calls" -ge 2 ]]; then
-    sed -n 2p "$case_dir/docker-calls" | grep -Fq "run --rm --network fixture-net --env-file $case_dir/temporary/mysql.env mysql:8.4.13 mysql -h fixture-db -P 3306 -u fixture -N -B -e SELECT COUNT(*) FROM information_schema.columns"
+    sed -n 2p "$case_dir/docker-calls" | grep -Fq "run --rm --network fixture-net --env-file $case_dir/temporary/mysql.env mysql:8.4.13 mysql -h fixture-db -P 3306 -u fixture -N -B -e SELECT (SELECT COUNT(*) FROM information_schema.columns"
   fi
   echo "PASS: remote_$scenario"
 done
