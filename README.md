@@ -57,7 +57,7 @@ Brevo HTTP API는 HTTPS로 연결한다. 운영 발송 전에 발신 주소를 �
 
 ### 로그인 (AUTH-001)
 
-로그인과 JWKS 조회는 기본 실행에서 비활성화돼 있다. 사용하려면 `svc_identity`에 Flyway V1 마이그레이션을 적용하고 MySQL·Redis 연결을 구성한다. 배포 환경에서 `AUTH_LOGIN_JWT_ENABLED=true`와 JWT 발급자·대상, 서명 키 내용을 설정한다. 개인키 PEM과 공개 JWKS는 비밀 저장소에서 환경변수 내용으로 주입한다. 로그인 출처·IP 처리와 Gateway 경유 조건은 [호출 계약](docs/api.md#로그인-ip-전달), JWT 설정은 [로그인 설정](docs/security.md#로그인-jwt-설정과-키-교체)을 따른다.
+로그인과 JWKS 조회는 기본 실행에서 비활성화돼 있다. 사용하려면 `svc_identity`에 V1부터 최신 V 파일까지 [직접 적용](docs/database.md#스키마-적용)하고 MySQL·Redis 연결을 구성한다. 배포 환경에서 `AUTH_LOGIN_JWT_ENABLED=true`와 JWT 발급자·대상, 서명 키 내용을 설정한다. 개인키 PEM과 공개 JWKS는 비밀 저장소에서 환경변수 내용으로 주입한다. 로그인 출처·IP 처리와 Gateway 경유 조건은 [호출 계약](docs/api.md#로그인-ip-전달), JWT 설정은 [로그인 설정](docs/security.md#로그인-jwt-설정과-키-교체)을 따른다.
 
 ### 로그인·JWKS 배포 준비 (#35)
 

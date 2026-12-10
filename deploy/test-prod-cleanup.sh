@@ -53,7 +53,7 @@ unset AUTH_SESSION_INTERNAL_KEY AUTH_SESSION_PREVIOUS_INTERNAL_KEY
 for scenario in success scp_failure ssh_failure cleanup_failure missing_key short_key long_key whitespace_key \
   nonascii_key invalid_previous rotation disabled invalid_flag key32 key256 \
   current_trailing_backslash previous_trailing_backslash all_ascii interpolation_token \
-  flyway_enabled invalid_mysql_url; do
+  invalid_mysql_url; do
   case_dir="$fixture/$scenario"
   mkdir -p "$case_dir/home"
   export scenario case_dir
@@ -61,10 +61,8 @@ for scenario in success scp_failure ssh_failure cleanup_failure missing_key shor
   previous_key=''
   enabled=''
   blocked=false
-  flyway=''
   mysql_url=jdbc:mysql://fixture/auth
   case "$scenario" in
-    flyway_enabled) flyway=true ;;
     invalid_mysql_url) mysql_url=jdbc:postgresql://fixture/auth; blocked=true ;;
     key32) current_key=$(printf 'x%.0s' {1..32}) ;;
     key256) current_key=$(printf 'x%.0s' {1..256}) ;;
@@ -85,7 +83,7 @@ for scenario in success scp_failure ssh_failure cleanup_failure missing_key shor
   result=0
   HOME="$case_dir/home" EC2_HOST=fixture EC2_USER=fixture SSH_KEY=fixture KNOWN_HOSTS=fixture \
     AUTH_LOGIN_JWT_ENABLED="$enabled" AUTH_SESSION_INTERNAL_KEY="$current_key" \
-    AUTH_SESSION_PREVIOUS_INTERNAL_KEY="$previous_key" SPRING_FLYWAY_ENABLED="$flyway" MYSQL_URL="$mysql_url" \
+    AUTH_SESSION_PREVIOUS_INTERNAL_KEY="$previous_key" MYSQL_URL="$mysql_url" \
     AUTH_LOGIN_JWT_PRIVATE_KEY_PEM=$'synthetic-private-key\nsecond-line' AUTH_LOGIN_JWT_PUBLIC_JWKS='{"keys":[]}' \
     bash "$fixture/run.sh" > "$case_dir/output" 2>&1 || result=$?
 
@@ -110,10 +108,9 @@ for scenario in success scp_failure ssh_failure cleanup_failure missing_key shor
   esac
   [[ "$result" -eq "$expected" ]] || { echo "FAIL: $scenario exit=$result expected=$expected"; tail -n 8 "$case_dir/output"; exit 1; }
   if [[ -e "$case_dir/ssh-args" ]]; then
-    # The remote body receives the migration check inputs; the password travels only in mysql.env.
-    if [[ "$scenario" == flyway_enabled ]]; then expected_args="auth-service '' '' '' '' fixture"
-    else expected_args="auth-service $(ls src/main/resources/db/migration | sed -nE 's/^V([0-9]+)__.*$/\1/p' | sort -n | tail -n 1) fixture 3306 auth fixture"; fi
-    grep -Fq "$expected_args" "$case_dir/ssh-args" || { echo "FAIL: $scenario migration check arguments"; exit 1; }
+    # The remote body receives the schema check inputs; the password travels only in mysql.env.
+    expected_args="auth-service $(printf '%q' "$(tr -d '\r' < deploy/schema-check.sql)") fixture 3306 auth fixture"
+    grep -Fq "$expected_args" "$case_dir/ssh-args" || { echo "FAIL: $scenario schema check arguments"; exit 1; }
     ! grep -Fq 'MYSQL_PWD' "$case_dir/ssh-args" || { echo "FAIL: $scenario leaked MySQL password"; exit 1; }
     [[ "$(cat "$case_dir/mysql.env")" == MYSQL_PWD=fixture ]] || { echo "FAIL: $scenario MySQL password file"; exit 1; }
   fi
@@ -163,33 +160,29 @@ docker() {
   if [[ "$*" == *'config --quiet' && "$scenario" == config_failure ]]; then return 26; fi
   if [[ "$1" == run ]]; then
     case "$scenario" in
-      migration_missing) echo 0 ;;
-      history_failure) return 1 ;;
+      schema_missing) echo 0 ;;
+      check_failure) return 1 ;;
       *) echo 1 ;;
     esac
   fi
 }
 export -f docker
-for scenario in valid_config config_failure migration_applied migration_missing history_failure; do
+for scenario in config_failure schema_applied schema_missing check_failure; do
   export scenario
   : > "$case_dir/docker-calls"
-  # The workflow always passes eight arguments; an empty version means Flyway runs inside the container.
-  args=("$case_dir/temporary" auth-service '' '' '' '' fixture fixture-net)
-  if [[ "$scenario" == migration_* || "$scenario" == history_failure ]]; then
-    args=("$case_dir/temporary" auth-service 4 fixture-db 3306 auth fixture fixture-net)
-  fi
+  # The workflow always passes eight arguments; the third is the schema check query.
+  args=("$case_dir/temporary" auth-service "$(tr -d '\r' < deploy/schema-check.sql)" fixture-db 3306 auth fixture fixture-net)
   result=0
   bash "$fixture/remote.sh" "${args[@]}" > "$case_dir/output" 2>&1 || result=$?
   calls=$(wc -l < "$case_dir/docker-calls")
   case "$scenario" in
     config_failure) [[ "$result" -eq 26 && "$calls" -eq 1 ]] ;;
-    valid_config) [[ "$result" -eq 0 && "$calls" -eq 2 ]] ;;
-    migration_applied) [[ "$result" -eq 0 && "$calls" -eq 3 ]] && tail -n 1 "$case_dir/docker-calls" | grep -q ' up ' ;;
+    schema_applied) [[ "$result" -eq 0 && "$calls" -eq 3 ]] && tail -n 1 "$case_dir/docker-calls" | grep -q ' up ' ;;
     *) [[ "$result" -eq 1 && "$calls" -eq 2 ]] && ! grep -q ' up ' "$case_dir/docker-calls" ;;
   esac || { echo "FAIL: remote_$scenario exit=$result calls=$calls"; exit 1; }
   head -n 1 "$case_dir/docker-calls" | grep -q 'config --quiet$'
-  if [[ "$calls" -ge 2 && "$scenario" != valid_config ]]; then
-    sed -n 2p "$case_dir/docker-calls" | grep -Fq "run --rm --network fixture-net --env-file $case_dir/temporary/mysql.env mysql:8.4.13 mysql -h fixture-db -P 3306 -u fixture"
+  if [[ "$calls" -ge 2 ]]; then
+    sed -n 2p "$case_dir/docker-calls" | grep -Fq "run --rm --network fixture-net --env-file $case_dir/temporary/mysql.env mysql:8.4.13 mysql -h fixture-db -P 3306 -u fixture -N -B -e SELECT COUNT(*) FROM information_schema.columns"
   fi
   echo "PASS: remote_$scenario"
 done

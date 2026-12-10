@@ -37,7 +37,6 @@ jobs:
           ALLOW_HTTP: ${{ vars.ALLOW_HTTP }}
           MEMBER_PROFILE_CREATION_RETRY_ENABLED: ${{ vars.MEMBER_PROFILE_CREATION_RETRY_ENABLED }}
           MEMBER_PROFILE_CREATION_RETRY_DELAY_MS: ${{ vars.MEMBER_PROFILE_CREATION_RETRY_DELAY_MS }}
-          SPRING_FLYWAY_ENABLED: ${{ vars.SPRING_FLYWAY_ENABLED }}
           BREVO_SENDER_EMAIL: ${{ vars.BREVO_SENDER_EMAIL }}
           AUTH_SIGNUP_EMAIL_CODE_SEND_GLOBAL_LIMIT_PER_MINUTE: ${{ vars.AUTH_SIGNUP_EMAIL_CODE_SEND_GLOBAL_LIMIT_PER_MINUTE }}
           AUTH_SIGNUP_EMAIL_CODE_VERIFICATION_GLOBAL_LIMIT_PER_MINUTE: ${{ vars.AUTH_SIGNUP_EMAIL_CODE_VERIFICATION_GLOBAL_LIMIT_PER_MINUTE }}
@@ -69,17 +68,14 @@ jobs:
           }
           docker compose -f deploy/service.yml config --quiet
           if ($LASTEXITCODE -ne 0) { throw '배포 설정 검증에 실패했습니다.' }
-          if ($env:SPRING_FLYWAY_ENABLED -ne 'true') {
-            # Flyway를 끈 배포는 저장소의 최신 마이그레이션이 DB에 적용된 뒤에만 컨테이너를 교체한다.
-            $latest = (Get-ChildItem src/main/resources/db/migration -Filter 'V*__*.sql' |
-              ForEach-Object { [int]($_.Name -replace '^V(\d+)__.*$', '$1') } | Measure-Object -Maximum).Maximum
-            if ($env:MYSQL_URL -notmatch '^jdbc:mysql://([^/:?,]+)(?::(\d+))?/([^?]+)') { throw 'MYSQL_URL must be jdbc:mysql://host[:port]/database.' }
-            $dbHost = $Matches[1]; $dbPort = if ($Matches[2]) { $Matches[2] } else { '3306' }; $dbName = $Matches[3]
-            $env:MYSQL_PWD = $env:MYSQL_PASSWORD
-            $applied = docker run --rm --network $env:DOCKER_NETWORK -e MYSQL_PWD mysql:8.4.13 mysql -h $dbHost -P $dbPort `
-              -u $env:MYSQL_USERNAME -N -B -e "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '$latest' AND success = 1" $dbName
-            if ($LASTEXITCODE -ne 0) { throw 'Flyway 이력을 조회하지 못해 배포를 중단합니다.' }
-            if ("$applied".Trim() -ne '1') { throw "V$latest 마이그레이션이 적용되지 않아 배포를 중단합니다." }
-          }
+          # 스키마는 직접 적용하므로 deploy/schema-check.sql 결과가 1일 때만 컨테이너를 교체한다.
+          $check = (Get-Content deploy/schema-check.sql -Raw).Trim()
+          if ($env:MYSQL_URL -notmatch '^jdbc:mysql://([^/:?,]+)(?::(\d+))?/([^?]+)') { throw 'MYSQL_URL must be jdbc:mysql://host[:port]/database.' }
+          $dbHost = $Matches[1]; $dbPort = if ($Matches[2]) { $Matches[2] } else { '3306' }; $dbName = $Matches[3]
+          $env:MYSQL_PWD = $env:MYSQL_PASSWORD
+          $applied = docker run --rm --network $env:DOCKER_NETWORK -e MYSQL_PWD mysql:8.4.13 mysql -h $dbHost -P $dbPort `
+            -u $env:MYSQL_USERNAME -N -B -e $check $dbName
+          if ($LASTEXITCODE -ne 0) { throw '스키마 확인 쿼리를 실행하지 못해 배포를 중단합니다.' }
+          if ("$applied".Trim() -ne '1') { throw '최신 스키마가 적용되지 않아 배포를 중단합니다(deploy/schema-check.sql).' }
           docker compose -f deploy/service.yml up -d --no-deps --pull always --wait auth-service
           if ($LASTEXITCODE -ne 0) { throw '배포에 실패했습니다.' }

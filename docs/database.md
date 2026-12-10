@@ -19,15 +19,19 @@ MySQL 8.4.13을 사용한다. Auth Service는 로그인 정보를 관리하고 M
 - 계정 상태 값은 `PENDING`, `ACTIVE`, `WITHDRAWN`, `SUSPENDED`다. 성별 값은 `MALE`, `FEMALE`, `UNKNOWN`이다.
 - 애플리케이션은 [이메일 정규화 기준](security.md#보호자-가입용-이메일-인증)을 따른다. `account.email`은 `VARCHAR(254) NOT NULL`, `utf8mb4_0900_ai_ci`와 `uk_account_email` 고유 제약을 사용한다. 탈퇴 시 이메일·아이디를 UUID 기반 대체값으로 바꾸므로 원래 값은 재가입에 사용할 수 있다(#64).
 
-## Flyway 운영
+## 스키마 적용
 
-MySQL 스키마 변경은 Flyway로 관리한다. V1은 `svc_identity`에 보호자 가입용 `account`, `login_credential`, `user_profile` 테이블을 생성한다. 가입 API를 사용하기 전에 기존 스키마와 권한을 확인한다. 애플리케이션 실행 시 Flyway는 기본 설정에서 비활성화되어 있다.
+MySQL 스키마 변경은 `src/main/resources/db/migration`의 V 파일을 순서대로 DB에 직접 적용한다(#66). dev·prod DB는 Flyway 이력(`flyway_schema_history`)을 사용하지 않으며 애플리케이션의 Flyway도 비활성화되어 있다. Flyway는 통합 테스트의 임시 DB 스키마 생성에만 사용한다. V1은 `svc_identity`에 보호자 가입용 `account`, `login_credential`, `user_profile` 테이블을 생성한다. 가입 API를 사용하기 전에 기존 스키마와 권한을 확인한다.
+
+- 배포는 컨테이너 교체 전에 `deploy/schema-check.sql`을 실행하고 결과가 `1`이 아니거나 조회에 실패하면 중단한다. 현재 쿼리는 V4의 `account.withdrawal_cleanup_pending` 컬럼을 확인한다.
+- 새 V 파일을 추가하면 같은 변경에서 `deploy/schema-check.sql`이 그 V 파일의 적용 결과를 확인하도록 갱신한다.
+- DDL은 애플리케이션 계정이 아닌 DDL 권한 계정으로 적용하고, 적용 후 실제 컬럼·인덱스·제약 상태를 조회해 V 파일 전체가 반영됐는지 확인한다.
 
 ### 이메일 비교 기준 마이그레이션
 
 - 기존 V1은 수정하지 않고 V1 이후 V2를 적용한다. V2는 이메일 컬럼의 비교 기준을 `utf8mb4_0900_ai_ci`로 변경하며 기존 이메일 문자열 자체를 소문자로 갱신하지 않는다.
 - 적용 전에 새 비교 기준에서 충돌하는 기존 이메일을 확인한다. 충돌 데이터를 임의로 삭제하거나 병합하지 않으며, 사용자 승인 후 조정한다.
-- MySQL DDL 적용 실패 시에는 실제 컬럼·고유 제약 상태와 Flyway 이력을 확인한 뒤 재시도 절차를 결정한다. 부분 반영 여부를 확인하지 않고 반복 실행하지 않는다.
+- MySQL DDL 적용 실패 시에는 실제 컬럼·고유 제약 상태를 확인한 뒤 재시도 절차를 결정한다. 부분 반영 여부를 확인하지 않고 반복 실행하지 않는다.
 
 ## 가입 이메일 인증 저장 경계 (AUTH-006)
 
