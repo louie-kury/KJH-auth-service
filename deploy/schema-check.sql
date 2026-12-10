@@ -1,0 +1,1 @@
+SELECT (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'account' AND column_name = 'withdrawal_cleanup_pending') = 1 AND (SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'user_profile' AND index_name = 'uk_profile_nickname') = 0;
