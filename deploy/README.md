@@ -1,0 +1,63 @@
+# auth-service 배포 가이드
+
+로그인과 회원 인증을 처리합니다. JWT 개인키 PEM과 공개 JWKS는 환경별 Secrets에서 컨테이너 환경변수 내용으로 전달합니다. 배포 PC의 키 파일과 볼륨 마운트는 사용하지 않습니다.
+
+공통 절차는 [서비스별 배포 가이드](https://github.com/louie-kury/louie-kury-document/blob/dev/docs/deploy/서비스별-배포-가이드.md)에 있습니다.
+
+## 이 서비스
+
+| 항목 | 값 |
+| --- | --- |
+| 저장소 | `KJH-auth-service` |
+| Compose 서비스 이름 | `auth-service` |
+| 컨테이너 이름 | `auth-service` |
+| 이미지 | `DOCKER_USERNAME/auth` 또는 변수 `IMAGE_REPOSITORY` |
+| 포트 | 호스트 포트 없음 |
+| 개발 배포 | `dev` 브랜치 push, Environment `dev` |
+| 운영 배포 | `main` 브랜치 push, Environment `prod` |
+
+## 설정을 바꾸는 방법
+
+`deploy/service.yml` 에 컨테이너로 넣을 키를 적습니다. 값 자리는 `${변수이름}` 입니다. 배포할 때 GitHub Actions Environment `dev` 또는 `prod` 의 같은 이름 변수나 secret 이 그 자리에 들어갑니다. 비밀번호는 secret 으로 둡니다.
+
+로컬 테스트는 저장소 루트의 `.env` 를 사용합니다. `.env.example` 을 `.env` 로 복사한 뒤 값을 채우고, 저장소 루트에서 다음을 실행합니다.
+
+```bash
+docker compose --env-file .env -f deploy/service.yml up
+```
+
+`.env` 는 커밋하지 않습니다. yml 에 `:-기본값` 이 있는 키는 `.env` 와 Actions 변수가 모두 없으면 그 기본값을 씁니다. `:?` 인 키는 값이 없으면 배포가 멈춥니다.
+
+DB는 `MYSQL_URL`·`MYSQL_USERNAME`·`MYSQL_PASSWORD`, Redis는 `REDIS_HOST`·`REDIS_PORT`·`REDIS_PASSWORD`로 연결합니다. `DATA_SERVER_HOST`·`REMOTE_DB_*`·`JWT_SECRET`·`INTERNAL_AUTH_SECRET`은 Auth 배포 입력에서 제거했습니다. `AUTH_GATEWAY_SHARED_SECRET`·DB/Redis 비밀번호·메일 API 키·인증코드 HMAC 키는 Secrets로, 주소·불리언·숫자 정책은 Variables로 등록합니다.
+
+Gateway 호출은 `GATEWAY_URL`·`ALLOW_HTTP`·`AUTH_GATEWAY_SHARED_SECRET`을 전달합니다. `ALLOW_HTTP=true`는 HTTP와 HTTPS를 모두 허용하며 실제 프로토콜은 URL이 결정합니다. HTTP는 격리된 내부 네트워크에서만 사용합니다. `MEMBER_PROFILE_CREATION_RETRY_ENABLED`·`MEMBER_PROFILE_CREATION_RETRY_DELAY_MS`와 `AUTH_SIGNUP_EMAIL_CODE_SEND_GLOBAL_LIMIT_PER_MINUTE`·`AUTH_SIGNUP_EMAIL_CODE_VERIFICATION_GLOBAL_LIMIT_PER_MINUTE`도 워크플로와 Compose에서 같은 이름으로 전달합니다.
+
+다른 팀 Compose에서 새 선택값을 전달하지 않아도 앱 기본값을 사용합니다. HTTP 허용은 `false`, 프로필 자동 재시도는 `true`와 15000ms, 이메일 전체 제한은 발송 100건/분·검증 600건/분입니다. Gateway 주소·공유키를 모두 전달해야 Member 연동이 활성화됩니다. 기존 표준 `SPRING_DATASOURCE_URL`·`SPRING_DATASOURCE_USERNAME`·`SPRING_DATASOURCE_PASSWORD`도 Spring 설정 우선순위에 따라 사용할 수 있습니다. 다만 로그인 JWT를 활성화한 기존 파일 방식 Compose는 키 내용 입력으로 별도 전환해야 합니다. 파일 입력 호환성은 복구하지 않습니다.
+
+배포는 이 저장소의 `deploy/service.yml` 만 사용하고, 네트워크 `louiekury-network` 에 붙습니다. 프로젝트 이름은 `deploy-service` 입니다. 바꾸려면 변수 `COMPOSE_PROJECT_NAME`, `DOCKER_NETWORK` 를 둡니다.
+
+## JWT 키
+
+Environment `dev`의 기존 Secrets `AUTH_DEV_JWT_PRIVATE_KEY_PEM`·`AUTH_DEV_JWT_PUBLIC_JWKS`를 개발 워크플로가 공통 컨테이너 입력 `AUTH_LOGIN_JWT_PRIVATE_KEY_PEM`·`AUTH_LOGIN_JWT_PUBLIC_JWKS`로 매핑합니다. 운영 Environment `prod`에는 공통 이름의 Secrets로 별도 운영 키를 등록합니다. PEM은 실제 줄바꿈을 포함한 PKCS#8 RSA 개인키 원문이고 JWKS는 대응하는 공개키 JSON 원문입니다. 개발·운영 키는 분리하며 파일 경로 입력은 지원하지 않습니다.
+
+워크플로가 Secrets를 Compose에 전달하고 Auth가 시작 시 내용과 키 대응·kid를 검증합니다. 환경변수에 개인키가 포함되므로 Docker 조회 권한을 제한하고 전체 환경변수·Compose 설정·키 내용을 출력하지 않습니다. 운영 SSH 전송용 환경 파일은 권한을 제한하고 실제 줄바꿈과 특수문자를 보존하며 배포 종료 시 삭제합니다. 배포 중 Runner가 강제 종료되면 임시 파일의 잔존 여부를 별도로 확인합니다.
+
+Runner의 종료 처리는 원격 폴더 생성·업로드 전부터 등록하며 업로드 실패와 배포 SSH 실패에도 원격 삭제를 시도합니다. 원격 삭제도 실패하면 경고를 출력하고 작업 실패를 유지합니다. 네트워크 단절·EC2 접속 불가·Runner 강제 종료에서는 즉시 삭제를 보장할 수 없으므로 원격 임시 배포 폴더를 수동 확인해야 합니다.
+
+원본 키 파일은 접근 제한된 암호화 저장소에 백업하고 컨테이너 실행 입력과 분리합니다. Secrets 변경 후 Auth를 재생성해야 적용됩니다. 일반 키 교체 시에는 새 개인키와 active kid를 함께 적용하고, 이전 유효 토큰을 유지하려면 이전 공개키를 JWKS에 일정 기간 함께 둡니다. 상세 절차는 [보안 문서](../docs/security.md#로그인-jwt-설정과-키-교체)를 따릅니다.
+
+## 배포 확인
+
+Actions 에서 개발 PC 배포 또는 운영 EC2 배포가 성공했는지 확인합니다. 실패 로그에는 비어 있는 키 이름만 나오고 값은 나오지 않습니다.
+
+## 세션 API 호출 키 (#56)
+
+GitHub Environment `dev`와 `prod`에 Secret `AUTH_SESSION_INTERNAL_KEY`를 각각 등록한다. 환경별로 추측 불가능한 별도 난수를 사용하며 해당 환경의 Gateway와 Auth에 같은 값을 주입한다. 예를 들어 암호학적으로 안전한 32바이트 난수의 64자 hex 표현을 사용할 수 있다. JWT 서명 키·기존 서비스 공유키와 재사용하지 않는다. 키 원문은 저장소·채팅·로그에 남기지 않는다.
+
+개발·운영 워크플로는 이 Secret을 `deploy/service.yml`을 통해 컨테이너로 전달한다. `AUTH_LOGIN_JWT_ENABLED`의 배포 기본값은 `true`다. 활성화 시 현재 키는 필수이며 32~256자의 공백 없는 ASCII여야 한다. 이전 키 `AUTH_SESSION_PREVIOUS_INTERNAL_KEY`는 교체 기간에만 같은 이름의 선택 Secret으로 등록한다. 이전 키가 있으면 같은 형식을 검증한다.
+
+두 워크플로는 키 검사를 교체 명령 전에 실행한다. 개발은 Docker 호출 전, 운영은 SSH·업로드 전에 차단한다. Compose 전체 설정도 `config --quiet`로 확인한 뒤에만 컨테이너를 교체한다. 키 누락·형식 오류·설정 오류가 있으면 기존 컨테이너를 교체하지 않는다. 로그인 비활성화 시 세션 키는 요구하지 않는다. 수동 Compose 실행에서도 로그인 활성화 전에 키를 준비해야 한다.
+
+키 교체는 새 값을 현재 키, 직전 값을 이전 키로 설정하고 Gateway를 새 값으로 전환한 뒤 이전 값을 제거한다. Gateway가 외부 내부 키 헤더를 제거하고 자체 `X-Auth-Internal-Key`를 주입하는 연동과 TLS·네트워크 제한은 별도 적용이 필요하다. 이 저장소에서 Gateway 설정이나 GitHub Secrets 값을 생성·등록하지 않는다.
+
+내 PC PowerShell에서는 `.\deploy\test-dev-preflight.ps1`, Bash에서는 `bash deploy/test-prod-cleanup.sh`로 실제 워크플로 본문을 모의 호출로 검증한다. 각각 13개·21개 검사이며 개발 검사도 CI에 포함한다. 운영 검사는 Docker Compose와 Node.js로 실제 환경 파일 해석과 현재·이전 키, 여러 줄 PEM·JWKS의 보존을 확인한다. 실제 배포·Secrets·Gateway 연동을 검증하는 명령은 아니다.
