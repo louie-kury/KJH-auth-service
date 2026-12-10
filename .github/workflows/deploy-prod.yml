@@ -72,6 +72,16 @@ jobs:
             *) echo '::error::AUTH_LOGIN_JWT_ENABLED must be true or false.' >&2; exit 1 ;;
           esac
           : "${EC2_HOST:?}" "${KNOWN_HOSTS:?}"
+          # Flyway를 끈 배포는 저장소의 최신 마이그레이션이 DB에 적용된 뒤에만 컨테이너를 교체한다.
+          latest='' db_host='' db_port='' db_name=''
+          if [[ "${SPRING_FLYWAY_ENABLED:-}" != true ]]; then
+            latest=$(ls src/main/resources/db/migration | sed -nE 's/^V([0-9]+)__.*\.sql$/\1/p' | sort -n | tail -n 1)
+            if [[ ! "${MYSQL_URL:-}" =~ ^jdbc:mysql://([^/:?,]+)(:([0-9]+))?/([^?]+) ]]; then
+              echo '::error::MYSQL_URL must be jdbc:mysql://host[:port]/database.' >&2
+              exit 1
+            fi
+            db_host=${BASH_REMATCH[1]} db_port=${BASH_REMATCH[3]:-3306} db_name=${BASH_REMATCH[4]}
+          fi
 
           install -d -m 700 ~/.ssh
           umask 077
@@ -106,15 +116,25 @@ jobs:
               printf '%s="%s"\n' "$name" "$value" >> "$work/actions.env"
             fi
           done
+          printf 'MYSQL_PWD=%s\n' "${MYSQL_PASSWORD-}" > "$work/mysql.env"
           remote=$("${ssh_base[@]}" "$EC2_USER@$EC2_HOST" mktemp -d)
           scp -o BatchMode=yes -o StrictHostKeyChecking=yes -i ~/.ssh/id_deploy \
-            deploy/service.yml "$work/actions.env" "$EC2_USER@$EC2_HOST:$remote/"
-          "${ssh_base[@]}" "$EC2_USER@$EC2_HOST" "bash -se -- $(printf '%q ' "$remote" "auth-service")" <<'REMOTE'
+            deploy/service.yml "$work/actions.env" "$work/mysql.env" "$EC2_USER@$EC2_HOST:$remote/"
+          "${ssh_base[@]}" "$EC2_USER@$EC2_HOST" "bash -se -- $(printf '%q ' "$remote" "auth-service" "$latest" \
+            "$db_host" "$db_port" "$db_name" "${MYSQL_USERNAME-}" "${DOCKER_NETWORK-}")" <<'REMOTE'
           set -euo pipefail
           remote=$1
           service=$2
+          latest=$3
           trap 'rm -rf "$remote"' EXIT
           docker compose --env-file "$remote/actions.env" -f "$remote/service.yml" config --quiet
+          if [[ -n "$latest" ]]; then
+            applied=$(docker run --rm --network "$8" --env-file "$remote/mysql.env" mysql:8.4.13 \
+              mysql -h "$4" -P "$5" -u "$7" -N -B \
+              -e "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '$latest' AND success = 1" "$6") ||
+              { echo '::error::Flyway 이력을 조회하지 못해 배포를 중단합니다.' >&2; exit 1; }
+            [[ "$applied" == 1 ]] || { echo "::error::V$latest 마이그레이션이 적용되지 않아 배포를 중단합니다." >&2; exit 1; }
+          fi
           docker compose --env-file "$remote/actions.env" -f "$remote/service.yml" up -d --no-deps --pull always --wait "$service"
           rm -rf "$remote"
           REMOTE

@@ -47,6 +47,10 @@ public class UserProfileEntity {
         this.nickname = nickname;
     }
 
+    void withdraw() {
+        nickname = "탈퇴한 회원";
+    }
+
     protected UserProfileEntity() {
     }
 

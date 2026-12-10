@@ -26,6 +26,15 @@ public interface AccountRepository extends JpaRepository<AccountEntity, Long> {
     List<AccountEntity> findPendingAfter(@Param("afterId") long afterId, @Param("upperId") long upperId,
             Pageable page);
 
+    @Query("select coalesce(max(account.id), 0) from AccountEntity account "
+            + "where account.withdrawalCleanupPending = true and account.status = 'WITHDRAWN'")
+    long findWithdrawalUpperId();
+
+    @Query("select account from AccountEntity account where account.withdrawalCleanupPending = true "
+            + "and account.status = 'WITHDRAWN' and account.id > :afterId and account.id <= :upperId order by account.id")
+    List<AccountEntity> findWithdrawalsAfter(@Param("afterId") long afterId, @Param("upperId") long upperId,
+            Pageable page);
+
     boolean existsByEmail(String email);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

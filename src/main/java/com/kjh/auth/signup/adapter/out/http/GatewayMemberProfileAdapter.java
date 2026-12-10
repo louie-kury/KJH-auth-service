@@ -5,6 +5,7 @@ import com.kjh.auth.account.domain.ProfileSetupStatus;
 import com.kjh.auth.signup.application.exception.NicknameLookupUnavailableException;
 import com.kjh.auth.signup.application.port.out.MemberProfilePort;
 import com.kjh.auth.signup.application.port.out.NicknameLookupPort;
+import com.kjh.auth.withdrawal.application.port.out.MemberWithdrawalPort;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -13,7 +14,8 @@ import org.springframework.web.client.RestClientResponseException;
 import java.util.Map;
 import java.util.UUID;
 
-public final class GatewayMemberProfileAdapter implements MemberProfilePort, NicknameLookupPort {
+public final class GatewayMemberProfileAdapter implements MemberProfilePort, NicknameLookupPort,
+        MemberWithdrawalPort {
     private final RestClient client;
     private final String serviceKey;
     private final boolean configured;
@@ -22,6 +24,21 @@ public final class GatewayMemberProfileAdapter implements MemberProfilePort, Nic
         this.client = client;
         this.serviceKey = serviceKey;
         this.configured = configured;
+    }
+
+    @Override
+    public boolean withdrawProfile(UUID accountId) {
+        if (!configured) {
+            return false;
+        }
+        try {
+            return client.delete().uri("/member-service/api/internal/profiles/{uuid}", accountId.toString())
+                    .header("X-Auth-Service-Key", serviceKey).retrieve().toBodilessEntity()
+                    .getStatusCode().value() == 204;
+        } catch (RestClientException exception) {
+            // An uncertain response stays pending; Member must accept the same UUID again.
+            return false;
+        }
     }
 
     @Override

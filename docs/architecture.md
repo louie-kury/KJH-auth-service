@@ -171,3 +171,18 @@ BFF 세션 ID와 Auth 세션 ID는 합치지 않는다. Gateway·BFF 저장소�
 ## 비밀번호 재설정 구성 (#62)
 
 recovery가 아이디·가입 이메일 확인, 인증번호 발송·검증과 재설정 권한의 수명을 관리한다. 공유 PasswordPolicy는 account/domain에 두고 기존 가입 검증 메서드는 같은 정책으로 위임한다. 가입 동작과 공개 메서드는 보존한다. MysqlPasswordResetCommitAdapter가 잠금·상태 재확인·세션 종료·비밀번호 커밋을 담당한다. 세션 자료구조는 login의 SessionStorePort가 소유하며 단일 활성 세션 포인터를 종료한다. 이전에 대체된 세션은 이미 비활성 상태이고 만료·이력을 유지한다.
+
+## 회원탈퇴 연동 범위 (#64)
+
+Auth의 withdrawal 유스케이스는 Bearer JWT와 Redis 세션으로 본인을 확인하고 account 저장 어댑터에서 로그인과 같은 account → login_credential 잠금을 사용한다. 웹 컨트롤러는 입력 포트만 호출한다. 애플리케이션은 신원 검증·저장·Member 정리 출력 포트를 사용하며, MySQL은 기존 account 패키지 어댑터에서 담당한다. Member DELETE는 기존 GatewayMemberProfileAdapter의 URL·서비스 인증·타임아웃 구성을 재사용한다.
+
+Auth DB 익명화와 withdrawal_cleanup_pending = 1을 한 트랜잭션에 기록한다. Member 호출은 Auth 커밋 이후 스케줄러에서 수행한다. 완료 204 후 별도 계정 잠금 트랜잭션으로 pending = 0을 기록한다. 여러 인스턴스가 같은 항목을 호출할 수 있으므로 Member는 UUID 단위 멱등성과 영구 tombstone을 보장해야 한다. Auth 프로필 생성 재시도도 같은 계정 잠금을 사용하고, 탈퇴 후에는 Member 생성 요청을 보내지 않는다. 네트워크에서 늦게 도착한 생성 요청은 Member tombstone으로 차단한다.
+
+| 구성요소 | 이번 구현과 후속 작업 |
+| --- | --- |
+| Auth #64 | JWT·활성 세션·비밀번호 확인, 원자적 익명화·세션 종료·대기 상태 저장, Member 204 확인까지 영속 재시도 |
+| Member #27 | 제안 DELETE 구현, 내부 서비스 인증, 프로필 비노출·개인정보·양방향 관계 정리, tombstone·동시 생성/수정 차단, 멱등 204 확정 |
+| Gateway | 탈퇴 경로를 보호 경로로 유지하고 Bearer JWT를 Auth에 전달, 모든 보호 요청에서 Auth 세션 확인, Member 내부 DELETE 라우팅·외부 우회 차단 |
+| BFF | 서버에 저장된 Access JWT와 현재 비밀번호 전달, Auth 성공 시 BFF 세션·토큰·쿠키 정리, 응답 유실·이미 종료된 세션 처리 |
+
+실제 Gateway·BFF·Member 파일은 이번 Auth 변경에 포함하지 않는다. Auth의 Redis 세션 검사로 기존 JWT의 비활성을 검증할 수 있으나 Gateway가 실제 보호 요청을 거부하는지는 후속 통합 검증이 필요하다. Member DELETE 미구현·인증/라우팅 장애 중에는 Auth 탈퇴를 유지하고 DB 대기 플래그와 경고로 미완료를 추적한다. Auth 200 시점의 Member 비노출은 아직 보장하지 않는다.

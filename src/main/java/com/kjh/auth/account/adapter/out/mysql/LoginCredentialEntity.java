@@ -56,6 +56,11 @@ public class LoginCredentialEntity {
         return passwordHash;
     }
 
+    void withdraw(String uuid) {
+        loginId = "deleted_" + uuid;
+        passwordHash = null;
+    }
+
     void updatePasswordHash(String passwordHash) {
         this.passwordHash = passwordHash;
     }
