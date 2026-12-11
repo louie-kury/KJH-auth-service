@@ -118,7 +118,7 @@ public final class PasswordResetController {
         String message = switch (exception.error()) {
             case INVALID_RESET_CODE -> "인증번호를 확인할 수 없습니다. 인증번호를 확인하거나 다시 요청해 주세요.";
             case INVALID_RESET_TOKEN -> "재설정 권한을 확인할 수 없습니다. 이메일을 다시 인증해 주세요.";
-            case INVALID_PASSWORD -> "비밀번호는 아이디와 다르고 제어 문자 없이 15~64자여야 하며 확인 값과 같아야 합니다. 공백만 입력할 수 없습니다.";
+            case INVALID_PASSWORD -> "비밀번호는 아이디와 다르고 제어 문자 없이 8~64자여야 하며 확인 값과 같아야 합니다. 공백만 입력할 수 없습니다.";
             case SERVICE_UNAVAILABLE -> "인증 서비스를 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.";
         };
         return ResponseEntity.status(status).cacheControl(CacheControl.noStore())

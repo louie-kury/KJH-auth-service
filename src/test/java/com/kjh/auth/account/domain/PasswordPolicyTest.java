@@ -9,10 +9,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 class PasswordPolicyTest {
     @Test
     void boundsCountUnicodeCodePointsAndPreserveSpacesAndCase() {
-        assertEquals("A".repeat(15), PasswordPolicy.validate("A".repeat(15)));
+        assertEquals("A".repeat(8), PasswordPolicy.validate("A".repeat(8)));
         assertEquals("🐶".repeat(64), PasswordPolicy.validate("🐶".repeat(64)));
         assertEquals(" Valid password ", PasswordPolicy.validate(" Valid password "));
-        assertThrows(IllegalArgumentException.class, () -> PasswordPolicy.validate("a".repeat(14)));
+        assertThrows(IllegalArgumentException.class, () -> PasswordPolicy.validate("a".repeat(7)));
         assertThrows(IllegalArgumentException.class, () -> PasswordPolicy.validate("🐶".repeat(65)));
         assertTrue(PasswordPolicy.matchesLoginId("GUARDIAN12345678", new LoginId("guardian12345678")));
     }
