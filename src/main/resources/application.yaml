@@ -6,6 +6,8 @@ spring:
     import: optional:file:.env[.properties]
   application:
     name: auth-service
+  kafka:
+    bootstrap-servers: "${KAFKA_BOOTSTRAP_SERVERS}"
   datasource:
     url: ${MYSQL_URL}
     username: ${MYSQL_USERNAME}

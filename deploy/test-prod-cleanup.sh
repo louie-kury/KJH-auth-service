@@ -47,13 +47,14 @@ export MYSQL_URL=jdbc:mysql://fixture/auth MYSQL_USERNAME=fixture MYSQL_PASSWORD
 export GATEWAY_URL=https://gateway.example.test BREVO_SENDER_EMAIL=fixture@example.test
 export AUTH_LOGIN_JWT_ISSUER=https://auth.example.test AUTH_LOGIN_JWT_AUDIENCE=fixture AUTH_LOGIN_JWT_ACTIVE_KID=fixture
 export AUTH_GATEWAY_SHARED_SECRET=fixture BREVO_API_KEY=fixture VERIFICATION_CODE_HMAC_KEY=fixture
+export KAFKA_BOOTSTRAP_SERVERS=fixture-broker:9092,fixture-backup:9093
 unset AUTH_SESSION_INTERNAL_KEY AUTH_SESSION_PREVIOUS_INTERNAL_KEY
 
 
 for scenario in success scp_failure ssh_failure cleanup_failure missing_key short_key long_key whitespace_key \
   nonascii_key invalid_previous rotation disabled invalid_flag key32 key256 \
   current_trailing_backslash previous_trailing_backslash all_ascii interpolation_token \
-  invalid_mysql_url; do
+  invalid_mysql_url missing_kafka blank_kafka; do
   case_dir="$fixture/$scenario"
   mkdir -p "$case_dir/home"
   export scenario case_dir
@@ -61,8 +62,11 @@ for scenario in success scp_failure ssh_failure cleanup_failure missing_key shor
   previous_key=''
   enabled=''
   blocked=false
+  kafka_bootstrap_servers=fixture-broker:9092,fixture-backup:9093
   mysql_url=jdbc:mysql://fixture/auth
   case "$scenario" in
+    missing_kafka) kafka_bootstrap_servers=''; blocked=true ;;
+    blank_kafka) kafka_bootstrap_servers=' '; blocked=true ;;
     invalid_mysql_url) mysql_url=jdbc:postgresql://fixture/auth; blocked=true ;;
     key32) current_key=$(printf 'x%.0s' {1..32}) ;;
     key256) current_key=$(printf 'x%.0s' {1..256}) ;;
@@ -84,6 +88,7 @@ for scenario in success scp_failure ssh_failure cleanup_failure missing_key shor
   HOME="$case_dir/home" EC2_HOST=fixture EC2_USER=fixture SSH_KEY=fixture KNOWN_HOSTS=fixture \
     AUTH_LOGIN_JWT_ENABLED="$enabled" AUTH_SESSION_INTERNAL_KEY="$current_key" \
     AUTH_SESSION_PREVIOUS_INTERNAL_KEY="$previous_key" MYSQL_URL="$mysql_url" \
+    KAFKA_BOOTSTRAP_SERVERS="$kafka_bootstrap_servers" \
     AUTH_LOGIN_JWT_PRIVATE_KEY_PEM=$'synthetic-private-key\nsecond-line' AUTH_LOGIN_JWT_PUBLIC_JWKS='{"keys":[]}' \
     bash "$fixture/run.sh" > "$case_dir/output" 2>&1 || result=$?
 
@@ -111,6 +116,8 @@ for scenario in success scp_failure ssh_failure cleanup_failure missing_key shor
     # The remote body receives the schema check inputs; the password travels only in mysql.env.
     expected_args="auth-service $(printf '%q' "$(tr -d '\r' < deploy/schema-check.sql)") fixture 3306 auth fixture"
     grep -Fq "$expected_args" "$case_dir/ssh-args" || { echo "FAIL: $scenario schema check arguments"; exit 1; }
+    grep -Fq "$(printf '%q' "$KAFKA_BOOTSTRAP_SERVERS")" "$case_dir/ssh-args" || { echo "FAIL: $scenario Kafka SSH argument"; exit 1; }
+    ! grep -q '^KAFKA_BOOTSTRAP_SERVERS=' "$case_dir/forwarded.env" || { echo "FAIL: $scenario Kafka written to env file"; exit 1; }
     ! grep -Fq 'MYSQL_PWD' "$case_dir/ssh-args" || { echo "FAIL: $scenario leaked MySQL password"; exit 1; }
     [[ "$(cat "$case_dir/mysql.env")" == MYSQL_PWD=fixture ]] || { echo "FAIL: $scenario MySQL password file"; exit 1; }
   fi
@@ -130,7 +137,12 @@ for scenario in success scp_failure ssh_failure cleanup_failure missing_key shor
     command docker compose --env-file "$case_dir/forwarded.env" -f deploy/service.yml config --format json \
       | CURRENT_EXPECTED="$current_key" PREVIOUS_EXPECTED="$previous_key" node -e '
         const config = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
-        const values = config.services["auth-service"].environment;
+        const service = config.services["auth-service"];
+        if (service.command.length !== 1 || service.command[0] !== "--spring.kafka.bootstrap-servers=" + process.env.KAFKA_BOOTSTRAP_SERVERS ||
+            "KAFKA_BOOTSTRAP_SERVERS" in service.environment) {
+          throw new Error("Kafka must be passed only as a Spring Boot command argument");
+        }
+        const values = service.environment;
         if (values.AUTH_SESSION_INTERNAL_KEY !== process.env.CURRENT_EXPECTED ||
             values.AUTH_SESSION_PREVIOUS_INTERNAL_KEY !== process.env.PREVIOUS_EXPECTED ||
             values.AUTH_LOGIN_JWT_PRIVATE_KEY_PEM !== "synthetic-private-key\nsecond-line" ||
@@ -156,6 +168,7 @@ export case_dir
 awk '/<<.REMOTE./ { capture=1; next } capture && /^          REMOTE$/ { exit }
   capture { sub(/^          /, ""); print }' .github/workflows/deploy-prod.yml > "$fixture/remote.sh"
 docker() {
+  [[ "$KAFKA_BOOTSTRAP_SERVERS" == fixture-broker:9092,fixture-backup:9093 ]] || return 27
   printf '%s\n' "$*" >> "$case_dir/docker-calls"
   if [[ "$*" == *'config --quiet' && "$scenario" == config_failure ]]; then return 26; fi
   if [[ "$1" == run ]]; then
@@ -170,8 +183,8 @@ export -f docker
 for scenario in config_failure schema_applied schema_missing check_failure; do
   export scenario
   : > "$case_dir/docker-calls"
-  # The workflow always passes eight arguments; the third is the schema check query.
-  args=("$case_dir/temporary" auth-service "$(tr -d '\r' < deploy/schema-check.sql)" fixture-db 3306 auth fixture fixture-net)
+  # The workflow passes nine arguments; the last is the Kafka bootstrap address list.
+  args=("$case_dir/temporary" auth-service "$(tr -d '\r' < deploy/schema-check.sql)" fixture-db 3306 auth fixture fixture-net fixture-broker:9092,fixture-backup:9093)
   result=0
   bash "$fixture/remote.sh" "${args[@]}" > "$case_dir/output" 2>&1 || result=$?
   calls=$(wc -l < "$case_dir/docker-calls")

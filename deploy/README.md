@@ -36,6 +36,23 @@ Gateway 호출은 `GATEWAY_URL`·`ALLOW_HTTP`·`AUTH_GATEWAY_SHARED_SECRET`을 �
 
 배포는 이 저장소의 `deploy/service.yml` 만 사용하고, 네트워크 `louiekury-network` 에 붙습니다. 프로젝트 이름은 `deploy-service` 입니다. 바꾸려면 변수 `COMPOSE_PROJECT_NAME`, `DOCKER_NETWORK` 를 둡니다.
 
+## Kafka 접속 설정
+
+GitHub Environment `dev`와 `prod`의 Variables에 `KAFKA_BOOTSTRAP_SERVERS`를 등록합니다. 이슈 #77의 주소는 dev `192.168.10.137:9092`, prod `172.31.39.32:9092`입니다. 여러 브로커는 쉼표로 구분합니다.
+
+두 배포 워크플로는 해당 Environment의 값을 읽고 빈 값이면 컨테이너 교체 전에 중단합니다. Compose는 값을 `--spring.kafka.bootstrap-servers=...` 실행 인자로 전달합니다. prod는 SSH 인자로 전달한 뒤 원격 Compose 프로세스에만 설정합니다. Kafka 값은 `.env`·임시 `actions.env` 파일과 Compose `environment:`에 넣지 않습니다. 기존 DB·Redis 등의 전달 방식은 유지합니다.
+
+애플리케이션의 `spring.kafka.bootstrap-servers`는 `${KAFKA_BOOTSTRAP_SERVERS}`를 참조하며, Compose의 실행 인자가 우선합니다. 로컬 실행·Gradle 테스트에서도 Kafka 값을 파일 대신 프로세스 환경변수로 지정합니다.
+
+```powershell
+$env:KAFKA_BOOTSTRAP_SERVERS = 'localhost:9092'
+.\gradlew.bat clean build
+```
+
+Bash에서는 `export KAFKA_BOOTSTRAP_SERVERS=localhost:9092`를 사용합니다. 이 값은 로컬 테스트용이며 배포 주소로 대체하지 않습니다.
+
+`.\deploy\test-dev-preflight.ps1`과 `bash deploy/test-prod-cleanup.sh`는 Kafka 값 누락·공백 차단, 운영 SSH 전달, 환경 파일 제외와 Compose 실행 인자를 검사합니다. 실제 브로커 연결·인증·네트워크와 `advertised.listeners` 접근은 배포 환경에서 별도 확인해야 합니다. 이번 범위에는 테스트 이벤트 발행과 업무 이벤트 연동을 포함하지 않습니다.
+
 ## JWT 키
 
 Environment `dev`의 기존 Secrets `AUTH_DEV_JWT_PRIVATE_KEY_PEM`·`AUTH_DEV_JWT_PUBLIC_JWKS`를 개발 워크플로가 공통 컨테이너 입력 `AUTH_LOGIN_JWT_PRIVATE_KEY_PEM`·`AUTH_LOGIN_JWT_PUBLIC_JWKS`로 매핑합니다. 운영 Environment `prod`에는 공통 이름의 Secrets로 별도 운영 키를 등록합니다. PEM은 실제 줄바꿈을 포함한 PKCS#8 RSA 개인키 원문이고 JWKS는 대응하는 공개키 JSON 원문입니다. 개발·운영 키는 분리하며 파일 경로 입력은 지원하지 않습니다.
@@ -60,4 +77,4 @@ GitHub Environment `dev`와 `prod`에 Secret `AUTH_SESSION_INTERNAL_KEY`를 각�
 
 키 교체는 새 값을 현재 키, 직전 값을 이전 키로 설정하고 Gateway를 새 값으로 전환한 뒤 이전 값을 제거한다. Gateway가 외부 내부 키 헤더를 제거하고 자체 `X-Auth-Internal-Key`를 주입하는 연동과 TLS·네트워크 제한은 별도 적용이 필요하다. 이 저장소에서 Gateway 설정이나 GitHub Secrets 값을 생성·등록하지 않는다.
 
-내 PC PowerShell에서는 `.\deploy\test-dev-preflight.ps1`, Bash에서는 `bash deploy/test-prod-cleanup.sh`로 실제 워크플로 본문을 모의 호출로 검증한다. 각각 13개·21개 검사이며 개발 검사도 CI에 포함한다. 운영 검사는 Docker Compose와 Node.js로 실제 환경 파일 해석과 현재·이전 키, 여러 줄 PEM·JWKS의 보존을 확인한다. 실제 배포·Secrets·Gateway 연동을 검증하는 명령은 아니다.
+내 PC PowerShell에서는 `.\deploy\test-dev-preflight.ps1`, Bash에서는 `bash deploy/test-prod-cleanup.sh`로 실제 워크플로 본문을 모의 호출로 검증한다. 개발 검사도 CI에 포함한다. 운영 검사는 Docker Compose와 Node.js로 실제 환경 파일 해석과 현재·이전 키, 여러 줄 PEM·JWKS의 보존을 확인한다. 실제 배포·Secrets·Gateway 연동을 검증하는 명령은 아니다.
