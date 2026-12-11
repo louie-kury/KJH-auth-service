@@ -21,14 +21,17 @@ public final class MysqlWithdrawalStoreAdapter implements WithdrawalStorePort {
     private final AccountRepository accounts;
     private final LoginCredentialRepository credentials;
     private final UserProfileRepository profiles;
+    private final SocialAuthRepository socialAuths;
     private final TransactionTemplate transaction;
     private final Clock clock;
 
     public MysqlWithdrawalStoreAdapter(AccountRepository accounts, LoginCredentialRepository credentials,
-            UserProfileRepository profiles, PlatformTransactionManager transactions, Clock clock) {
+            UserProfileRepository profiles, SocialAuthRepository socialAuths, PlatformTransactionManager transactions,
+            Clock clock) {
         this.accounts = accounts;
         this.credentials = credentials;
         this.profiles = profiles;
+        this.socialAuths = socialAuths;
         this.clock = clock;
         transaction = new TransactionTemplate(transactions);
         transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -52,6 +55,8 @@ public final class MysqlWithdrawalStoreAdapter implements WithdrawalStorePort {
                     credential.withdraw(accountId.toString());
                 }
                 profile.ifPresent(UserProfileEntity::withdraw);
+                // Unlinking lets the same provider account sign up again.
+                socialAuths.deleteByAccountId(account.id());
             });
         } catch (DataAccessException | TransactionException | PersistenceException exception) {
             throw new WithdrawalException(Error.SERVICE_UNAVAILABLE, exception);

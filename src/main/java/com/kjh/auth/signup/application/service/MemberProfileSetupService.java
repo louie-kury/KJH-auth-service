@@ -1,5 +1,6 @@
 package com.kjh.auth.signup.application.service;
 
+import com.kjh.auth.account.domain.Nickname;
 import com.kjh.auth.account.domain.ProfileSetupStatus;
 import com.kjh.auth.login.application.port.out.LoginPasswordVerifier;
 import com.kjh.auth.signup.application.exception.CaregiverSignupException;
@@ -9,10 +10,12 @@ import com.kjh.auth.signup.application.port.in.dto.CaregiverSignupCommand;
 import com.kjh.auth.signup.application.port.in.dto.CaregiverSignupResult;
 import com.kjh.auth.signup.application.port.out.MemberProfilePort;
 import com.kjh.auth.signup.application.port.out.ProfileSetupStore;
+import com.kjh.auth.signup.application.port.out.ProfileSetupStore.Setup;
 
 import java.util.Optional;
 
 public final class MemberProfileSetupService implements RetryMemberProfilesUseCase {
+    private static final int SOCIAL_NICKNAME_ATTEMPTS = 3;
     private final ProfileSetupStore store;
     private final MemberProfilePort member;
     private final LoginPasswordVerifier passwords;
@@ -52,8 +55,28 @@ public final class MemberProfileSetupService implements RetryMemberProfilesUseCa
             if (!setup.active() || setup.status() != ProfileSetupStatus.PENDING) {
                 return setup;
             }
+            if (setup.loginId() == null) {
+                return createSocialProfile(uuid, setup);
+            }
             return setup.withProfile(setup.nickname(), forCaregiver(member.create(uuid, setup.nickname())));
         });
+    }
+
+    // Social users never chose their nickname, so a conflict draws another one instead of blocking login.
+    // A 409 is a definite rejection, so changing the nickname cannot orphan a stored profile.
+    private Setup createSocialProfile(String uuid, Setup setup) {
+        String nickname = setup.nickname();
+        for (int attempt = 1; ; attempt++) {
+            ProfileSetupStatus status = member.create(uuid, nickname);
+            if (status != ProfileSetupStatus.NICKNAME_CONFLICT) {
+                return setup.withProfile(nickname, status);
+            }
+            nickname = Nickname.random().value();
+            if (attempt == SOCIAL_NICKNAME_ATTEMPTS) {
+                // Stay pending so the retry sweep continues with the new nickname.
+                return setup.withProfile(nickname, ProfileSetupStatus.PENDING);
+            }
+        }
     }
 
     // Caregiver accounts are not pending. Pending is reserved for veterinarian signup,

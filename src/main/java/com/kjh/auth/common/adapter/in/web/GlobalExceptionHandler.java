@@ -64,6 +64,12 @@ public class GlobalExceptionHandler {
         return switch (exception.error()) {
             case INVALID_CREDENTIALS -> ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new ErrorResponse(
                     401, exception.error().name(), "아이디 또는 비밀번호를 확인해 주세요.", null));
+            case SOCIAL_AUTHENTICATION_FAILED -> ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new ErrorResponse(
+                    401, exception.error().name(), "소셜 로그인에 실패했습니다. 다시 시도해 주세요.", null));
+            case SOCIAL_EMAIL_REQUIRED -> ResponseEntity.status(HttpStatus.BAD_REQUEST).body(new ErrorResponse(
+                    400, exception.error().name(), "인증된 이메일 제공에 동의해야 소셜 로그인을 사용할 수 있습니다.", null));
+            case SOCIAL_EMAIL_ALREADY_REGISTERED -> ResponseEntity.status(HttpStatus.CONFLICT).body(new ErrorResponse(
+                    409, exception.error().name(), "이미 가입된 이메일입니다. 기존 계정으로 로그인해 주세요.", null));
             case SERVICE_UNAVAILABLE -> error(EmailVerificationErrorCode.SERVICE_UNAVAILABLE, null, 0);
         };
     }

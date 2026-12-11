@@ -53,7 +53,8 @@ public final class JwtWithdrawalIdentityAdapter implements WithdrawalIdentityPor
                     || (claims.getNotBeforeTime() != null && claims.getNotBeforeTime().toInstant().isAfter(now))) {
                 throw new WithdrawalException(Error.AUTHENTICATION_REQUIRED);
             }
-            return new Identity(uuid(claims.getSubject()), uuid(claims.getStringClaim("sid")));
+            return new Identity(uuid(claims.getSubject()), uuid(claims.getStringClaim("sid")),
+                    claims.getIssueTime().toInstant());
         } catch (ParseException | JOSEException | IllegalArgumentException exception) {
             throw new WithdrawalException(Error.AUTHENTICATION_REQUIRED);
         }

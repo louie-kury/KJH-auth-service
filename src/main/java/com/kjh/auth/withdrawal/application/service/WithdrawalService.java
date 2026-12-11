@@ -10,24 +10,33 @@ import com.kjh.auth.withdrawal.application.port.in.WithdrawAccountUseCase;
 import com.kjh.auth.withdrawal.application.port.out.WithdrawalIdentityPort;
 import com.kjh.auth.withdrawal.application.port.out.WithdrawalStorePort;
 
+import java.time.Clock;
+import java.time.Duration;
+
 public final class WithdrawalService implements WithdrawAccountUseCase {
+    /** Social accounts have no password; a recent login proves the user is present. */
+    static final Duration SOCIAL_REAUTHENTICATION_WINDOW = Duration.ofMinutes(10);
+
     private final WithdrawalIdentityPort identities;
     private final WithdrawalStorePort accounts;
     private final SessionStorePort sessions;
     private final LoginPasswordVerifier passwords;
+    private final Clock clock;
 
     public WithdrawalService(WithdrawalIdentityPort identities, WithdrawalStorePort accounts,
-            SessionStorePort sessions, LoginPasswordVerifier passwords) {
+            SessionStorePort sessions, LoginPasswordVerifier passwords, Clock clock) {
         this.identities = identities;
         this.accounts = accounts;
         this.sessions = sessions;
         this.passwords = passwords;
+        this.clock = clock;
     }
 
+    /** {@code password} is null for social accounts. */
     @Override
     public void withdraw(String accessToken, String password) {
         var identity = identities.authenticate(accessToken);
-        if (password == null || password.isEmpty() || password.length() > 512) {
+        if (password != null && password.length() > 512) {
             throw new WithdrawalException(Error.INVALID_PASSWORD);
         }
         try {
@@ -36,9 +45,11 @@ public final class WithdrawalService implements WithdrawAccountUseCase {
                     throw new WithdrawalException(Error.AUTHENTICATION_REQUIRED);
                 }
                 if (storedHash == null || storedHash.isEmpty()) {
-                    throw new WithdrawalException(Error.WITHDRAWAL_NOT_ALLOWED);
-                }
-                if (!passwords.matches(PasswordNormalization.normalize(password), storedHash)) {
+                    if (identity.issuedAt().plus(SOCIAL_REAUTHENTICATION_WINDOW).isBefore(clock.instant())) {
+                        throw new WithdrawalException(Error.REAUTHENTICATION_REQUIRED);
+                    }
+                } else if (password == null || password.isEmpty()
+                        || !passwords.matches(PasswordNormalization.normalize(password), storedHash)) {
                     throw new WithdrawalException(Error.INVALID_PASSWORD);
                 }
                 sessions.revokeAll(identity.accountId());

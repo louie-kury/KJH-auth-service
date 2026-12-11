@@ -5,6 +5,7 @@ import static org.mockito.Mockito.*;
 
 import com.kjh.auth.account.adapter.out.mysql.AccountRepository;
 import com.kjh.auth.account.adapter.out.mysql.LoginCredentialRepository;
+import com.kjh.auth.account.adapter.out.mysql.SocialAuthRepository;
 import com.kjh.auth.account.adapter.out.mysql.UserProfileRepository;
 import com.kjh.auth.signup.adapter.out.http.GatewayMemberProfileAdapter;
 import com.kjh.auth.withdrawal.adapter.in.scheduling.WithdrawalRetryScheduler;
@@ -33,6 +34,7 @@ class WithdrawalConfigTest {
                 .withBean(AccountRepository.class, () -> mock(AccountRepository.class))
                 .withBean(LoginCredentialRepository.class, () -> mock(LoginCredentialRepository.class))
                 .withBean(UserProfileRepository.class, () -> mock(UserProfileRepository.class))
+                .withBean(SocialAuthRepository.class, () -> mock(SocialAuthRepository.class))
                 .withBean(PlatformTransactionManager.class, () -> mock(PlatformTransactionManager.class))
                 .withBean(GatewayMemberProfileAdapter.class, () -> member)
                 .withBean("pendingStore", WithdrawalStorePort.class, () -> pending, bean -> bean.setPrimary(true));

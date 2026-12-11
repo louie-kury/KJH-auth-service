@@ -18,9 +18,9 @@ import java.lang.annotation.Target;
 @Target(ElementType.METHOD)
 @Retention(RetentionPolicy.RUNTIME)
 @Operation(
-    summary = "비밀번호 재확인 후 회원탈퇴",
-    description = "로그인 상태와 현재 비밀번호를 확인해 탈퇴합니다. 탈퇴는 취소할 수 없습니다. "
-            + "Member 정리는 별도로 처리합니다.",
+    summary = "본인 재확인 후 회원탈퇴",
+    description = "로그인 상태와 현재 비밀번호를 확인해 탈퇴합니다. 비밀번호가 없는 소셜 계정은 본문을 {}로 보내며, "
+            + "로그인 후 10분 이내의 Access JWT만 허용합니다. 탈퇴는 취소할 수 없습니다. Member 정리는 별도로 처리합니다.",
     tags = "회원탈퇴",
     parameters = @Parameter(
         name = "Authorization",
@@ -101,7 +101,7 @@ import java.lang.annotation.Target;
         ),
         @ApiResponse(
             responseCode = "401",
-            description = "인증 또는 비밀번호 오류",
+            description = "인증·비밀번호 오류 또는 소셜 계정 재로그인 필요",
             headers = @Header(
                 name = "Cache-Control",
                 schema = @Schema(type = "string", example = "no-store")
@@ -129,30 +129,18 @@ import java.lang.annotation.Target;
                           "message": "현재 비밀번호를 확인해 주세요."
                         }
                         """
+                    ),
+                    @ExampleObject(
+                        name = "reauthenticationRequired",
+                        value = """
+                        {
+                          "code": 401,
+                          "errorCode": "REAUTHENTICATION_REQUIRED",
+                          "message": "본인 확인을 위해 소셜 계정으로 다시 로그인한 후 탈퇴해 주세요."
+                        }
+                        """
                     )
                 }
-            )
-        ),
-        @ApiResponse(
-            responseCode = "409",
-            description = "비밀번호가 없는 계정",
-            headers = @Header(
-                name = "Cache-Control",
-                schema = @Schema(type = "string", example = "no-store")
-            ),
-            content = @Content(
-                mediaType = "application/json",
-                schema = @Schema(implementation = ErrorResponse.class),
-                examples = @ExampleObject(
-                    name = "socialAccount",
-                    value = """
-                    {
-                      "code": 409,
-                      "errorCode": "WITHDRAWAL_NOT_ALLOWED",
-                      "message": "현재 계정은 비밀번호 확인을 통한 탈퇴를 지원하지 않습니다."
-                    }
-                    """
-                )
             )
         ),
         @ApiResponse(
@@ -247,7 +235,8 @@ import java.lang.annotation.Target;
 )
 public @interface WithdrawalApiDocumentation {
     record WithdrawalRequest(
-            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, accessMode = Schema.AccessMode.WRITE_ONLY)
+            @Schema(description = "현재 비밀번호. 비밀번호가 없는 소셜 계정은 생략합니다.",
+                    accessMode = Schema.AccessMode.WRITE_ONLY)
             String password) {
         @Override
         public String toString() {

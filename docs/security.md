@@ -95,6 +95,8 @@ Auth Service는 자격 증명을 검증한 뒤 Access JWT를 먼저 서명한다
 | --- | --- |
 | `AUTH_LOGIN_JWT_ENABLED` | 기본값 `false`. `true`면 `POST /api/auth/login`과 `GET /.well-known/jwks.json`을 활성화한다. |
 | `AUTH_LOGIN_JWT_ISSUER` | 배포 환경의 Auth Service HTTPS 발급자 URL. |
+| `AUTH_SOCIAL_KAKAO_APP_ID` | 프론트 next-auth 카카오 앱의 숫자 app ID. 비우면 카카오 소셜 로그인이 503이다. 비밀값은 아니다. |
+| `AUTH_SOCIAL_GOOGLE_CLIENT_ID` | 프론트 next-auth의 `GOOGLE_CLIENT_ID`와 같은 값. 비우면 구글 소셜 로그인이 503이다. 비밀값은 아니다. |
 | `AUTH_LOGIN_JWT_AUDIENCE` | 배포 환경의 Gateway 대상 식별자. |
 | `AUTH_LOGIN_JWT_ACTIVE_KID` | 현재 서명에 사용할 키 ID. 공개 JWKS의 `kid` 중 하나여야 한다. |
 | `AUTH_LOGIN_JWT_PRIVATE_KEY_PEM` | 활성 RSA 개인키의 PKCS#8 PEM 전체 내용. 실제 줄바꿈을 보존하여 Environment Secret으로 주입한다. |
@@ -192,3 +194,14 @@ DB 조회 장애는 미등록으로 숨기지 않고 503을 반환한다. 메일
 이메일은 deleted_<계정 UUID>@deleted.invalid, 아이디는 deleted_<계정 UUID>로 치환한다. 가입 이메일 입력에서 deleted.invalid를 예약하고 가입 아이디 형식은 밑줄·UUID 길이를 허용하지 않는다. 기존 데이터의 대체 식별값 충돌은 DB 고유 제약으로 거부하고 전체 트랜잭션을 롤백한다. 배포 전 예약 도메인의 기존 사용 여부를 확인한다. 주소 인식 실패 시 원문을 남기지 않는다.
 
 익명화 후에도 UUID·성별·생년월일·축약 지역을 무기한 보존한다. 연령대는 생년월일과 탈퇴 시각으로 계산하며 탈퇴 사유는 수집하지 않는다. 무기한 보관의 법적 적합성은 미확인이다. 비밀번호·JWT·서비스 키·원본 개인정보를 로그에 기록하지 않으며 모든 탈퇴 HTTP 응답에 Cache-Control: no-store를 적용한다.
+
+소셜 계정은 비밀번호가 없으므로 비밀번호 대신 최근 로그인으로 본인을 다시 확인한다. Access JWT의 `iat`가 10분 이내일 때만 탈퇴를 허용하고, 지났으면 `REAUTHENTICATION_REQUIRED`로 재로그인을 요구한다. Access JWT만 탈취된 경우 오래된 토큰으로는 탈퇴할 수 없다. 갱신(Refresh) 구현 시 재발급 토큰의 `iat`는 로그인 시각이 아니므로, 세션의 로그인 시각을 별도 클레임으로 넘기도록 이 기준을 다시 정해야 한다.
+
+## 소셜 로그인 (#78)
+
+- 프론트 next-auth가 OAuth를 처리한다. Auth는 OAuth 클라이언트 비밀값을 갖지 않고, BFF가 넘긴 공급자 access token을 공급자 API로 검증한다. 요청 본문의 이메일·ID는 신뢰하지 않는다.
+- 카카오는 `/v1/user/access_token_info`의 `app_id`, 구글은 `tokeninfo`의 `aud`가 설정값과 같아야 한다. 다른 앱에 발급된 토큰을 재사용하는 공격을 막는다.
+- 이메일은 공급자가 인증했다고 응답한 값만 쓴다. 카카오는 `is_email_valid`·`is_email_verified`, 구글은 `email_verified`를 확인한다.
+- 같은 이메일의 기존 계정에 자동 연결하지 않는다. 공급자 이메일 소유가 기존 계정 소유를 증명하지 않기 때문이다.
+- 공급자 access token은 로그·예외 메시지·`toString`에 남기지 않는다. 구글 `tokeninfo`는 쿼리 문자열로 토큰을 받으므로 HTTP 클라이언트 요청 로그를 켜지 않는다.
+- 공급자 API 호출은 연결 2초·응답 3초 제한을 둔다. 장애·시간 초과는 503이며 401로 바꾸지 않는다.

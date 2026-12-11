@@ -43,16 +43,16 @@ public class AccountEntity {
     @Column(nullable = false, length = 100)
     private String name;
 
-    @Column(name = "phone_number", nullable = false, length = 30)
+    @Column(name = "phone_number", length = 30)
     private String phoneNumber;
 
-    @Column(nullable = false, length = 20)
+    @Column(length = 20)
     private String gender;
 
-    @Column(name = "birth_date", nullable = false)
+    @Column(name = "birth_date")
     private LocalDate birthDate;
 
-    @Column(nullable = false, length = 255)
+    @Column(length = 255)
     private String address;
 
     @Column(name = "terms_agreed", nullable = false, columnDefinition = "tinyint(1)")
