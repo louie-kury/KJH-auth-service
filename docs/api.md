@@ -309,7 +309,7 @@ JSON 이외의 요청은 `415 Unsupported Media Type`과 공통 오류 본문을
 | `loginId`                | string  | [아이디 중복 확인](#아이디-중복-확인-auth-012)과 같은 검증·비교 기준을 적용한다.                                                                                                    |
 | `name`                   | string  | 앞뒤 공백을 제거한 뒤 코드 포인트 기준 2~50자다. 이름 중간의 공백은 거부한다.                                                                                                       |
 | `nickname`               | string  | [닉네임 중복 확인](#닉네임-중복-확인-auth-014)과 같은 검증·비교 기준을 적용한다.                                                                                                    |
-| `password`               | string  | Unicode NFC 정규화 후 코드 포인트 기준 15~64자다. 앞뒤 공백을 보존하며, 제어 문자가 포함되거나 공백만 있는 값은 거부한다. 아이디와 대소문자를 무시하고 비교했을 때 같으면 거부한다. |
+| `password`               | string  | Unicode NFC 정규화 후 코드 포인트 기준 8~64자다. 앞뒤 공백을 보존하며, 제어 문자가 포함되거나 공백만 있는 값은 거부한다. 아이디와 대소문자를 무시하고 비교했을 때 같으면 거부한다. |
 | `phoneNumber`            | string  | `010`으로 시작하는 ASCII 숫자 11자리다.                                                                                                                                             |
 | `gender`                 | string  | `MALE`, `FEMALE`, `UNKNOWN` 중 하나다.                                                                                                                                              |
 | `birthDate`              | string  | `YYYY-MM-DD` 형식의 실제 날짜다. MySQL `DATE` 범위에 맞춰 `1000-01-01`부터 `Asia/Seoul` 기준 오늘까지 허용한다.                                                                     |
@@ -941,7 +941,7 @@ Auth 세션 식별·확인·로그아웃은 구현했다. 갱신·Rotation과 Ga
 
 ## 비밀번호 재설정 완료 (#62)
 
-`POST /api/auth/password-reset/confirm`는 JSON 문자열 `resetToken`·`password`·`passwordConfirm`을 받는다. 대상은 토큰으로만 결정하며 요청의 계정 ID는 사용하지 않는다. 토큰은 발급된 그대로의 43자 Base64url이어야 한다. 비밀번호·확인 값은 NFC 정규화 후 같아야 한다. 15~64 Unicode 코드 포인트, 제어 문자·단독 surrogate·공백만 있는 값 금지, 아이디와 대소문자 구분 없이 같은 값 금지 정책을 적용한다.
+`POST /api/auth/password-reset/confirm`는 JSON 문자열 `resetToken`·`password`·`passwordConfirm`을 받는다. 대상은 토큰으로만 결정하며 요청의 계정 ID는 사용하지 않는다. 토큰은 발급된 그대로의 43자 Base64url이어야 한다. 비밀번호·확인 값은 NFC 정규화 후 같아야 한다. 8~64 Unicode 코드 포인트, 제어 문자·단독 surrogate·공백만 있는 값 금지, 아이디와 대소문자 구분 없이 같은 값 금지 정책을 적용한다.
 
 비밀번호 입력 오류는 400 `INVALID_PASSWORD`이며 유효한 토큰을 보존한다. 필드 누락·형식 오류는 400 `VALIDATION_FAILED`, 토큰 부재·만료·재사용·인증 후 계정 상태/아이디/이메일 변경은 400 `INVALID_RESET_TOKEN`이다. 유효한 요청은 토큰·미사용 코드·발송 예약을 원자적으로 소비한 뒤 해싱한다. 같은 토큰의 동시 변경은 한 요청만 처리한다. 소비 이후 해싱·DB·세션 저장소 장애에는 503 `SERVICE_UNAVAILABLE`이며 이메일 재인증이 필요하다.
 
