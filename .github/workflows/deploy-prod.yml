@@ -26,6 +26,7 @@ jobs:
           DOCKER_NETWORK: ${{ vars.DOCKER_NETWORK || 'pawintalk-network' }}
           SPRING_APPLICATION_NAME: ${{ vars.SPRING_APPLICATION_NAME }}
           SPRING_PROFILES_ACTIVE: ${{ vars.SPRING_PROFILES_ACTIVE }}
+          KAFKA_BOOTSTRAP_SERVERS: ${{ vars.KAFKA_BOOTSTRAP_SERVERS }}
           EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: ${{ vars.EUREKA_CLIENT_SERVICEURL_DEFAULTZONE }}
           EUREKA_INSTANCE_HOSTNAME: ${{ vars.EUREKA_INSTANCE_HOSTNAME }}
           REDIS_HOST: ${{ vars.REDIS_HOST }}
@@ -54,6 +55,9 @@ jobs:
           AUTH_LOGIN_JWT_PUBLIC_JWKS: ${{ secrets.AUTH_LOGIN_JWT_PUBLIC_JWKS }}
         run: |
           set -euo pipefail
+          if [[ -z "${KAFKA_BOOTSTRAP_SERVERS//[[:space:]]/}" ]]; then
+            echo '::error::KAFKA_BOOTSTRAP_SERVERS must not be empty.' >&2; exit 1
+          fi
           login_enabled="${AUTH_LOGIN_JWT_ENABLED:-true}"
           case "${login_enabled,,}" in
             true)
@@ -104,6 +108,7 @@ jobs:
           : > "$work/actions.env"
           names="DEPLOY_IMAGE COMPOSE_PROJECT_NAME DOCKER_NETWORK $(grep -oE '\$\{[A-Za-z_][A-Za-z0-9_]*' deploy/service.yml | sed 's/\${//' | sort -u)"
           for name in $names; do
+            if [[ "$name" == KAFKA_BOOTSTRAP_SERVERS ]]; then continue; fi
             value="${!name-}"
             if [[ -n "$value" ]]; then
               value="${value//\\/\\\\}"
@@ -117,11 +122,12 @@ jobs:
           scp -o BatchMode=yes -o StrictHostKeyChecking=yes -i ~/.ssh/id_deploy \
             deploy/service.yml "$work/actions.env" "$work/mysql.env" "$EC2_USER@$EC2_HOST:$remote/"
           "${ssh_base[@]}" "$EC2_USER@$EC2_HOST" "bash -se -- $(printf '%q ' "$remote" "auth-service" "$check" \
-            "$db_host" "$db_port" "$db_name" "${MYSQL_USERNAME-}" "${DOCKER_NETWORK-}")" <<'REMOTE'
+            "$db_host" "$db_port" "$db_name" "${MYSQL_USERNAME-}" "${DOCKER_NETWORK-}" "$KAFKA_BOOTSTRAP_SERVERS")" <<'REMOTE'
           set -euo pipefail
           remote=$1
           service=$2
           check=$3
+          export KAFKA_BOOTSTRAP_SERVERS="${9:?Set KAFKA_BOOTSTRAP_SERVERS}"
           trap 'rm -rf "$remote"' EXIT
           docker compose --env-file "$remote/actions.env" -f "$remote/service.yml" config --quiet
           applied=$(docker run --rm --network "$8" --env-file "$remote/mysql.env" mysql:8.4.13 \

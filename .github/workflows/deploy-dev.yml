@@ -27,6 +27,7 @@ jobs:
           DOCKER_NETWORK: ${{ vars.DOCKER_NETWORK || 'pawintalk-network' }}
           SPRING_APPLICATION_NAME: ${{ vars.SPRING_APPLICATION_NAME }}
           SPRING_PROFILES_ACTIVE: ${{ vars.SPRING_PROFILES_ACTIVE }}
+          KAFKA_BOOTSTRAP_SERVERS: ${{ vars.KAFKA_BOOTSTRAP_SERVERS }}
           EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: ${{ vars.EUREKA_CLIENT_SERVICEURL_DEFAULTZONE }}
           EUREKA_INSTANCE_HOSTNAME: ${{ vars.EUREKA_INSTANCE_HOSTNAME }}
           REDIS_HOST: ${{ vars.REDIS_HOST }}
@@ -55,6 +56,7 @@ jobs:
           AUTH_LOGIN_JWT_PUBLIC_JWKS: ${{ secrets.AUTH_DEV_JWT_PUBLIC_JWKS }}
         run: |
           $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:KAFKA_BOOTSTRAP_SERVERS)) { throw 'KAFKA_BOOTSTRAP_SERVERS must not be empty.' }
           $loginEnabled = $env:AUTH_LOGIN_JWT_ENABLED
           if ([string]::IsNullOrEmpty($loginEnabled)) { $loginEnabled = 'true' }
           if ($loginEnabled -notin @('true', 'false')) { throw 'AUTH_LOGIN_JWT_ENABLED must be true or false.' }
