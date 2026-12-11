@@ -67,6 +67,9 @@ auth:
       active-kid: ${AUTH_LOGIN_JWT_ACTIVE_KID:}
       private-key-pem: ${AUTH_LOGIN_JWT_PRIVATE_KEY_PEM:}
       public-jwks: ${AUTH_LOGIN_JWT_PUBLIC_JWKS:}
+    social:
+      kakao-app-id: ${AUTH_SOCIAL_KAKAO_APP_ID:}
+      google-client-id: ${AUTH_SOCIAL_GOOGLE_CLIENT_ID:}
   signup:
     email:
       from: ${BREVO_SENDER_EMAIL:}

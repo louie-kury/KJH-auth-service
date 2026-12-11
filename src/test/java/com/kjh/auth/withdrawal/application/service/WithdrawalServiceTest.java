@@ -10,6 +10,11 @@ import com.kjh.auth.withdrawal.application.exception.WithdrawalException;
 import com.kjh.auth.withdrawal.application.exception.WithdrawalException.Error;
 import com.kjh.auth.withdrawal.application.port.out.WithdrawalIdentityPort;
 import com.kjh.auth.withdrawal.application.port.out.WithdrawalStorePort;
+import com.kjh.auth.withdrawal.application.port.out.WithdrawalStorePort.StoredCredentials;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.UUID;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,16 +27,19 @@ class WithdrawalServiceTest {
     private final WithdrawalStorePort store = mock(WithdrawalStorePort.class);
     private final SessionStorePort sessions = mock(SessionStorePort.class);
     private final LoginPasswordVerifier passwords = mock(LoginPasswordVerifier.class);
-    private final WithdrawalService service = new WithdrawalService(identities, store, sessions, passwords);
+    private final Instant now = Instant.parse("2026-12-11T00:00:00Z");
+    private final WithdrawalService service = new WithdrawalService(identities, store, sessions, passwords,
+            Clock.fixed(now, ZoneOffset.UTC));
     private String hash = "stored-hash";
+    private boolean socialOnly;
 
     @BeforeEach
     void setup() {
-        when(identities.authenticate("token")).thenReturn(new WithdrawalIdentityPort.Identity(account, session));
+        when(identities.authenticate("token")).thenReturn(new WithdrawalIdentityPort.Identity(account, session, now));
         when(sessions.check(account, session)).thenReturn(SessionStatus.ACTIVE);
         doAnswer(call -> {
-            Consumer<String> authorize = call.getArgument(1);
-            authorize.accept(hash);
+            Consumer<StoredCredentials> authorize = call.getArgument(1);
+            authorize.accept(new StoredCredentials(hash, socialOnly));
             return null;
         }).when(store).withdraw(eq(account), any());
     }
@@ -53,9 +61,49 @@ class WithdrawalServiceTest {
     }
 
     @Test
-    void socialOnlyAccountIsRejected() {
+    void socialAccountWithdrawsWithoutPasswordWithinTenMinutesOfLogin() {
         hash = null;
-        assertError(Error.WITHDRAWAL_NOT_ALLOWED, () -> service.withdraw("token", "password"));
+        socialOnly = true;
+        when(identities.authenticate("token")).thenReturn(
+                new WithdrawalIdentityPort.Identity(account, session, now.minus(Duration.ofMinutes(10))));
+        service.withdraw("token", null);
+        verifyNoInteractions(passwords);
+        verify(sessions).revokeAll(account);
+    }
+
+    @Test
+    void socialAccountRequiresReloginAfterTenMinutes() {
+        hash = null;
+        socialOnly = true;
+        when(identities.authenticate("token")).thenReturn(
+                new WithdrawalIdentityPort.Identity(account, session, now.minus(Duration.ofMinutes(10)).minusSeconds(1)));
+        assertError(Error.REAUTHENTICATION_REQUIRED, () -> service.withdraw("token", null));
+        verifyNoInteractions(passwords);
+        verify(sessions, never()).revokeAll(any());
+    }
+
+    @Test
+    void missingOrEmptyCredentialWithoutSocialLinkIsNotPasswordless() {
+        for (String stored : new String[]{null, ""}) {
+            hash = stored;
+            assertError(Error.INVALID_PASSWORD, () -> service.withdraw("token", null));
+        }
+        verify(sessions, never()).revokeAll(any());
+    }
+
+    @Test
+    void credentialRowWithNullHashIsRejectedAndKeepsSession() {
+        // Adapter reports socialOnly=false when a credential row exists, even if its hash is NULL and a link exists.
+        hash = null;
+        socialOnly = false;
+        assertError(Error.INVALID_PASSWORD, () -> service.withdraw("token", null));
+        verify(sessions, never()).revokeAll(any());
+        verifyNoInteractions(passwords);
+    }
+
+    @Test
+    void passwordAccountStillRequiresPassword() {
+        assertError(Error.INVALID_PASSWORD, () -> service.withdraw("token", null));
         verifyNoInteractions(passwords);
         verify(sessions, never()).revokeAll(any());
     }
@@ -75,8 +123,7 @@ class WithdrawalServiceTest {
     }
 
     @Test
-    void missingOrOversizedPasswordDoesNotEnterTransaction() {
-        assertError(Error.INVALID_PASSWORD, () -> service.withdraw("token", null));
+    void oversizedPasswordDoesNotEnterTransaction() {
         assertError(Error.INVALID_PASSWORD, () -> service.withdraw("token", "a".repeat(513)));
         verifyNoInteractions(store);
     }

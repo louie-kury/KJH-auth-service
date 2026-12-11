@@ -2,6 +2,7 @@ package com.kjh.auth.config;
 
 import com.kjh.auth.account.adapter.out.mysql.AccountRepository;
 import com.kjh.auth.account.adapter.out.mysql.LoginCredentialRepository;
+import com.kjh.auth.account.adapter.out.mysql.SocialAuthRepository;
 import com.kjh.auth.account.adapter.out.mysql.UserProfileRepository;
 import com.kjh.auth.account.adapter.out.mysql.MysqlWithdrawalStoreAdapter;
 import com.kjh.auth.common.adapter.out.crypto.Argon2PasswordHashAdapter;
@@ -23,8 +24,9 @@ import org.springframework.transaction.PlatformTransactionManager;
 class WithdrawalConfig {
     @Bean
     WithdrawalStorePort withdrawalStore(AccountRepository accounts, LoginCredentialRepository credentials,
-            UserProfileRepository profiles, PlatformTransactionManager transactions) {
-        return new MysqlWithdrawalStoreAdapter(accounts, credentials, profiles, transactions, Clock.systemUTC());
+            UserProfileRepository profiles, SocialAuthRepository socialAuths, PlatformTransactionManager transactions) {
+        return new MysqlWithdrawalStoreAdapter(accounts, credentials, profiles, socialAuths, transactions,
+                Clock.systemUTC());
     }
 
     @Bean
@@ -33,7 +35,7 @@ class WithdrawalConfig {
             @Value("${auth.login.jwt.audience}") String audience,
             WithdrawalStorePort accounts, SessionStorePort sessions) {
         return new WithdrawalService(new JwtWithdrawalIdentityAdapter(keys, issuer, audience, Clock.systemUTC()),
-                accounts, sessions, new Argon2PasswordHashAdapter());
+                accounts, sessions, new Argon2PasswordHashAdapter(), Clock.systemUTC());
     }
 
     @Bean

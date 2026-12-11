@@ -3,6 +3,7 @@ package com.kjh.auth.account.adapter.out.mysql;
 import com.kjh.auth.withdrawal.application.exception.WithdrawalException;
 import com.kjh.auth.withdrawal.application.exception.WithdrawalException.Error;
 import com.kjh.auth.withdrawal.application.port.out.WithdrawalStorePort;
+import com.kjh.auth.withdrawal.application.port.out.WithdrawalStorePort.StoredCredentials;
 import jakarta.persistence.PersistenceException;
 import java.time.Clock;
 import java.time.LocalDateTime;
@@ -21,21 +22,24 @@ public final class MysqlWithdrawalStoreAdapter implements WithdrawalStorePort {
     private final AccountRepository accounts;
     private final LoginCredentialRepository credentials;
     private final UserProfileRepository profiles;
+    private final SocialAuthRepository socialAuths;
     private final TransactionTemplate transaction;
     private final Clock clock;
 
     public MysqlWithdrawalStoreAdapter(AccountRepository accounts, LoginCredentialRepository credentials,
-            UserProfileRepository profiles, PlatformTransactionManager transactions, Clock clock) {
+            UserProfileRepository profiles, SocialAuthRepository socialAuths, PlatformTransactionManager transactions,
+            Clock clock) {
         this.accounts = accounts;
         this.credentials = credentials;
         this.profiles = profiles;
+        this.socialAuths = socialAuths;
         this.clock = clock;
         transaction = new TransactionTemplate(transactions);
         transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     @Override
-    public void withdraw(UUID accountId, Consumer<String> authorizePasswordHash) {
+    public void withdraw(UUID accountId, Consumer<StoredCredentials> authorize) {
         try {
             transaction.executeWithoutResult(status -> {
                 var account = accounts.findByUuidForUpdate(accountId.toString())
@@ -45,13 +49,17 @@ public final class MysqlWithdrawalStoreAdapter implements WithdrawalStorePort {
                 }
                 var credential = credentials.findByAccountIdForUpdate(account.id()).orElse(null);
                 var profile = profiles.findByAccountUuid(accountId.toString());
-                authorizePasswordHash.accept(credential == null ? null : credential.passwordHash());
+                authorize.accept(credential != null
+                        ? new StoredCredentials(credential.passwordHash(), false)
+                        : new StoredCredentials(null, socialAuths.existsForAccount(account.id())));
                 var now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
                 account.withdraw(now);
                 if (credential != null) {
                     credential.withdraw(accountId.toString());
                 }
                 profile.ifPresent(UserProfileEntity::withdraw);
+                // Unlinking lets the same provider account sign up again.
+                socialAuths.deleteByAccountId(account.id());
             });
         } catch (DataAccessException | TransactionException | PersistenceException exception) {
             throw new WithdrawalException(Error.SERVICE_UNAVAILABLE, exception);

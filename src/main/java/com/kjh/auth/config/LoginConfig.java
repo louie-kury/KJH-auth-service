@@ -16,14 +16,26 @@ import com.kjh.auth.login.application.service.LoginCredentialVerifier;
 import com.kjh.auth.login.application.service.LoginFinalization;
 import com.kjh.auth.login.application.service.LoginService;
 import com.kjh.auth.login.application.service.RefreshTokenGenerator;
+import com.kjh.auth.account.adapter.out.mysql.MysqlSocialAccountStore;
+import com.kjh.auth.account.adapter.out.mysql.SocialAuthRepository;
+import com.kjh.auth.account.adapter.out.mysql.UserProfileRepository;
+import com.kjh.auth.login.adapter.out.http.OAuthSocialIdentityAdapter;
+import com.kjh.auth.login.application.port.in.SocialLoginUseCase;
+import com.kjh.auth.login.application.service.SocialLoginService;
+import com.kjh.auth.signup.application.service.MemberProfileSetupService;
 import io.lettuce.core.RedisClient;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.web.client.RestClient;
 
+import java.net.http.HttpClient;
 import java.time.Clock;
+import java.time.Duration;
 
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(name = "auth.login.jwt.enabled", havingValue = "true")
@@ -49,5 +61,26 @@ class LoginConfig {
         var finalization = new LoginFinalization(new MysqlLoginCredentialCommit(accounts, loginCredentials, transactions),
                 sessions);
         return new LoginService(credentials, accessTokens, finalization, new RefreshTokenGenerator(Clock.systemUTC()));
+    }
+
+    @Bean
+    SocialLoginUseCase socialLoginUseCase(AccountRepository accounts, UserProfileRepository profiles,
+            SocialAuthRepository socialAuths, PlatformTransactionManager transactions,
+            AccessTokenIssuer accessTokens, SessionStorePort sessions, MemberProfileSetupService memberProfiles,
+            @Value("${auth.login.social.kakao-app-id:}") String kakaoAppId,
+            @Value("${auth.login.social.google-client-id:}") String googleClientId) {
+        var identities = new OAuthSocialIdentityAdapter(providerClient("https://kapi.kakao.com"),
+                providerClient("https://oauth2.googleapis.com"), kakaoAppId.trim(), googleClientId.trim());
+        return new SocialLoginService(identities,
+                new MysqlSocialAccountStore(accounts, socialAuths, profiles, transactions), memberProfiles,
+                accessTokens, sessions, new RefreshTokenGenerator(Clock.systemUTC()));
+    }
+
+    private static RestClient providerClient(String origin) {
+        var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2))
+                .followRedirects(HttpClient.Redirect.NEVER).build();
+        var factory = new JdkClientHttpRequestFactory(http);
+        factory.setReadTimeout(Duration.ofSeconds(3));
+        return RestClient.builder().requestFactory(factory).baseUrl(origin).build();
     }
 }

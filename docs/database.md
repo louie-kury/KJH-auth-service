@@ -201,3 +201,21 @@ Redis 실패는 DB 트랜잭션을 롤백한다. DB 커밋 실패 시 DB 원본�
 Member 정리 대기 플래그는 탈퇴와 같은 커밋에 기록하는 영속 작업이다. 작업자는 30초 기본 간격으로 상한 ID를 고정해 100개씩 순회하고, 한 순회 종료 후 실패 항목을 다시 읽는다. 신규 탈퇴가 계속 들어와도 기존 실패 작업의 다음 순회가 끝없이 밀리지 않는다. 재시작 시 커서는 0부터 시작하며 미완료 플래그를 다시 읽는다. 여러 인스턴스의 중복 호출·응답 유실은 Member의 UUID 단위 멱등 DELETE로 처리한다. 204 후 DB 확인 저장 실패도 다시 요청한다. 실패 중에는 1을 유지하고 경고를 기록하며 Auth 탈퇴를 되돌리지 않는다.
 
 대기 상태는 account의 WITHDRAWN·withdrawal_cleanup_pending = 1 조건으로 확인한다. 완료는 pending = 0으로 확인한다. 새 UUID 재가입에는 대기 상태나 이전 Member 데이터를 연결하지 않는다. 성별·생년월일·축약 지역은 무기한 보관하며 탈퇴 시각 기준 연령대를 계산할 수 있다.
+
+탈퇴 트랜잭션은 같은 계정의 `social_auth` 행을 삭제한다. 같은 공급자 계정으로 다시 로그인하면 새 UUID의 새 계정으로 가입한다.
+
+## 소셜 로그인 저장 경계 (#78)
+
+`V5__add_social_login.sql`은 다음을 적용한다.
+
+- `account.phone_number`, `gender`, `birth_date`, `address`를 NULL 허용으로 바꾼다. 소셜 가입은 이 값을 받지 않는다. 기존 행의 값은 바뀌지 않는다.
+- `social_auth`(`account_id`, `provider`, `provider_id`, `created_at`)를 만든다. `(provider, provider_id)`는 UNIQUE, `account_id`는 `account.id` FK다. `provider`는 next-auth provider id(`kakao`, `google`)를 그대로 저장한다.
+
+| 단계 | 처리 |
+| --- | --- |
+| 계정 판정·가입 | 독립 트랜잭션에서 연결을 조회한다. 없고 같은 이메일 계정도 없으면 `account`·`social_auth`·`user_profile`을 한 번에 커밋한다. `login_credential`은 만들지 않는다. |
+| 동시 첫 로그인 | 동시 요청의 UNIQUE 위반(MySQL 1062)은 한 번 다시 판정한다. 먼저 커밋한 요청의 계정으로 로그인하거나, 이메일 계정이 먼저 생겼으면 409다. |
+| 세션 생성 | `account` 비관적 잠금 안에서 활성 상태와 연결이 그대로인지 확인한 뒤 Redis 세션을 만든다. 탈퇴와 직렬화된다. MySQL 커밋이 실패하면 만든 세션을 로그아웃한다. |
+| Member 프로필 | 커밋 후 시도하며 실패하면 `PENDING`으로 남겨 재시도 스케줄러가 완료한다. 소셜 계정은 닉네임 충돌 시 새 무작위 닉네임으로 최대 3회 시도한다. |
+
+롤백: V5 이전 애플리케이션은 `social_auth`를 읽지 않으므로 그대로 동작한다. 단, 이미 만들어진 소셜 계정은 NULL 연락처를 가지므로 컬럼을 NOT NULL로 되돌리기 전에 해당 행을 정리해야 한다.
