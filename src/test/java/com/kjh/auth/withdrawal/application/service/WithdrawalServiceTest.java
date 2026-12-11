@@ -31,7 +31,7 @@ class WithdrawalServiceTest {
     private final WithdrawalService service = new WithdrawalService(identities, store, sessions, passwords,
             Clock.fixed(now, ZoneOffset.UTC));
     private String hash = "stored-hash";
-    private boolean socialLinked;
+    private boolean socialOnly;
 
     @BeforeEach
     void setup() {
@@ -39,7 +39,7 @@ class WithdrawalServiceTest {
         when(sessions.check(account, session)).thenReturn(SessionStatus.ACTIVE);
         doAnswer(call -> {
             Consumer<StoredCredentials> authorize = call.getArgument(1);
-            authorize.accept(new StoredCredentials(hash, socialLinked));
+            authorize.accept(new StoredCredentials(hash, socialOnly));
             return null;
         }).when(store).withdraw(eq(account), any());
     }
@@ -63,7 +63,7 @@ class WithdrawalServiceTest {
     @Test
     void socialAccountWithdrawsWithoutPasswordWithinTenMinutesOfLogin() {
         hash = null;
-        socialLinked = true;
+        socialOnly = true;
         when(identities.authenticate("token")).thenReturn(
                 new WithdrawalIdentityPort.Identity(account, session, now.minus(Duration.ofMinutes(10))));
         service.withdraw("token", null);
@@ -74,7 +74,7 @@ class WithdrawalServiceTest {
     @Test
     void socialAccountRequiresReloginAfterTenMinutes() {
         hash = null;
-        socialLinked = true;
+        socialOnly = true;
         when(identities.authenticate("token")).thenReturn(
                 new WithdrawalIdentityPort.Identity(account, session, now.minus(Duration.ofMinutes(10)).minusSeconds(1)));
         assertError(Error.REAUTHENTICATION_REQUIRED, () -> service.withdraw("token", null));
@@ -92,11 +92,13 @@ class WithdrawalServiceTest {
     }
 
     @Test
-    void emptyHashIsRejectedEvenWithSocialLink() {
-        hash = "";
-        socialLinked = true;
+    void credentialRowWithNullHashIsRejectedAndKeepsSession() {
+        // Adapter reports socialOnly=false when a credential row exists, even if its hash is NULL and a link exists.
+        hash = null;
+        socialOnly = false;
         assertError(Error.INVALID_PASSWORD, () -> service.withdraw("token", null));
         verify(sessions, never()).revokeAll(any());
+        verifyNoInteractions(passwords);
     }
 
     @Test

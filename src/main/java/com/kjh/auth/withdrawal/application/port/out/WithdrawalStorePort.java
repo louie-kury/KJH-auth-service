@@ -16,11 +16,14 @@ public interface WithdrawalStorePort {
 
     record PendingWithdrawal(long id, UUID accountId) {}
 
-    /** {@code passwordHash} is null without a login credential; {@code socialLinked} reads social_auth under the lock. */
-    record StoredCredentials(String passwordHash, boolean socialLinked) {
+    /**
+     * {@code socialOnly} is true only when, under the account lock, no login_credential row exists and a
+     * social_auth link does. A credential row with a NULL hash is never social-only.
+     */
+    record StoredCredentials(String passwordHash, boolean socialOnly) {
         @Override
         public String toString() {
-            return "StoredCredentials[socialLinked=" + socialLinked + "]";
+            return "StoredCredentials[socialOnly=" + socialOnly + "]";
         }
     }
 }

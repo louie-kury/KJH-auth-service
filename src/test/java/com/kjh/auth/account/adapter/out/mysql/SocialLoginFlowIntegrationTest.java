@@ -142,13 +142,36 @@ class SocialLoginFlowIntegrationTest {
         new MysqlWithdrawalStoreAdapter(accounts, credentials, profiles, socialAuths, transactions, Clock.systemUTC())
                 .withdraw(linked.uuid(), stored -> {
                     assertNull(stored.passwordHash());
-                    assertTrue(stored.socialLinked());
+                    assertTrue(stored.socialOnly());
                 });
         assertTrue(store().createSessionIfLinked(linked, identity, () -> true).isEmpty());
 
         LinkedAccount rejoined = resolve(identity);
         assertTrue(rejoined.created());
         assertNotEquals(linked.uuid(), rejoined.uuid());
+    }
+
+    @Test
+    void socialLinkWithNullHashCredentialRowIsNotSocialOnlyAndKeepsAccount() {
+        LinkedAccount linked = resolve(identity);
+        new TransactionTemplate(transactions).executeWithoutResult(status -> entityManager.createNativeQuery("""
+                insert into login_credential (account_id, login_id, password_hash, created_at, updated_at)
+                values (:id, :loginId, null, now(), now())
+                """).setParameter("id", linked.id()).setParameter("loginId", "n" + providerId)
+                .executeUpdate());
+
+        var rejected = new IllegalStateException("authorization rejected");
+        var thrown = assertThrows(IllegalStateException.class, () ->
+                new MysqlWithdrawalStoreAdapter(accounts, credentials, profiles, socialAuths, transactions,
+                        Clock.systemUTC()).withdraw(linked.uuid(), stored -> {
+                            assertNull(stored.passwordHash());
+                            assertFalse(stored.socialOnly());
+                            throw rejected;
+                        }));
+        assertSame(rejected, thrown);
+        assertEquals("ACTIVE", entityManager.createNativeQuery("select status from account where id = :id")
+                .setParameter("id", linked.id()).getSingleResult());
+        assertTrue(socialAuths.linked(linked.id(), "kakao", providerId));
     }
 
     private LinkedAccount resolve(SocialIdentity social) {

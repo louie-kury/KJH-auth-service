@@ -45,13 +45,13 @@ public final class WithdrawalService implements WithdrawAccountUseCase {
                     throw new WithdrawalException(Error.AUTHENTICATION_REQUIRED);
                 }
                 String storedHash = stored.passwordHash();
-                if (storedHash == null && stored.socialLinked()) {
+                if (stored.socialOnly()) {
                     if (identity.issuedAt().plus(SOCIAL_REAUTHENTICATION_WINDOW).isBefore(clock.instant())) {
                         throw new WithdrawalException(Error.REAUTHENTICATION_REQUIRED);
                     }
                 } else if (storedHash == null || storedHash.isEmpty() || password == null || password.isEmpty()
                         || !passwords.matches(PasswordNormalization.normalize(password), storedHash)) {
-                    // A missing or empty hash without a social link is never treated as passwordless.
+                    // A NULL or empty hash is never treated as passwordless unless the account is social-only.
                     throw new WithdrawalException(Error.INVALID_PASSWORD);
                 }
                 sessions.revokeAll(identity.accountId());

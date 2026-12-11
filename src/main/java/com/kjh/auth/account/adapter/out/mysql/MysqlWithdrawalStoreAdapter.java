@@ -49,8 +49,9 @@ public final class MysqlWithdrawalStoreAdapter implements WithdrawalStorePort {
                 }
                 var credential = credentials.findByAccountIdForUpdate(account.id()).orElse(null);
                 var profile = profiles.findByAccountUuid(accountId.toString());
-                authorize.accept(new StoredCredentials(credential == null ? null : credential.passwordHash(),
-                        socialAuths.existsForAccount(account.id())));
+                authorize.accept(credential != null
+                        ? new StoredCredentials(credential.passwordHash(), false)
+                        : new StoredCredentials(null, socialAuths.existsForAccount(account.id())));
                 var now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
                 account.withdraw(now);
                 if (credential != null) {
