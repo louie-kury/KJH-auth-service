@@ -10,6 +10,7 @@ import com.kjh.auth.withdrawal.application.exception.WithdrawalException;
 import com.kjh.auth.withdrawal.application.exception.WithdrawalException.Error;
 import com.kjh.auth.withdrawal.application.port.out.WithdrawalIdentityPort;
 import com.kjh.auth.withdrawal.application.port.out.WithdrawalStorePort;
+import com.kjh.auth.withdrawal.application.port.out.WithdrawalStorePort.StoredCredentials;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -30,14 +31,15 @@ class WithdrawalServiceTest {
     private final WithdrawalService service = new WithdrawalService(identities, store, sessions, passwords,
             Clock.fixed(now, ZoneOffset.UTC));
     private String hash = "stored-hash";
+    private boolean socialLinked;
 
     @BeforeEach
     void setup() {
         when(identities.authenticate("token")).thenReturn(new WithdrawalIdentityPort.Identity(account, session, now));
         when(sessions.check(account, session)).thenReturn(SessionStatus.ACTIVE);
         doAnswer(call -> {
-            Consumer<String> authorize = call.getArgument(1);
-            authorize.accept(hash);
+            Consumer<StoredCredentials> authorize = call.getArgument(1);
+            authorize.accept(new StoredCredentials(hash, socialLinked));
             return null;
         }).when(store).withdraw(eq(account), any());
     }
@@ -61,6 +63,7 @@ class WithdrawalServiceTest {
     @Test
     void socialAccountWithdrawsWithoutPasswordWithinTenMinutesOfLogin() {
         hash = null;
+        socialLinked = true;
         when(identities.authenticate("token")).thenReturn(
                 new WithdrawalIdentityPort.Identity(account, session, now.minus(Duration.ofMinutes(10))));
         service.withdraw("token", null);
@@ -71,10 +74,28 @@ class WithdrawalServiceTest {
     @Test
     void socialAccountRequiresReloginAfterTenMinutes() {
         hash = null;
+        socialLinked = true;
         when(identities.authenticate("token")).thenReturn(
                 new WithdrawalIdentityPort.Identity(account, session, now.minus(Duration.ofMinutes(10)).minusSeconds(1)));
         assertError(Error.REAUTHENTICATION_REQUIRED, () -> service.withdraw("token", null));
         verifyNoInteractions(passwords);
+        verify(sessions, never()).revokeAll(any());
+    }
+
+    @Test
+    void missingOrEmptyCredentialWithoutSocialLinkIsNotPasswordless() {
+        for (String stored : new String[]{null, ""}) {
+            hash = stored;
+            assertError(Error.INVALID_PASSWORD, () -> service.withdraw("token", null));
+        }
+        verify(sessions, never()).revokeAll(any());
+    }
+
+    @Test
+    void emptyHashIsRejectedEvenWithSocialLink() {
+        hash = "";
+        socialLinked = true;
+        assertError(Error.INVALID_PASSWORD, () -> service.withdraw("token", null));
         verify(sessions, never()).revokeAll(any());
     }
 

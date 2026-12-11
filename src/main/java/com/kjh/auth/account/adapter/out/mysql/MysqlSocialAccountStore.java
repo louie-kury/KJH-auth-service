@@ -71,6 +71,9 @@ public final class MysqlSocialAccountStore implements SocialAccountStore {
                 AccountEntity account = link.get().account();
                 return new LinkedAccount(account.id(), UUID.fromString(account.uuid()), false);
             }
+            if (email == null) {
+                throw new EmailRequiredException();
+            }
             if (accounts.existsByEmail(email.value())) {
                 throw new EmailAlreadyRegisteredException();
             }

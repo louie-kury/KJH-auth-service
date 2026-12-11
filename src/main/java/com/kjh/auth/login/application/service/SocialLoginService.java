@@ -64,20 +64,23 @@ public final class SocialLoginService implements SocialLoginUseCase {
                     refreshToken.expiresAt(), replaced);
         } catch (SocialAccountStore.EmailAlreadyRegisteredException exception) {
             throw new LoginException(Error.SOCIAL_EMAIL_ALREADY_REGISTERED, exception);
+        } catch (SocialAccountStore.EmailRequiredException exception) {
+            throw new LoginException(Error.SOCIAL_EMAIL_REQUIRED, exception);
         } catch (SocialIdentityPort.UnavailableException | SocialAccountStore.UnavailableException
                 | AccessTokenIssuer.UnavailableException | SessionStorePort.UnavailableException exception) {
             throw new LoginException(Error.SERVICE_UNAVAILABLE, exception);
         }
     }
 
+    // Null is only rejected for new signups; existing links log in even after email consent is withdrawn.
     private static Email verifiedEmail(SocialIdentity identity) {
         if (identity.verifiedEmail() == null) {
-            throw new LoginException(Error.SOCIAL_EMAIL_REQUIRED);
+            return null;
         }
         try {
             return new Email(identity.verifiedEmail());
         } catch (IllegalArgumentException exception) {
-            throw new LoginException(Error.SOCIAL_EMAIL_REQUIRED, exception);
+            return null;
         }
     }
 

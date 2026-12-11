@@ -113,6 +113,20 @@ class SocialLoginFlowIntegrationTest {
     }
 
     @Test
+    void missingEmailStillLogsInExistingLinkButBlocksNewSignup() {
+        LinkedAccount linked = resolve(identity);
+        // Email consent withdrawn after signup: the provider no longer shares it.
+        LinkedAccount again = store().resolve(identity, null, "홍길동", Nickname.random());
+        assertEquals(linked.uuid(), again.uuid());
+        assertFalse(again.created());
+
+        var unlinked = new SocialIdentity(SocialProvider.KAKAO, providerId + "x", null);
+        assertThrows(SocialAccountStore.EmailRequiredException.class,
+                () -> store().resolve(unlinked, null, "홍길동", Nickname.random()));
+        assertTrue(socialAuths.findLink("kakao", providerId + "x").isEmpty());
+    }
+
+    @Test
     void concurrentFirstLoginsResolveToOneAccount() {
         var first = CompletableFuture.supplyAsync(() -> resolve(identity));
         var second = CompletableFuture.supplyAsync(() -> resolve(identity));
@@ -126,7 +140,10 @@ class SocialLoginFlowIntegrationTest {
     void withdrawalUnlinksSoSessionIsRefusedAndProviderCanSignUpAgain() {
         LinkedAccount linked = resolve(identity);
         new MysqlWithdrawalStoreAdapter(accounts, credentials, profiles, socialAuths, transactions, Clock.systemUTC())
-                .withdraw(linked.uuid(), storedHash -> assertNull(storedHash));
+                .withdraw(linked.uuid(), stored -> {
+                    assertNull(stored.passwordHash());
+                    assertTrue(stored.socialLinked());
+                });
         assertTrue(store().createSessionIfLinked(linked, identity, () -> true).isEmpty());
 
         LinkedAccount rejoined = resolve(identity);

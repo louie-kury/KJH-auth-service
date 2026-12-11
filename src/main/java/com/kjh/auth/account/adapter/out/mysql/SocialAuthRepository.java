@@ -21,6 +21,9 @@ public interface SocialAuthRepository extends JpaRepository<SocialAuthEntity, Lo
     boolean linked(@Param("accountId") Long accountId, @Param("provider") String provider,
             @Param("providerId") String providerId);
 
+    @Query("select count(social) > 0 from SocialAuthEntity social where social.account.id = :accountId")
+    boolean existsForAccount(@Param("accountId") Long accountId);
+
     @Modifying(flushAutomatically = true)
     @Query("delete from SocialAuthEntity social where social.account.id = :accountId")
     int deleteByAccountId(@Param("accountId") Long accountId);

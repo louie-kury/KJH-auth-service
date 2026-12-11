@@ -27,7 +27,6 @@ import io.lettuce.core.RedisClient;
 import jakarta.persistence.EntityManager;
 import java.net.URI;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -211,8 +210,9 @@ class WithdrawalFlowIntegrationTest {
         assertActive();
         new TransactionTemplate(transactions).executeWithoutResult(status ->
                 credentials.findByAccountIdForUpdate(databaseId).orElseThrow().updatePasswordHash(null));
-        issuedAt = Instant.now().minus(Duration.ofMinutes(11));
-        assertError(Error.REAUTHENTICATION_REQUIRED, () -> service(sessions).withdraw("token", null));
+        // A fresh session without a social link must not bypass the password.
+        issuedAt = Instant.now();
+        assertError(Error.INVALID_PASSWORD, () -> service(sessions).withdraw("token", null));
         assertEquals("ACTIVE", accountRow()[0]);
         assertEquals(SessionStatus.ACTIVE, sessions.check(account, session));
     }

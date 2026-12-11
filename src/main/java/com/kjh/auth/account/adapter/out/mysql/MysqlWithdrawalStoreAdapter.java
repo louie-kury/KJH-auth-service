@@ -3,6 +3,7 @@ package com.kjh.auth.account.adapter.out.mysql;
 import com.kjh.auth.withdrawal.application.exception.WithdrawalException;
 import com.kjh.auth.withdrawal.application.exception.WithdrawalException.Error;
 import com.kjh.auth.withdrawal.application.port.out.WithdrawalStorePort;
+import com.kjh.auth.withdrawal.application.port.out.WithdrawalStorePort.StoredCredentials;
 import jakarta.persistence.PersistenceException;
 import java.time.Clock;
 import java.time.LocalDateTime;
@@ -38,7 +39,7 @@ public final class MysqlWithdrawalStoreAdapter implements WithdrawalStorePort {
     }
 
     @Override
-    public void withdraw(UUID accountId, Consumer<String> authorizePasswordHash) {
+    public void withdraw(UUID accountId, Consumer<StoredCredentials> authorize) {
         try {
             transaction.executeWithoutResult(status -> {
                 var account = accounts.findByUuidForUpdate(accountId.toString())
@@ -48,7 +49,8 @@ public final class MysqlWithdrawalStoreAdapter implements WithdrawalStorePort {
                 }
                 var credential = credentials.findByAccountIdForUpdate(account.id()).orElse(null);
                 var profile = profiles.findByAccountUuid(accountId.toString());
-                authorizePasswordHash.accept(credential == null ? null : credential.passwordHash());
+                authorize.accept(new StoredCredentials(credential == null ? null : credential.passwordHash(),
+                        socialAuths.existsForAccount(account.id())));
                 var now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
                 account.withdraw(now);
                 if (credential != null) {

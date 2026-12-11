@@ -40,16 +40,18 @@ public final class WithdrawalService implements WithdrawAccountUseCase {
             throw new WithdrawalException(Error.INVALID_PASSWORD);
         }
         try {
-            accounts.withdraw(identity.accountId(), storedHash -> {
+            accounts.withdraw(identity.accountId(), stored -> {
                 if (sessions.check(identity.accountId(), identity.sessionId()) != SessionStatus.ACTIVE) {
                     throw new WithdrawalException(Error.AUTHENTICATION_REQUIRED);
                 }
-                if (storedHash == null || storedHash.isEmpty()) {
+                String storedHash = stored.passwordHash();
+                if (storedHash == null && stored.socialLinked()) {
                     if (identity.issuedAt().plus(SOCIAL_REAUTHENTICATION_WINDOW).isBefore(clock.instant())) {
                         throw new WithdrawalException(Error.REAUTHENTICATION_REQUIRED);
                     }
-                } else if (password == null || password.isEmpty()
+                } else if (storedHash == null || storedHash.isEmpty() || password == null || password.isEmpty()
                         || !passwords.matches(PasswordNormalization.normalize(password), storedHash)) {
+                    // A missing or empty hash without a social link is never treated as passwordless.
                     throw new WithdrawalException(Error.INVALID_PASSWORD);
                 }
                 sessions.revokeAll(identity.accountId());

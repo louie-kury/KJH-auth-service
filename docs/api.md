@@ -974,7 +974,7 @@ POST /api/auth/social/login (Gateway 외부 경로 /auth-service/api/auth/social
 | --- | --- | --- |
 | 200 | 없음 | 로그인 성공. 처음이면 계정을 만들고 로그인한다 |
 | 400 | VALIDATION_FAILED | JSON 오류, 지원하지 않는 provider, 토큰 형식 오류 |
-| 400 | SOCIAL_EMAIL_REQUIRED | 공급자가 인증된 이메일을 주지 않음. 카카오 이메일 동의 거부 등 |
+| 400 | SOCIAL_EMAIL_REQUIRED | 연결이 없는 신규 가입에서 공급자가 인증된 이메일을 주지 않음. 이미 연결된 계정은 이메일 없이도 로그인한다 |
 | 401 | SOCIAL_AUTHENTICATION_FAILED | 공급자가 토큰을 거부, 다른 앱에 발급된 토큰, `providerAccountId` 불일치, 정지·탈퇴 계정 |
 | 409 | SOCIAL_EMAIL_ALREADY_REGISTERED | 연결되지 않은 같은 이메일 계정이 있음. 자동 연결하지 않는다 |
 | 503 | SERVICE_UNAVAILABLE | 공급자 API·DB·세션 저장소 장애, 공급자 앱 ID 미설정 |

@@ -11,7 +11,7 @@ import java.util.function.BooleanSupplier;
 public interface SocialAccountStore {
     /**
      * Returns the linked account. Without a link, creates the account, link and profile in one commit,
-     * unless an account already uses the email.
+     * unless {@code email} is null or an account already uses it.
      */
     LinkedAccount resolve(SocialIdentity identity, Email email, String name, Nickname nickname);
 
@@ -23,6 +23,10 @@ public interface SocialAccountStore {
     }
 
     final class EmailAlreadyRegisteredException extends RuntimeException {
+    }
+
+    /** No link exists and the provider shared no verified email, so the account cannot be created. */
+    final class EmailRequiredException extends RuntimeException {
     }
 
     final class UnavailableException extends RuntimeException {

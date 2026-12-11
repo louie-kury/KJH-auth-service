@@ -65,11 +65,12 @@ class SocialLoginServiceTest {
     }
 
     @Test
-    void missingVerifiedEmailIsRejectedBeforeStoring() {
+    void missingVerifiedEmailRejectsOnlyNewSignup() {
         when(identities.verify(SocialProvider.KAKAO, "token"))
                 .thenReturn(Optional.of(new SocialIdentity(SocialProvider.KAKAO, "42", null)));
+        when(accounts.resolve(any(), isNull(), any(), any())).thenThrow(new SocialAccountStore.EmailRequiredException());
         assertError(Error.SOCIAL_EMAIL_REQUIRED, () -> service.authenticate(command("42")));
-        verifyNoInteractions(accounts);
+        verify(sessions, never()).create(any(), any(), any(), any());
     }
 
     @Test
