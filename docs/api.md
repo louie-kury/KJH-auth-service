@@ -1017,3 +1017,38 @@ Auth는 설정된 Gateway origin에 DELETE /member-service/api/internal/profiles
 Member는 신뢰된 Auth만 허용하고 UUID 단위 정리·비노출·개인정보 제거·양방향 관계 정리를 커밋한 뒤 204를 반환해야 한다. 이미 정리되었거나 원래 프로필이 없는 계정도 탈퇴 tombstone을 유지한 뒤 204를 반환해야 한다. 이후 같은 UUID로 프로필 생성·수정·관계 생성이 불가능해야 하며, 중복 요청·응답 유실·다중 Auth 인스턴스에도 같은 결과를 보장해야 한다. 202는 접수만 뜻하며 완료 확인으로 사용하지 않는다. 404도 완료로 간주하지 않는다. 새 UUID 재가입에는 영향을 주지 않는다.
 
 이 경로·204 의미·인증·tombstone 계약은 Auth 측 구현과 테스트에 반영한 제안이다. 실제 Member #27 및 Gateway의 내부 경로·인증 연동을 완료하기 전에는 end-to-end 완료를 선언하지 않는다.
+
+## 본인 계정 조회 (#82)
+
+GET /api/auth/accounts/me (Gateway 외부 경로 /auth-service/api/auth/accounts/me)
+
+`Authorization: Bearer <Access JWT>` 하나만 보낸다. 요청 본문·경로·쿼리로 계정을 지정하지 않으며 검증된 JWT의 `sub`·`sid`로만 대상을 결정한다. 따라서 다른 계정의 정보는 조회할 수 없다. JWT 비활성 모드에서는 404다. 모든 응답은 `Cache-Control: no-store`다.
+
+성공 응답 예시:
+
+~~~json
+{
+  "code": 200,
+  "data": {
+    "accountId": "3f2b8c1e-7d4a-4e9b-9a51-2c6f0e8d1b7a",
+    "loginId": "caregiver01",
+    "name": "홍길동",
+    "phoneNumber": "01012345678",
+    "email": "caregiver@example.com",
+    "address": "서울특별시 중구 세종대로 110",
+    "gender": "FEMALE",
+    "birthDate": "1980-05-17"
+  }
+}
+~~~
+
+`data`의 8개 필드는 항상 포함한다. 값은 마스킹하지 않고 저장된 원본을 그대로 응답한다. 소셜 계정은 `loginId`·`phoneNumber`·`address`·`gender`·`birthDate`가 `null`이다. `gender`는 `MALE`·`FEMALE`·`UNKNOWN`, `birthDate`는 `YYYY-MM-DD`다. 비밀번호 해시·소셜 공급자 ID·계정 상태는 응답하지 않는다. 프론트엔드의 `프로필 공개` 항목은 이번 범위에서 제외한다.
+
+| HTTP | errorCode | 의미 |
+| --- | --- | --- |
+| 200 | 없음 | 본인 계정 정보 |
+| 401 | AUTHENTICATION_REQUIRED | Authorization 누락·중복·Bearer 아님, JWT 서명·클레임 오류, 비활성 세션(로그아웃·교체·만료), 정지·탈퇴 계정 |
+| 503 | SERVICE_UNAVAILABLE | Redis 세션 저장소 또는 계정 DB 장애 |
+| 500 | INTERNAL_SERVER_ERROR | 예상하지 못한 오류 |
+
+401의 세부 원인은 구분하지 않는다. 클라이언트는 401이면 다시 로그인한다.

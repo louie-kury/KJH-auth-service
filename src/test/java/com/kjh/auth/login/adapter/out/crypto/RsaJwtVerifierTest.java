@@ -1,8 +1,8 @@
-package com.kjh.auth.withdrawal.adapter.out.crypto;
+package com.kjh.auth.login.adapter.out.crypto;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.kjh.auth.withdrawal.application.exception.WithdrawalException;
+import com.kjh.auth.login.application.port.out.AccessTokenVerifier.InvalidAccessTokenException;
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
@@ -20,7 +20,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-class JwtWithdrawalIdentityAdapterTest {
+class RsaJwtVerifierTest {
     private static RSAKey key;
     private static final Instant NOW = Instant.parse("2026-12-09T10:00:00Z");
     private final UUID account = UUID.randomUUID();
@@ -33,7 +33,7 @@ class JwtWithdrawalIdentityAdapterTest {
 
     @Test
     void acceptsOnlyVerifiedSubjectAndSession() throws Exception {
-        var result = adapter().authenticate(sign(claims().build(), key));
+        var result = adapter().verify(sign(claims().build(), key));
         assertEquals(account, result.accountId());
         assertEquals(session, result.sessionId());
     }
@@ -46,7 +46,7 @@ class JwtWithdrawalIdentityAdapterTest {
                 claims().subject("1-1-1-1-1").build(), claims().issueTime(Date.from(NOW.plusSeconds(1))).build(),
                 claims().notBeforeTime(Date.from(NOW.plusSeconds(1))).build()}) {
             String token = sign(claims, key);
-            assertThrows(WithdrawalException.class, () -> adapter().authenticate(token));
+            assertThrows(InvalidAccessTokenException.class, () -> adapter().verify(token));
         }
     }
 
@@ -56,7 +56,7 @@ class JwtWithdrawalIdentityAdapterTest {
         String forged = sign(claims().build(), other);
         String unknown = sign(claims().build(), new RSAKeyGenerator(2048).keyID("other-key").generate());
         for (String token : new String[]{forged, unknown, "invalid", null, "a".repeat(8193)}) {
-            assertThrows(WithdrawalException.class, () -> adapter().authenticate(token));
+            assertThrows(InvalidAccessTokenException.class, () -> adapter().verify(token));
         }
     }
 
@@ -66,8 +66,8 @@ class JwtWithdrawalIdentityAdapterTest {
                 .issueTime(Date.from(NOW.minusSeconds(1))).expirationTime(Date.from(NOW.plusSeconds(60)));
     }
 
-    private JwtWithdrawalIdentityAdapter adapter() {
-        return new JwtWithdrawalIdentityAdapter(() -> new JWKSet(key.toPublicJWK()).toJSONObject(),
+    private RsaJwtVerifier adapter() {
+        return new RsaJwtVerifier(() -> new JWKSet(key.toPublicJWK()).toJSONObject(),
                 "https://auth.example", "test-api", Clock.fixed(NOW, ZoneOffset.UTC));
     }
 

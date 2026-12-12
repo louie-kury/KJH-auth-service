@@ -8,7 +8,7 @@ import com.kjh.auth.login.application.port.out.SessionStorePort;
 import com.kjh.auth.login.domain.SessionStatus;
 import com.kjh.auth.withdrawal.application.exception.WithdrawalException;
 import com.kjh.auth.withdrawal.application.exception.WithdrawalException.Error;
-import com.kjh.auth.withdrawal.application.port.out.WithdrawalIdentityPort;
+import com.kjh.auth.login.application.port.out.AccessTokenVerifier;
 import com.kjh.auth.withdrawal.application.port.out.WithdrawalStorePort;
 import com.kjh.auth.withdrawal.application.port.out.WithdrawalStorePort.StoredCredentials;
 import java.time.Clock;
@@ -23,7 +23,7 @@ import org.junit.jupiter.api.Test;
 class WithdrawalServiceTest {
     private final UUID account = UUID.randomUUID();
     private final UUID session = UUID.randomUUID();
-    private final WithdrawalIdentityPort identities = mock(WithdrawalIdentityPort.class);
+    private final AccessTokenVerifier identities = mock(AccessTokenVerifier.class);
     private final WithdrawalStorePort store = mock(WithdrawalStorePort.class);
     private final SessionStorePort sessions = mock(SessionStorePort.class);
     private final LoginPasswordVerifier passwords = mock(LoginPasswordVerifier.class);
@@ -35,7 +35,7 @@ class WithdrawalServiceTest {
 
     @BeforeEach
     void setup() {
-        when(identities.authenticate("token")).thenReturn(new WithdrawalIdentityPort.Identity(account, session, now));
+        when(identities.verify("token")).thenReturn(new AccessTokenVerifier.Identity(account, session, now));
         when(sessions.check(account, session)).thenReturn(SessionStatus.ACTIVE);
         doAnswer(call -> {
             Consumer<StoredCredentials> authorize = call.getArgument(1);
@@ -55,6 +55,13 @@ class WithdrawalServiceTest {
     }
 
     @Test
+    void invalidAccessTokenRequiresAuthenticationWithoutTouchingStore() {
+        when(identities.verify("bad")).thenThrow(new AccessTokenVerifier.InvalidAccessTokenException());
+        assertError(Error.AUTHENTICATION_REQUIRED, () -> service.withdraw("bad", "password"));
+        verifyNoInteractions(store);
+    }
+
+    @Test
     void wrongPasswordDoesNotRevokeSessions() {
         assertError(Error.INVALID_PASSWORD, () -> service.withdraw("token", "wrong"));
         verify(sessions, never()).revokeAll(any());
@@ -64,8 +71,8 @@ class WithdrawalServiceTest {
     void socialAccountWithdrawsWithoutPasswordWithinTenMinutesOfLogin() {
         hash = null;
         socialOnly = true;
-        when(identities.authenticate("token")).thenReturn(
-                new WithdrawalIdentityPort.Identity(account, session, now.minus(Duration.ofMinutes(10))));
+        when(identities.verify("token")).thenReturn(
+                new AccessTokenVerifier.Identity(account, session, now.minus(Duration.ofMinutes(10))));
         service.withdraw("token", null);
         verifyNoInteractions(passwords);
         verify(sessions).revokeAll(account);
@@ -75,8 +82,8 @@ class WithdrawalServiceTest {
     void socialAccountRequiresReloginAfterTenMinutes() {
         hash = null;
         socialOnly = true;
-        when(identities.authenticate("token")).thenReturn(
-                new WithdrawalIdentityPort.Identity(account, session, now.minus(Duration.ofMinutes(10)).minusSeconds(1)));
+        when(identities.verify("token")).thenReturn(
+                new AccessTokenVerifier.Identity(account, session, now.minus(Duration.ofMinutes(10)).minusSeconds(1)));
         assertError(Error.REAUTHENTICATION_REQUIRED, () -> service.withdraw("token", null));
         verifyNoInteractions(passwords);
         verify(sessions, never()).revokeAll(any());

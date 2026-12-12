@@ -186,3 +186,7 @@ Auth DB 익명화와 withdrawal_cleanup_pending = 1을 한 트랜잭션에 기�
 | BFF | 서버에 저장된 Access JWT와 현재 비밀번호 전달, Auth 성공 시 BFF 세션·토큰·쿠키 정리, 응답 유실·이미 종료된 세션 처리 |
 
 실제 Gateway·BFF·Member 파일은 이번 Auth 변경에 포함하지 않는다. Auth의 Redis 세션 검사로 기존 JWT의 비활성을 검증할 수 있으나 Gateway가 실제 보호 요청을 거부하는지는 후속 통합 검증이 필요하다. Member DELETE 미구현·인증/라우팅 장애 중에는 Auth 탈퇴를 유지하고 DB 대기 플래그와 경고로 미완료를 추적한다. Auth 200 시점의 Member 비노출은 아직 보장하지 않는다.
+
+## 본인 계정 조회 구성 (#82)
+
+Access JWT 검증은 토큰 발급과 같은 login이 소유한다. 출력 포트 `login/application/port/out/AccessTokenVerifier`와 구현 `login/adapter/out/crypto/RsaJwtVerifier`를 탈퇴와 본인 계정 조회가 함께 사용한다. 본인 계정 조회는 여러 기능이 공유하는 계정 책임이므로 `account/application`에 유스케이스를 두고, 웹 어댑터는 `account/adapter/in/web`, MySQL 조회는 기존 `account/adapter/out/mysql`에 둔다.
