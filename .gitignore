@@ -6,3 +6,4 @@
 deploy/runtime.env
 
 .env
+/src/main/resources/application-local.yml

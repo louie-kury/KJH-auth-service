@@ -19,7 +19,7 @@ import com.kjh.auth.login.application.service.RefreshTokenGenerator;
 import com.kjh.auth.login.domain.SessionStatus;
 import com.kjh.auth.withdrawal.application.exception.WithdrawalException;
 import com.kjh.auth.withdrawal.application.exception.WithdrawalException.Error;
-import com.kjh.auth.withdrawal.application.port.out.WithdrawalIdentityPort.Identity;
+import com.kjh.auth.login.application.port.out.AccessTokenVerifier.Identity;
 import com.kjh.auth.withdrawal.application.service.WithdrawalService;
 import com.kjh.auth.withdrawal.application.service.WithdrawalCleanupService;
 import io.lettuce.core.ClientOptions;
@@ -187,6 +187,30 @@ class WithdrawalFlowIntegrationTest {
         assertFalse(store.pendingAfter(0, Long.MAX_VALUE, 100).stream()
                 .anyMatch(item -> item.accountId().equals(account)));
         assertTrue(accounts.findById(newId).orElseThrow().activeForProfileSetup());
+    }
+
+    @Test
+    void myAccountLookupReturnsActiveAccountOnlyUntilWithdrawal() {
+        var lookup = new MysqlMyAccountLookup(accounts);
+        var found = lookup.findActive(account).orElseThrow();
+        assertEquals(account, found.accountId());
+        assertEquals(loginId.value(), found.loginId());
+        assertEquals("홍길동", found.name());
+        assertEquals(email.value(), found.email());
+        assertEquals("UNKNOWN", found.gender());
+        assertTrue(lookup.findActive(UUID.randomUUID()).isEmpty());
+        service(sessions).withdraw("token", PASSWORD);
+        assertTrue(lookup.findActive(account).isEmpty());
+    }
+
+    @Test
+    void myAccountLookupReturnsNullLoginIdWithoutCredentialRow() {
+        new TransactionTemplate(transactions).executeWithoutResult(status -> entityManager
+                .createNativeQuery("delete from login_credential where account_id = :id")
+                .setParameter("id", databaseId).executeUpdate());
+        var found = new MysqlMyAccountLookup(accounts).findActive(account).orElseThrow();
+        assertNull(found.loginId());
+        assertEquals(email.value(), found.email());
     }
 
     @Test

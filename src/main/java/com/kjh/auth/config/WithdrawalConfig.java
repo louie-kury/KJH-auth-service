@@ -6,15 +6,13 @@ import com.kjh.auth.account.adapter.out.mysql.SocialAuthRepository;
 import com.kjh.auth.account.adapter.out.mysql.UserProfileRepository;
 import com.kjh.auth.account.adapter.out.mysql.MysqlWithdrawalStoreAdapter;
 import com.kjh.auth.common.adapter.out.crypto.Argon2PasswordHashAdapter;
-import com.kjh.auth.login.application.port.in.JwtPublicKeys;
+import com.kjh.auth.login.application.port.out.AccessTokenVerifier;
 import com.kjh.auth.login.application.port.out.SessionStorePort;
 import com.kjh.auth.signup.adapter.out.http.GatewayMemberProfileAdapter;
-import com.kjh.auth.withdrawal.adapter.out.crypto.JwtWithdrawalIdentityAdapter;
 import com.kjh.auth.withdrawal.application.port.out.WithdrawalStorePort;
 import com.kjh.auth.withdrawal.application.service.WithdrawalService;
 import com.kjh.auth.withdrawal.application.service.WithdrawalCleanupService;
 import java.time.Clock;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -31,11 +29,9 @@ class WithdrawalConfig {
 
     @Bean
     @ConditionalOnProperty(name = "auth.login.jwt.enabled", havingValue = "true")
-    WithdrawalService withdrawalService(JwtPublicKeys keys, @Value("${auth.login.jwt.issuer}") String issuer,
-            @Value("${auth.login.jwt.audience}") String audience,
-            WithdrawalStorePort accounts, SessionStorePort sessions) {
-        return new WithdrawalService(new JwtWithdrawalIdentityAdapter(keys, issuer, audience, Clock.systemUTC()),
-                accounts, sessions, new Argon2PasswordHashAdapter(), Clock.systemUTC());
+    WithdrawalService withdrawalService(AccessTokenVerifier identities, WithdrawalStorePort accounts,
+            SessionStorePort sessions) {
+        return new WithdrawalService(identities, accounts, sessions, new Argon2PasswordHashAdapter(), Clock.systemUTC());
     }
 
     @Bean
