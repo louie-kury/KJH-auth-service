@@ -1,7 +1,7 @@
 package com.kjh.auth.withdrawal.application.exception;
 
 public final class WithdrawalException extends RuntimeException {
-    public enum Error { AUTHENTICATION_REQUIRED, INVALID_PASSWORD, WITHDRAWAL_NOT_ALLOWED, SERVICE_UNAVAILABLE }
+    public enum Error { AUTHENTICATION_REQUIRED, INVALID_PASSWORD, REAUTHENTICATION_REQUIRED, SERVICE_UNAVAILABLE }
 
     private final Error error;
 

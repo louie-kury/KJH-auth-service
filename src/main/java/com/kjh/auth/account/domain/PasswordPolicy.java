@@ -14,7 +14,7 @@ public final class PasswordPolicy {
 
     public static String validate(String normalizedPassword) {
         int length = normalizedPassword.codePointCount(0, normalizedPassword.length());
-        if (length < 15 || length > 64 || normalizedPassword.codePoints().anyMatch(PasswordPolicy::invalidCodePoint)
+        if (length < 8 || length > 64 || normalizedPassword.codePoints().anyMatch(PasswordPolicy::invalidCodePoint)
                 || WHITESPACE.matcher(normalizedPassword).replaceAll("").isEmpty()) {
             throw new IllegalArgumentException("Invalid caregiver password");
         }

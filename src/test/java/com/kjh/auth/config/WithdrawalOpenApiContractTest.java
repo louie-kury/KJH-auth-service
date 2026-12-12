@@ -57,12 +57,14 @@ class WithdrawalOpenApiContractTest {
     @ParameterizedTest
     @CsvSource({"200,success,success", "400,missing,fieldValidation", "400,unknownField,fieldValidation",
             "400,invalidJson,invalidJson", "400,type,fieldValidation", "401,missingHeader,authenticationRequired",
-            "401,duplicateHeader,authenticationRequired", "401,password,invalidPassword", "409,social,socialAccount",
+            "401,duplicateHeader,authenticationRequired", "401,password,invalidPassword",
+            "401,social,reauthenticationRequired",
             "413,large,bodyTooLarge", "415,media,unsupportedMediaType", "503,storage,serviceUnavailable",
             "500,unexpected,internalServerError"})
     void documentedExamplesMatchActualHttpResponses(int expected, String scenario, String example) throws Exception {
         String body = switch (scenario) {
-            case "missing" -> "{}";
+            case "missing" -> "{\"password\":null}";
+            case "social" -> "{}";
             case "unknownField" -> "{\"password\":\"correct\",\"accountId\":\"other\"}";
             case "invalidJson" -> "{";
             case "type" -> "{\"password\":123}";
@@ -102,8 +104,8 @@ class WithdrawalOpenApiContractTest {
     }
 
     @Test
-    void openApiRequiresOnlyPasswordAndDocumentsBearerAndFailureStatuses() throws Exception {
-        assertEquals(Set.of("200", "400", "401", "409", "413", "415", "503", "500"),
+    void openApiDocumentsOptionalPasswordBearerAndFailureStatuses() throws Exception {
+        assertEquals(Set.of("200", "400", "401", "413", "415", "503", "500"),
                 object(operation().get("responses")).keySet());
         List<?> parameters = assertInstanceOf(List.class, operation().get("parameters"));
         var authorization = parameters.stream()
@@ -113,7 +115,7 @@ class WithdrawalOpenApiContractTest {
         assertEquals(true, authorization.get("required"));
         var schemas = object(object(document.get("components")).get("schemas"));
         var schema = object(schemas.get("WithdrawalRequest"));
-        assertEquals(List.of("password"), schema.get("required"));
+        assertNull(schema.get("required"));
         var password = object(object(schema.get("properties")).get("password"));
         assertEquals(true, password.get("writeOnly"));
         var success = object(schemas.get("WithdrawalSuccess"));
@@ -162,9 +164,11 @@ class WithdrawalOpenApiContractTest {
         WithdrawAccountUseCase withdrawal() {
             return (token, password) -> {
                 assertEquals("access-token", token);
+                if (password == null) {
+                    throw new WithdrawalException(Error.REAUTHENTICATION_REQUIRED);
+                }
                 switch (password) {
                     case "password" -> throw new WithdrawalException(Error.INVALID_PASSWORD);
-                    case "social" -> throw new WithdrawalException(Error.WITHDRAWAL_NOT_ALLOWED);
                     case "storage" -> throw new WithdrawalException(Error.SERVICE_UNAVAILABLE);
                     case "unexpected" -> throw new IllegalStateException("Synthetic contract test failure");
                     default -> { }

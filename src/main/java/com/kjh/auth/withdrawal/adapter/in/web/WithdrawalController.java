@@ -40,8 +40,13 @@ public final class WithdrawalController {
             throw new WithdrawalException(WithdrawalException.Error.AUTHENTICATION_REQUIRED);
         }
         var body = bodyReader.read(request);
-        if (body.size() != 1 || !(body.get("password") instanceof String password)) {
-            throw new ValidationException(List.of(new FieldError("password", "현재 비밀번호를 입력해 주세요.")));
+        // Social accounts send {}; the service decides whether a password is required.
+        String password = null;
+        if (!body.isEmpty()) {
+            if (body.size() != 1 || !(body.get("password") instanceof String value)) {
+                throw new ValidationException(List.of(new FieldError("password", "현재 비밀번호를 입력해 주세요.")));
+            }
+            password = value;
         }
         withdrawal.withdraw(headers.get(0).substring(7), password);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new SuccessResponse(200, null));
@@ -50,14 +55,13 @@ public final class WithdrawalController {
     @ExceptionHandler(WithdrawalException.class)
     public ResponseEntity<ErrorResponse> withdrawalError(WithdrawalException exception) {
         int status = switch (exception.error()) {
-            case AUTHENTICATION_REQUIRED, INVALID_PASSWORD -> 401;
-            case WITHDRAWAL_NOT_ALLOWED -> 409;
+            case AUTHENTICATION_REQUIRED, INVALID_PASSWORD, REAUTHENTICATION_REQUIRED -> 401;
             case SERVICE_UNAVAILABLE -> 503;
         };
         String message = switch (exception.error()) {
             case AUTHENTICATION_REQUIRED -> "다시 로그인한 후 시도해 주세요.";
             case INVALID_PASSWORD -> "현재 비밀번호를 확인해 주세요.";
-            case WITHDRAWAL_NOT_ALLOWED -> "현재 계정은 비밀번호 확인을 통한 탈퇴를 지원하지 않습니다.";
+            case REAUTHENTICATION_REQUIRED -> "본인 확인을 위해 소셜 계정으로 다시 로그인한 후 탈퇴해 주세요.";
             case SERVICE_UNAVAILABLE -> "일시적으로 탈퇴를 처리할 수 없습니다. 잠시 후 다시 시도해 주세요.";
         };
         return ResponseEntity.status(status).cacheControl(CacheControl.noStore())

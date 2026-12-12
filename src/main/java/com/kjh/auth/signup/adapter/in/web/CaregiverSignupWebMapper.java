@@ -68,7 +68,7 @@ final class CaregiverSignupWebMapper {
         try {
             return CaregiverSignupFields.validatePassword(normalized);
         } catch (IllegalArgumentException exception) {
-            errors.add(new FieldError("password", "비밀번호는 제어 문자 없이 15~64자로 입력해 주세요. 공백만 입력할 수 없습니다."));
+            errors.add(new FieldError("password", "비밀번호는 제어 문자 없이 8~64자로 입력해 주세요. 공백만 입력할 수 없습니다."));
             return null;
         }
     }

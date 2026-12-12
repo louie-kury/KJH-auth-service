@@ -45,16 +45,17 @@ public final class ProfileSetupStoreAdapter implements ProfileSetupStore {
             return transaction.execute(tx -> {
                 AccountEntity account = accounts.findByUuidForUpdate(uuid)
                         .orElseThrow(() -> new CaregiverSignupException(Error.SERVICE_UNAVAILABLE));
-                LoginCredentialEntity credential = credentials.findByAccountIdForUpdate(account.id())
-                        .orElseThrow(() -> new CaregiverSignupException(Error.SERVICE_UNAVAILABLE));
+                // Social accounts have no login credential.
+                LoginCredentialEntity credential = credentials.findByAccountIdForUpdate(account.id()).orElse(null);
                 UserProfileEntity profile = profiles.findByAccountUuid(uuid)
                         .orElseThrow(() -> new CaregiverSignupException(Error.SERVICE_UNAVAILABLE));
-                Setup setup = new Setup(uuid, credential.loginId(), account.email(), credential.passwordHash(),
-                        profile.nickname(), account.profileSetupStatus(), account.activeForProfileSetup());
+                Setup setup = new Setup(uuid, credential == null ? null : credential.loginId(), account.email(),
+                        credential == null ? null : credential.passwordHash(), profile.nickname(),
+                        account.profileSetupStatus(), account.activeForProfileSetup());
                 Setup updated = operation.apply(setup);
                 account.updateProfileSetupStatus(updated.status());
                 profile.updateNickname(updated.nickname());
-                return new CaregiverSignupResult(uuid, credential.loginId(), updated.nickname(), updated.status());
+                return new CaregiverSignupResult(uuid, setup.loginId(), updated.nickname(), updated.status());
             });
         } catch (DataAccessException | TransactionException exception) {
             throw new CaregiverSignupException(Error.SERVICE_UNAVAILABLE);

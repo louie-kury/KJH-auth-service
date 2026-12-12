@@ -309,7 +309,7 @@ JSON 이외의 요청은 `415 Unsupported Media Type`과 공통 오류 본문을
 | `loginId`                | string  | [아이디 중복 확인](#아이디-중복-확인-auth-012)과 같은 검증·비교 기준을 적용한다.                                                                                                    |
 | `name`                   | string  | 앞뒤 공백을 제거한 뒤 코드 포인트 기준 2~50자다. 이름 중간의 공백은 거부한다.                                                                                                       |
 | `nickname`               | string  | [닉네임 중복 확인](#닉네임-중복-확인-auth-014)과 같은 검증·비교 기준을 적용한다.                                                                                                    |
-| `password`               | string  | Unicode NFC 정규화 후 코드 포인트 기준 15~64자다. 앞뒤 공백을 보존하며, 제어 문자가 포함되거나 공백만 있는 값은 거부한다. 아이디와 대소문자를 무시하고 비교했을 때 같으면 거부한다. |
+| `password`               | string  | Unicode NFC 정규화 후 코드 포인트 기준 8~64자다. 앞뒤 공백을 보존하며, 제어 문자가 포함되거나 공백만 있는 값은 거부한다. 아이디와 대소문자를 무시하고 비교했을 때 같으면 거부한다. |
 | `phoneNumber`            | string  | `010`으로 시작하는 ASCII 숫자 11자리다.                                                                                                                                             |
 | `gender`                 | string  | `MALE`, `FEMALE`, `UNKNOWN` 중 하나다.                                                                                                                                              |
 | `birthDate`              | string  | `YYYY-MM-DD` 형식의 실제 날짜다. MySQL `DATE` 범위에 맞춰 `1000-01-01`부터 `Asia/Seoul` 기준 오늘까지 허용한다.                                                                     |
@@ -941,7 +941,7 @@ Auth 세션 식별·확인·로그아웃은 구현했다. 갱신·Rotation과 Ga
 
 ## 비밀번호 재설정 완료 (#62)
 
-`POST /api/auth/password-reset/confirm`는 JSON 문자열 `resetToken`·`password`·`passwordConfirm`을 받는다. 대상은 토큰으로만 결정하며 요청의 계정 ID는 사용하지 않는다. 토큰은 발급된 그대로의 43자 Base64url이어야 한다. 비밀번호·확인 값은 NFC 정규화 후 같아야 한다. 15~64 Unicode 코드 포인트, 제어 문자·단독 surrogate·공백만 있는 값 금지, 아이디와 대소문자 구분 없이 같은 값 금지 정책을 적용한다.
+`POST /api/auth/password-reset/confirm`는 JSON 문자열 `resetToken`·`password`·`passwordConfirm`을 받는다. 대상은 토큰으로만 결정하며 요청의 계정 ID는 사용하지 않는다. 토큰은 발급된 그대로의 43자 Base64url이어야 한다. 비밀번호·확인 값은 NFC 정규화 후 같아야 한다. 8~64 Unicode 코드 포인트, 제어 문자·단독 surrogate·공백만 있는 값 금지, 아이디와 대소문자 구분 없이 같은 값 금지 정책을 적용한다.
 
 비밀번호 입력 오류는 400 `INVALID_PASSWORD`이며 유효한 토큰을 보존한다. 필드 누락·형식 오류는 400 `VALIDATION_FAILED`, 토큰 부재·만료·재사용·인증 후 계정 상태/아이디/이메일 변경은 400 `INVALID_RESET_TOKEN`이다. 유효한 요청은 토큰·미사용 코드·발송 예약을 원자적으로 소비한 뒤 해싱한다. 같은 토큰의 동시 변경은 한 요청만 처리한다. 소비 이후 해싱·DB·세션 저장소 장애에는 503 `SERVICE_UNAVAILABLE`이며 이메일 재인증이 필요하다.
 
@@ -949,11 +949,45 @@ Auth 세션 식별·확인·로그아웃은 구현했다. 갱신·Rotation과 Ga
 
 성공 응답은 HTTP 200 `{"code":200,"data":{"message":"비밀번호가 재설정되었습니다. 다시 로그인해 주세요."}}`이며 자동 로그인하지 않는다. 전체 변경 요청은 파싱 전 최근 1분 600회로 제한하고 초과 시 429 `RATE_LIMITED`·`Retry-After`를 반환한다. 성공·처리 오류에는 `Cache-Control: no-store`를 적용한다. JWT 비활성으로 세션 저장소가 없는 모드에서는 503으로 변경을 거부한다.
 
+## 소셜 로그인 (#78, AUTH-008)
+
+POST /api/auth/social/login (Gateway 외부 경로 /auth-service/api/auth/social/login)
+
+프론트의 next-auth가 카카오·구글 OAuth를 처리한 뒤 BFF(서버)가 호출한다. 일반 로그인과 같이 BFF를 인증한 Gateway 경로에서만 호출하며 JWT 비활성 모드는 404다. 모든 응답은 Cache-Control: no-store다.
+
+| 필드 | 필수 | 설명 |
+| --- | --- | --- |
+| provider | 예 | next-auth provider id. `kakao` 또는 `google` |
+| providerAccessToken | 예 | next-auth `account.access_token`. 공백 없는 ASCII, 4096자 이하 |
+| providerAccountId | 아니요 | next-auth `account.providerAccountId`. 보내면 공급자가 확인한 ID와 같아야 한다 |
+| name | 아니요 | 신규 계정 이름. 비어 있거나 100자를 넘으면 무작위 닉네임을 쓴다 |
+
+다른 필드(`email`, `profileImageUrl` 등)는 무시한다. 프론트의 `SocialLinkInput`에 `providerAccessToken`만 추가해 그대로 보낼 수 있다. 이메일은 요청값을 쓰지 않고 공급자가 확인한 값만 쓴다.
+
+~~~json
+{"provider":"kakao","providerAccessToken":"<next-auth account.access_token>","providerAccountId":"4321","name":"홍길동"}
+~~~
+
+성공 응답은 [로그인](#로그인--post-apiauthlogin)과 같은 `LoginResponse`다. 세션은 일반 로그인과 같이 계정당 하나이며 이전 세션을 교체한다.
+
+| HTTP | errorCode | 의미 |
+| --- | --- | --- |
+| 200 | 없음 | 로그인 성공. 처음이면 계정을 만들고 로그인한다 |
+| 400 | VALIDATION_FAILED | JSON 오류, 지원하지 않는 provider, 토큰 형식 오류 |
+| 400 | SOCIAL_EMAIL_REQUIRED | 연결이 없는 신규 가입에서 공급자가 인증된 이메일을 주지 않음. 이미 연결된 계정은 이메일 없이도 로그인한다 |
+| 401 | SOCIAL_AUTHENTICATION_FAILED | 공급자가 토큰을 거부, 다른 앱에 발급된 토큰, `providerAccountId` 불일치, 정지·탈퇴 계정 |
+| 409 | SOCIAL_EMAIL_ALREADY_REGISTERED | 연결되지 않은 같은 이메일 계정이 있음. 자동 연결하지 않는다 |
+| 503 | SERVICE_UNAVAILABLE | 공급자 API·DB·세션 저장소 장애, 공급자 앱 ID 미설정 |
+
+- 계정 판정 순서: `(provider, provider_id)` 연결 → 같은 이메일 계정 있으면 409 → 없으면 `account`·`social_auth`·`user_profile`을 한 트랜잭션에 저장한다.
+- 신규 계정은 `login_credential`이 없어 아이디 찾기·비밀번호 재설정 대상이 아니다. 닉네임은 `회원` + 영숫자 8자로 무작위 부여하고 Member에서 바꾼다.
+- Member 프로필 생성은 커밋 후 시도한다. 실패해도 로그인은 성공하며 `PENDING` 재시도가 완료한다. 닉네임 충돌이면 새 무작위 닉네임으로 최대 3회 다시 시도한다.
+
 ## 회원탈퇴 (#64, AUTH-011)
 
 POST /api/auth/withdrawal (Gateway 외부 경로 /auth-service/api/auth/withdrawal)
 
-Authorization: Bearer <Access JWT>와 Content-Type: application/json을 보낸다. 본문은 password 문자열 하나만 허용한다. 본문 accountId·신원 헤더로 대상을 선택하지 않으며 JWT의 검증된 sub·sid로 결정한다. JWT 비활성 모드는 404다. 모든 응답은 Cache-Control: no-store다. 본문 크기 상한은 16 KiB, 비밀번호 상한은 UTF-16 512단위이며 공백을 제거하지 않고 NFC 정규화 후 현재 해시와 비교한다.
+Authorization: Bearer <Access JWT>와 Content-Type: application/json을 보낸다. 본문은 password 문자열 하나만 허용한다. 비밀번호가 없는 소셜 계정은 빈 객체 `{}`를 보내며, Access JWT의 `iat`가 10분 이내일 때만 탈퇴한다. 10분이 지났으면 `REAUTHENTICATION_REQUIRED`이며 프론트는 `signIn(provider)`로 다시 로그인한 뒤 재시도한다. 소셜 계정이 password를 보내도 비교하지 않는다. 본문 accountId·신원 헤더로 대상을 선택하지 않으며 JWT의 검증된 sub·sid로 결정한다. JWT 비활성 모드는 404다. 모든 응답은 Cache-Control: no-store다. 본문 크기 상한은 16 KiB, 비밀번호 상한은 UTF-16 512단위이며 공백을 제거하지 않고 NFC 정규화 후 현재 해시와 비교한다.
 
 요청 예시:
 
@@ -964,10 +998,10 @@ Authorization: Bearer <Access JWT>와 Content-Type: application/json을 보낸�
 | HTTP | errorCode | 의미 |
 | --- | --- | --- |
 | 200 | 없음 | Auth 탈퇴·익명화·세션 종료 커밋 완료. 응답은 {"code":200,"data":null} |
-| 400 | VALIDATION_FAILED | JSON 오류, password 누락·타입 오류, 추가 필드 |
+| 400 | VALIDATION_FAILED | JSON 오류, password 타입 오류·null, 추가 필드 |
 | 401 | AUTHENTICATION_REQUIRED | JWT 누락·중복 헤더·서명/클레임 오류, 비활성 세션, 정지·이미 탈퇴한 계정 |
-| 401 | INVALID_PASSWORD | 비밀번호 불일치·빈 문자열·상한 초과 |
-| 409 | WITHDRAWAL_NOT_ALLOWED | 로컬 비밀번호가 없는 소셜 전용 계정 |
+| 401 | INVALID_PASSWORD | 비밀번호 계정의 비밀번호 누락·불일치·빈 문자열·상한 초과 |
+| 401 | REAUTHENTICATION_REQUIRED | 소셜 계정의 로그인 후 10분 경과. 다시 로그인 필요 |
 | 413 | REQUEST_BODY_TOO_LARGE | 16 KiB 초과 |
 | 415 | UNSUPPORTED_MEDIA_TYPE | application/json이 아닌 본문 |
 | 503 | SERVICE_UNAVAILABLE | 계정·세션 저장소 장애 또는 DB 커밋 실패 |

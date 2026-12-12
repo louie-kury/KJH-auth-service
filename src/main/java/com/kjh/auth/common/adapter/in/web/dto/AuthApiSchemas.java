@@ -63,7 +63,7 @@ public final class AuthApiSchemas {
             @Schema(description = "앞뒤 공백 제거 후 코드 포인트 2~50자, 중간 공백 불가", example = "홍길동") String name,
             @Schema(description = "완성된 한글·영문·숫자 2~10자, 정규화 없음",
                     pattern = "^[가-힣A-Za-z0-9]{2,10}$", example = "초코보호자") String nickname,
-            @Schema(description = "NFC 정규화 후 코드 포인트 15~64자. 앞뒤 공백 보존. 제어 문자·짝 없는 서로게이트·"
+            @Schema(description = "NFC 정규화 후 코드 포인트 8~64자. 앞뒤 공백 보존. 제어 문자·짝 없는 서로게이트·"
                     + "공백만인 값·아이디와 대소문자 무시 일치 불가. 예시는 가상 값",
                     format = "password", example = "example-password-123!") String password,
             @Schema(pattern = "^010[0-9]{8}$", description = "010으로 시작하는 ASCII 숫자 11자리. 예시는 가상 값",

@@ -100,10 +100,10 @@ erDiagram
 | `uuid` | `CHAR(36)` | NOT NULL | — | — |
 | `status` | `VARCHAR(20)` | NOT NULL | — | — |
 | `name` | `VARCHAR(100)` | NOT NULL | — | — |
-| `phone_number` | `VARCHAR(30)` | NOT NULL | — | — |
-| `gender` | `VARCHAR(20)` | NOT NULL | — | — |
-| `birth_date` | `DATE` | NOT NULL | — | — |
-| `address` | `VARCHAR(255)` | NOT NULL | — | — |
+| `phone_number` | `VARCHAR(30)` | NULL | — | — |
+| `gender` | `VARCHAR(20)` | NULL | — | — |
+| `birth_date` | `DATE` | NULL | — | — |
+| `address` | `VARCHAR(255)` | NULL | — | — |
 | `email` | `VARCHAR(254)` | NOT NULL | — | — |
 | `terms_agreed` | `TINYINT(1)` | NOT NULL | — | — |
 | `profile_setup_status` | `VARCHAR(20)` | NOT NULL | `COMPLETED` | V3 |

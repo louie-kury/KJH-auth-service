@@ -27,6 +27,7 @@ import io.lettuce.core.RedisClient;
 import jakarta.persistence.EntityManager;
 import java.net.URI;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -61,6 +62,7 @@ class WithdrawalFlowIntegrationTest {
     private static AccountRepository accounts;
     private static LoginCredentialRepository credentials;
     private static UserProfileRepository profiles;
+    private static SocialAuthRepository socialAuths;
     private static RedisClient client;
     private final Clock clock = Clock.systemUTC();
     private final Argon2PasswordHashAdapter passwords = new Argon2PasswordHashAdapter();
@@ -74,6 +76,7 @@ class WithdrawalFlowIntegrationTest {
     private MysqlWithdrawalStoreAdapter store;
     private UUID session;
     private long databaseId;
+    private Instant issuedAt = Instant.now();
     private static final String PASSWORD = "withdrawal-password-123";
 
     @BeforeAll
@@ -100,6 +103,7 @@ class WithdrawalFlowIntegrationTest {
         accounts = repositories.getRepository(AccountRepository.class);
         credentials = repositories.getRepository(LoginCredentialRepository.class);
         profiles = repositories.getRepository(UserProfileRepository.class);
+        socialAuths = repositories.getRepository(SocialAuthRepository.class);
         client = RedisClient.create(uri.toString());
         client.setOptions(ClientOptions.builder().autoReconnect(false).build());
     }
@@ -118,7 +122,7 @@ class WithdrawalFlowIntegrationTest {
     void seed() {
         databaseId = seed(account, email.value(), loginId.value());
         sessions = new RedisSessionStoreAdapter(client);
-        store = new MysqlWithdrawalStoreAdapter(accounts, credentials, profiles, transactions, clock);
+        store = new MysqlWithdrawalStoreAdapter(accounts, credentials, profiles, socialAuths, transactions, clock);
         session = createSession(account);
     }
 
@@ -191,7 +195,8 @@ class WithdrawalFlowIntegrationTest {
         UUID second = UUID.randomUUID();
         seed(second, second + "@example.com", "x" + second.toString().replace("-", "").substring(0, 19));
         UUID secondSession = createSession(second);
-        new WithdrawalService(token -> new Identity(second, secondSession), store, sessions, passwords)
+        new WithdrawalService(token -> new Identity(second, secondSession, issuedAt), store, sessions, passwords,
+                clock)
                 .withdraw("token", PASSWORD);
         Number count = new TransactionTemplate(transactions).execute(status ->
                 (Number) entityManager.createNativeQuery("select count(*) from user_profile where nickname = '탈퇴한 회원' "
@@ -205,7 +210,9 @@ class WithdrawalFlowIntegrationTest {
         assertActive();
         new TransactionTemplate(transactions).executeWithoutResult(status ->
                 credentials.findByAccountIdForUpdate(databaseId).orElseThrow().updatePasswordHash(null));
-        assertError(Error.WITHDRAWAL_NOT_ALLOWED, () -> service(sessions).withdraw("token", PASSWORD));
+        // A fresh session without a social link must not bypass the password.
+        issuedAt = Instant.now();
+        assertError(Error.INVALID_PASSWORD, () -> service(sessions).withdraw("token", null));
         assertEquals("ACTIVE", accountRow()[0]);
         assertEquals(SessionStatus.ACTIVE, sessions.check(account, session));
     }
@@ -336,7 +343,8 @@ class WithdrawalFlowIntegrationTest {
     }
 
     private WithdrawalService service(SessionStorePort sessionStore) {
-        return new WithdrawalService(token -> new Identity(account, session), store, sessionStore, passwords);
+        return new WithdrawalService(token -> new Identity(account, session, issuedAt), store, sessionStore, passwords,
+                clock);
     }
 
     private long seed(UUID uuid, String addressEmail, String id) {
