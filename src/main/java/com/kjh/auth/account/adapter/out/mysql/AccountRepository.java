@@ -37,6 +37,15 @@ public interface AccountRepository extends JpaRepository<AccountEntity, Long> {
 
     boolean existsByEmail(String email);
 
+    // Social-only accounts have no login_credential row, so loginId is null for them.
+    @Query("""
+            select new com.kjh.auth.account.adapter.out.mysql.MyAccountSnapshot(credential.loginId, account.name,
+                account.phoneNumber, account.email, account.address, account.gender, account.birthDate)
+            from AccountEntity account left join LoginCredentialEntity credential on credential.account = account
+            where account.uuid = :uuid and account.status = 'ACTIVE' and account.deletedAt is null
+            """)
+    Optional<MyAccountSnapshot> findMyAccount(@Param("uuid") String uuid);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             select account from AccountEntity account

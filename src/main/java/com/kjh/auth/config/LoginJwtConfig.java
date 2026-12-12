@@ -1,6 +1,8 @@
 package com.kjh.auth.config;
 
 import com.kjh.auth.login.adapter.out.crypto.RsaJwtSigner;
+import com.kjh.auth.login.adapter.out.crypto.RsaJwtVerifier;
+import com.kjh.auth.login.application.port.in.JwtPublicKeys;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.RSAKey;
@@ -34,6 +36,12 @@ class LoginJwtConfig {
             @Value("${auth.login.jwt.public-jwks:}") String publicJwks) {
         return new RsaJwtSigner(issuerUri(issuer), audience, activeKid, loadPrivateKey(privateKeyPem),
                 loadPublicKeys(publicJwks), Clock.systemUTC());
+    }
+
+    @Bean
+    RsaJwtVerifier accessTokenVerifier(JwtPublicKeys keys, @Value("${auth.login.jwt.issuer}") String issuer,
+            @Value("${auth.login.jwt.audience}") String audience) {
+        return new RsaJwtVerifier(keys, issuer, audience, Clock.systemUTC());
     }
 
     private static URI issuerUri(String issuer) {

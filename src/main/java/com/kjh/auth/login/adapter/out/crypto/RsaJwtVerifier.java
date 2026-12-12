@@ -1,9 +1,7 @@
-package com.kjh.auth.withdrawal.adapter.out.crypto;
+package com.kjh.auth.login.adapter.out.crypto;
 
 import com.kjh.auth.login.application.port.in.JwtPublicKeys;
-import com.kjh.auth.withdrawal.application.exception.WithdrawalException;
-import com.kjh.auth.withdrawal.application.exception.WithdrawalException.Error;
-import com.kjh.auth.withdrawal.application.port.out.WithdrawalIdentityPort;
+import com.kjh.auth.login.application.port.out.AccessTokenVerifier;
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.crypto.RSASSAVerifier;
@@ -14,17 +12,17 @@ import java.text.ParseException;
 import java.time.Clock;
 import java.util.UUID;
 
-public final class JwtWithdrawalIdentityAdapter implements WithdrawalIdentityPort {
+public final class RsaJwtVerifier implements AccessTokenVerifier {
     private final JWKSet keys;
     private final String issuer;
     private final String audience;
     private final Clock clock;
 
-    public JwtWithdrawalIdentityAdapter(JwtPublicKeys keys, String issuer, String audience, Clock clock) {
+    public RsaJwtVerifier(JwtPublicKeys keys, String issuer, String audience, Clock clock) {
         try {
             this.keys = JWKSet.parse(keys.publicJwks());
         } catch (ParseException exception) {
-            throw new IllegalArgumentException("Cannot read withdrawal verification keys", exception);
+            throw new IllegalArgumentException("Cannot read access token verification keys", exception);
         }
         this.issuer = issuer;
         this.audience = audience;
@@ -32,10 +30,10 @@ public final class JwtWithdrawalIdentityAdapter implements WithdrawalIdentityPor
     }
 
     @Override
-    public Identity authenticate(String accessToken) {
+    public Identity verify(String accessToken) {
         try {
             if (accessToken == null || accessToken.length() > 8192) {
-                throw new WithdrawalException(Error.AUTHENTICATION_REQUIRED);
+                throw new InvalidAccessTokenException();
             }
             var jwt = SignedJWT.parse(accessToken);
             var header = jwt.getHeader();
@@ -43,7 +41,7 @@ public final class JwtWithdrawalIdentityAdapter implements WithdrawalIdentityPor
             if (!JWSAlgorithm.RS256.equals(header.getAlgorithm()) || header.getKeyID() == null
                     || header.getCriticalParams() != null || !(key instanceof RSAKey rsa)
                     || !jwt.verify(new RSASSAVerifier(rsa.toRSAPublicKey()))) {
-                throw new WithdrawalException(Error.AUTHENTICATION_REQUIRED);
+                throw new InvalidAccessTokenException();
             }
             var claims = jwt.getJWTClaimsSet();
             var now = clock.instant();
@@ -51,12 +49,12 @@ public final class JwtWithdrawalIdentityAdapter implements WithdrawalIdentityPor
                     || claims.getExpirationTime() == null || !claims.getExpirationTime().toInstant().isAfter(now)
                     || claims.getIssueTime() == null || claims.getIssueTime().toInstant().isAfter(now)
                     || (claims.getNotBeforeTime() != null && claims.getNotBeforeTime().toInstant().isAfter(now))) {
-                throw new WithdrawalException(Error.AUTHENTICATION_REQUIRED);
+                throw new InvalidAccessTokenException();
             }
             return new Identity(uuid(claims.getSubject()), uuid(claims.getStringClaim("sid")),
                     claims.getIssueTime().toInstant());
         } catch (ParseException | JOSEException | IllegalArgumentException exception) {
-            throw new WithdrawalException(Error.AUTHENTICATION_REQUIRED);
+            throw new InvalidAccessTokenException();
         }
     }
 
