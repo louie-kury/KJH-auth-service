@@ -517,6 +517,21 @@ PasswordResetFlowIntegrationTest.staleLoginCannotReplaceNewPasswordSessionAfterR
 
 실제 Member #27의 프로필 비노출·관계 정리·tombstone과 Gateway의 기존 Access JWT 거부, BFF 쿠키·세션 정리, 실제 메일 전달·배포는 검증하지 않았다. Member 내부 DELETE는 Auth 측 계약 테스트까지 완료했으며 실제 연동 완료를 의미하지 않는다.
 
+## 본인 계정 수정 검증 (#85)
+
+- `UpdateMyAccountCommandTest`는 가입 규칙 재사용, Unicode 성명 정규화·길이 경계, 연락처 형식, 주소 길이·공백, 빈 변경과 개인정보 `toString` 비노출을 확인한다.
+- `MyAccountServiceTest`는 조회 회귀와 함께 수정 대상의 JWT 주체 고정, 잘못된 토큰·모든 비활성 세션·Redis 장애 시 수정 미호출, 저장소의 인증·장애 오류 보존을 확인한다.
+- `MyAccountOpenApiContractTest`는 실제 HTTP·springdoc에서 PATCH의 200·400·401·413·415·503·500, 미허용 필드·null·빈 요청·타입 오류, 정규화·미전달 값 보존, 단일 Bearer 헤더·본문 16 KiB 경계·no-store·JWT 비활성 모드 404와 OpenAPI 예시·스키마를 비교한다. 유스케이스는 테스트 대역이며 실제 DB 검증은 아래와 구분한다.
+- `WithdrawalFlowIntegrationTest`는 기존 전용 `AUTH_RECOVERY_TEST_*` MySQL·Redis 환경에서 전체·부분 수정 후 재조회, 범위 밖 필드·다른 계정 보존, 소셜 계정의 미등록 정보 입력, 없는·정지·삭제·탈퇴 계정 거부, flush 후 조회 실패·커밋 실패의 전체 롤백을 검증한다. 실제 행 잠금에서 동시 부분 수정과 수정·탈퇴의 양쪽 선행 순서를 실행해 변경 유실·익명화 복구가 없는지 확인한다.
+
+집중 검사는 `.\gradlew.bat --offline --no-daemon test --tests com.kjh.auth.account.application.service.* --tests com.kjh.auth.config.MyAccountOpenApiContractTest`로 실행한다. 실제 저장소 검사는 위 기존 일회용 MySQL `auth_recovery_test`·Redis DB 15 안전 제한을 유지하며 `AUTH_SESSION_TEST_REDIS_URI`도 같은 전용 Redis에 지정한다. 프론트·BFF·실제 Gateway·배포 검증은 별도다.
+
+수정·탈퇴 경합 검사는 두 트랜잭션의 MySQL 연결 ID를 기록하고, 별도 JDBC 연결에서 `performance_schema.data_lock_waits`·`threads`를 조회한다. 두 번째 연결이 첫 번째 연결의 잠금을 실제로 기다리는 것을 확인한 뒤에만 첫 트랜잭션을 진행한다. 대기 없이 요청이 완료되거나 10초 안에 대기를 관측하지 못하면 실패한다. 테스트 계정에는 두 performance_schema 테이블의 조회 권한이 필요하며, 위 일회용 MySQL의 root 계정을 사용할 수 있다.
+
+2026-12-13 최종 검증: JDK 17, 일회용 MySQL 8.4.13·Redis 8.2.11에서 `AUTH_RECOVERY_TEST_*`와 `AUTH_SESSION_TEST_REDIS_URI`를 지정한 `.\gradlew.bat --offline --no-daemon clean build` 통과. 전체 321개 실행·통과, 실패·오류·건너뜀 0이다. 이 중 계정 서비스 17개·수정 입력 13개·HTTP/OpenAPI 33개·탈퇴 및 계정 저장 통합 19개를 실행했다. 테스트 대역의 Spring Data 프록시 처리와 기존 탈퇴 주소 축약 규칙에 대한 기대값을 수정한 뒤 전체 검증을 다시 수행했다. 일회용 컨테이너 2개는 종료·삭제했다. 실제 Gateway·BFF·프론트 연동과 배포는 검증하지 않았다.
+
+2026-12-13 PR #86 셀프 리뷰 후속 검증: 두 트랜잭션의 실제 MySQL 잠금 대기를 확인하도록 경합 검사를 강화했다. 일회용 MySQL 8.4.13·Redis 8.2.11에서 `.\gradlew.bat --offline --no-daemon clean test --tests com.kjh.auth.account.adapter.out.mysql.WithdrawalFlowIntegrationTest bootJar` 통과. 수정 선행·탈퇴 선행 두 경우를 포함해 19개 실행·통과, 실패·오류·건너뜀 0이며 JAR 패키징도 성공했다. 운영 코드는 변경하지 않았으며 전체 테스트는 재실행하지 않았다. 일회용 컨테이너 2개를 정리했다.
+
 ## 본인 계정 조회 검증 (#82)
 
 - MyAccountServiceTest: 토큰 주체 계정만 조회, 잘못된 Access JWT, ACTIVE가 아닌 세션 상태별 401과 계정 미조회, 정지·탈퇴 계정 401, 세션 저장소 장애 503, 결과 `toString`의 개인정보 비노출을 검사한다.

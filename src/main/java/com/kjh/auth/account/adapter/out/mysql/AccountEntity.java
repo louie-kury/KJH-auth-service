@@ -90,6 +90,18 @@ public class AccountEntity {
         withdrawalCleanupPending = false;
     }
 
+    void updatePersonalInfo(String name, String phoneNumber, String address) {
+        if (name != null) {
+            this.name = name;
+        }
+        if (phoneNumber != null) {
+            this.phoneNumber = phoneNumber;
+        }
+        if (address != null) {
+            this.address = address;
+        }
+    }
+
     protected AccountEntity() {
     }
 
