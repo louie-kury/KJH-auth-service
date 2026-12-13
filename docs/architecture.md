@@ -190,3 +190,9 @@ Auth DB 익명화와 withdrawal_cleanup_pending = 1을 한 트랜잭션에 기�
 ## 본인 계정 조회 구성 (#82)
 
 Access JWT 검증은 토큰 발급과 같은 login이 소유한다. 출력 포트 `login/application/port/out/AccessTokenVerifier`와 구현 `login/adapter/out/crypto/RsaJwtVerifier`를 탈퇴와 본인 계정 조회가 함께 사용한다. 본인 계정 조회는 여러 기능이 공유하는 계정 책임이므로 `account/application`에 유스케이스를 두고, 웹 어댑터는 `account/adapter/in/web`, MySQL 조회는 기존 `account/adapter/out/mysql`에 둔다.
+
+## BFF 세션 보관 (#92)
+
+`login/adapter/in/web/BffSessionController`가 입력·응답을 담당하고 `application/port/in/BffSessionUseCase`를 호출한다. `application/service/BffSessionService`가 기존 AccessTokenVerifier·SessionStorePort로 JWT와 Auth 세션 상태를 확인한 뒤 `BffSessionStorePort`로 보관을 조율한다. `adapter/out/redis/RedisBffSessionStoreAdapter`는 JSON·해시 키·Redis 절대 만료·원자적 생성·삭제를 담당한다. DTO가 아닌 보관 모델은 `login/domain/BffSession`에 둔다.
+
+`BffSessionConfig`는 기존 Redis 클라이언트와 검증기를 조립하며 새 Redis 연결 설정이나 시작 시 외부 조회를 만들지 않는다. 기존 Auth 세션의 발급·폐기 책임을 BFF 보관 서비스로 옮기지 않는다. Next.js와 Gateway 소비자 전환은 별도 저장소 작업이다. [ADR 0005](adr/0005-bff-session-http-storage.md)에 배경·대안·경계를 기록한다.

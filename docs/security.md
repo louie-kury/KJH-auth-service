@@ -215,3 +215,11 @@ DB 조회 장애는 미등록으로 숨기지 않고 503을 반환한다. 메일
 본인 계정 조회는 탈퇴와 같은 login 공용 Access JWT 검증기(`RsaJwtVerifier`)를 사용한다. RS256과 등록된 kid만 허용하고 서명·iss·aud·exp·iat·nbf·UUID 형식의 sub·sid를 확인한다. Gateway가 전달하는 신원 헤더나 요청 값으로 계정을 고르지 않는다. 서명이 유효해도 Redis 세션이 ACTIVE가 아니면 401이므로 로그아웃·교체된 세션의 만료 전 JWT로는 조회할 수 없다. 계정은 `status = ACTIVE`이고 `deleted_at`이 없을 때만 응답한다.
 
 응답에는 본인의 이름·연락처·이메일·주소·성별·생년월일을 마스킹 없이 담는다. 본인 화면 표시용이므로 원본을 제공하며, 응답은 `Cache-Control: no-store`로 캐시를 막는다. 조회 쿼리는 비밀번호 해시를 읽지 않는다. 결과·응답 객체의 `toString`은 값을 숨기며 개인정보·JWT를 로그에 기록하지 않는다.
+
+## BFF 토큰 보관의 HTTP 경계 (#92)
+
+`/api/auth/bff-sessions`와 그 하위 경로는 기존 SessionCallerFilter의 내부 키 검증을 통과해야 한다. 메서드나 URL 정규화 변형으로 인증을 건너뛸 수 없어야 한다. 단일 현재 키 또는 이전 키만 허용하며 외부의 사용자 신원 헤더를 신뢰하지 않는다. Gateway는 Vercel의 BFF 자격을 확인한 후 외부 내부 인증 헤더를 제거하고 Auth용 키를 직접 설정해야 한다. Auth 내부 키를 Vercel이나 브라우저에 배포하지 않는다. Gateway 적용 전에는 공개 세션 API 연동 완료로 간주하지 않는다.
+
+생성 시 JWT 서명과 sub·sid·현재 활성 상태를 검증하고 사용자 UUID를 대조한다. 수명은 서명된 exp로 제한하며 조회에서도 이를 재확인한다. 사용자 표시 정보는 인증된 BFF의 스냅샷으로만 쓰며 계정 수정·인가 근거가 아니다. 세션 ID·토큰·이메일은 로그에 기록하지 않고 모델의 toString도 숨긴다. 응답은 no-store이며 토큰을 포함한 조회 응답은 Next.js 서버에서만 소비한다.
+
+BFF 영역의 원본 토큰 보관과 Auth의 Refresh Token 해시 보관 정책을 유지한다. Redis를 외부에 공개하지 않고 기존 서버 네트워크·인증·TLS 정책을 따른다. 자동 갱신·Rotation·저장 암호화 정책 변경은 별도 범위다. 자세한 경계와 장애 정책은 [ADR 0005](adr/0005-bff-session-http-storage.md)와 [API 계약](api.md#bff-서버-세션-보관-api-92)을 따른다.

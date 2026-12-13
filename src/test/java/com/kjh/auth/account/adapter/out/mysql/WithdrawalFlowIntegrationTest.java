@@ -442,7 +442,8 @@ class WithdrawalFlowIntegrationTest {
         UUID second = UUID.randomUUID();
         seed(second, second + "@example.com", "x" + second.toString().replace("-", "").substring(0, 19));
         UUID secondSession = createSession(second);
-        new WithdrawalService(token -> new Identity(second, secondSession, issuedAt), store, sessions, passwords,
+        new WithdrawalService(token -> new Identity(second, secondSession, issuedAt, issuedAt.plusSeconds(3600)),
+                store, sessions, passwords,
                 clock)
                 .withdraw("token", PASSWORD);
         Number count = new TransactionTemplate(transactions).execute(status ->
@@ -590,7 +591,8 @@ class WithdrawalFlowIntegrationTest {
     }
 
     private WithdrawalService service(SessionStorePort sessionStore) {
-        return new WithdrawalService(token -> new Identity(account, session, issuedAt), store, sessionStore, passwords,
+        return new WithdrawalService(token -> new Identity(account, session, issuedAt, issuedAt.plusSeconds(3600)),
+                store, sessionStore, passwords,
                 clock);
     }
 

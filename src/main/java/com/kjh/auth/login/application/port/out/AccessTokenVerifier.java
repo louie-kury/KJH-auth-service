@@ -8,7 +8,7 @@ public interface AccessTokenVerifier {
     Identity verify(String accessToken);
 
     /** {@code issuedAt} is the access token's iat, which equals the login time until refresh exists. */
-    record Identity(UUID accountId, UUID sessionId, Instant issuedAt) {}
+    record Identity(UUID accountId, UUID sessionId, Instant issuedAt, Instant expiresAt) {}
 
     final class InvalidAccessTokenException extends RuntimeException {
         public InvalidAccessTokenException() {

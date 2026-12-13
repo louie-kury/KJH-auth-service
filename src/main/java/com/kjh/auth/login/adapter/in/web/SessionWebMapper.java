@@ -12,14 +12,22 @@ final class SessionWebMapper {
     }
 
     static String refreshToken(Map<String, Object> body) {
-        Object input = body.get("refreshToken");
+        return opaqueToken(body, "refreshToken", "Refresh Token");
+    }
+
+    static String sessionId(Map<String, Object> body) {
+        return opaqueToken(body, "sessionId", "세션 ID");
+    }
+
+    private static String opaqueToken(Map<String, Object> body, String field, String label) {
+        Object input = body.get(field);
         if (input instanceof String token && token.matches("[A-Za-z0-9_-]{43}")) {
             byte[] decoded = Base64.getUrlDecoder().decode(token);
             if (Base64.getUrlEncoder().withoutPadding().encodeToString(decoded).equals(token)) {
                 return token;
             }
         }
-        throw invalid("refreshToken", "Refresh Token은 43자 Base64URL 문자열이어야 합니다.");
+        throw invalid(field, label + "은 43자 Base64URL 문자열이어야 합니다.");
     }
 
     static UUID uuid(Map<String, Object> body, String field) {

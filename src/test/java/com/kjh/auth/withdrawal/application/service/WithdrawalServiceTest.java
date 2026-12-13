@@ -35,7 +35,8 @@ class WithdrawalServiceTest {
 
     @BeforeEach
     void setup() {
-        when(identities.verify("token")).thenReturn(new AccessTokenVerifier.Identity(account, session, now));
+        when(identities.verify("token")).thenReturn(
+                new AccessTokenVerifier.Identity(account, session, now, now.plusSeconds(3600)));
         when(sessions.check(account, session)).thenReturn(SessionStatus.ACTIVE);
         doAnswer(call -> {
             Consumer<StoredCredentials> authorize = call.getArgument(1);
@@ -72,7 +73,8 @@ class WithdrawalServiceTest {
         hash = null;
         socialOnly = true;
         when(identities.verify("token")).thenReturn(
-                new AccessTokenVerifier.Identity(account, session, now.minus(Duration.ofMinutes(10))));
+                new AccessTokenVerifier.Identity(account, session, now.minus(Duration.ofMinutes(10)),
+                        now.plusSeconds(3600)));
         service.withdraw("token", null);
         verifyNoInteractions(passwords);
         verify(sessions).revokeAll(account);
@@ -83,7 +85,8 @@ class WithdrawalServiceTest {
         hash = null;
         socialOnly = true;
         when(identities.verify("token")).thenReturn(
-                new AccessTokenVerifier.Identity(account, session, now.minus(Duration.ofMinutes(10)).minusSeconds(1)));
+                new AccessTokenVerifier.Identity(account, session, now.minus(Duration.ofMinutes(10)).minusSeconds(1),
+                        now.plusSeconds(3600)));
         assertError(Error.REAUTHENTICATION_REQUIRED, () -> service.withdraw("token", null));
         verifyNoInteractions(passwords);
         verify(sessions, never()).revokeAll(any());
