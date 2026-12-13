@@ -1042,7 +1042,7 @@ GET /api/auth/accounts/me (Gateway 외부 경로 /auth-service/api/auth/accounts
 }
 ~~~
 
-`data`의 8개 필드는 항상 포함한다. 값은 마스킹하지 않고 저장된 원본을 그대로 응답한다. 소셜 계정은 `loginId`·`phoneNumber`·`address`·`gender`·`birthDate`가 `null`이다. `gender`는 `MALE`·`FEMALE`·`UNKNOWN`, `birthDate`는 `YYYY-MM-DD`다. 비밀번호 해시·소셜 공급자 ID·계정 상태는 응답하지 않는다. 프론트엔드의 `프로필 공개` 항목은 이번 범위에서 제외한다.
+`data`의 8개 필드는 항상 포함한다. 값은 마스킹하지 않고 저장된 원본을 그대로 응답한다. 소셜 계정의 `loginId`·`gender`·`birthDate`와 아직 등록하지 않은 `phoneNumber`·`address`는 `null`이다. `gender`는 `MALE`·`FEMALE`·`UNKNOWN`, `birthDate`는 `YYYY-MM-DD`다. 비밀번호 해시·소셜 공급자 ID·계정 상태는 응답하지 않는다. 프론트엔드의 `프로필 공개` 항목은 이번 범위에서 제외한다.
 
 | HTTP | errorCode | 의미 |
 | --- | --- | --- |
@@ -1052,3 +1052,38 @@ GET /api/auth/accounts/me (Gateway 외부 경로 /auth-service/api/auth/accounts
 | 500 | INTERNAL_SERVER_ERROR | 예상하지 못한 오류 |
 
 401의 세부 원인은 구분하지 않는다. 클라이언트는 401이면 다시 로그인한다.
+
+## 본인 계정 수정 (#85)
+
+`PATCH /api/auth/accounts/me` (Gateway 외부 경로 `/auth-service/api/auth/accounts/me`)
+
+`Authorization: Bearer <Access JWT>` 하나와 `Content-Type: application/json`을 보낸다. JWT 비활성 모드는 404다. 본문은 최대 16 KiB의 JSON 객체이며, 아래 필드 중 하나 이상을 보낸다.
+
+| 필드 | 검증·정규화 |
+| --- | --- |
+| `name` | 가입과 같은 Unicode 앞뒤 공백 제거 후 코드 포인트 2~50자, 내부 공백 불가 |
+| `phoneNumber` | `010`으로 시작하는 ASCII 숫자 11자리, 하이픈·공백 불가 |
+| `address` | 코드 포인트 1~255자, 공백만 있는 값 불가. 입력값 그대로 저장 |
+
+미전달 필드는 유지한다. 명시적 `null`, 빈 문자열, 빈 객체, 문자열이 아닌 값과 미허용 필드는 요청 전체를 거부한다. 연락처·주소 삭제는 허용하지 않는다. 소셜 계정도 미등록 연락처·주소를 입력할 수 있다. 이메일·닉네임·아이디·성별·생년월일·프로필 공개 설정은 변경하지 않는다.
+
+~~~json
+{
+  "name": "김길동",
+  "phoneNumber": "01012345678",
+  "address": "부산광역시 중구 중앙대로 100"
+}
+~~~
+
+성공은 `200`과 `{"code":200,"data":<수정된 본인 계정 정보>}`다. `data`는 위 GET과 같은 8개 필드다. MySQL 커밋이 성공한 뒤 응답하며 GET으로 변경 결과를 확인할 수 있다. 모든 처리 응답에 `Cache-Control: no-store`를 적용한다.
+
+| HTTP | errorCode | 의미 |
+| --- | --- | --- |
+| 400 | VALIDATION_FAILED | JSON·필드 검증 실패, 빈 요청, null·삭제·미허용 필드 |
+| 401 | AUTHENTICATION_REQUIRED | 조회와 같은 JWT·활성 세션 검증 실패, 없는·정지·탈퇴 계정 |
+| 413 | REQUEST_BODY_TOO_LARGE | 본문 16 KiB 초과 |
+| 415 | UNSUPPORTED_MEDIA_TYPE | JSON이 아닌 요청 |
+| 503 | SERVICE_UNAVAILABLE | 세션·계정 저장소 장애 또는 트랜잭션 실패 |
+| 500 | INTERNAL_SERVER_ERROR | 예상하지 못한 오류 |
+
+입력 오류의 메시지는 `입력한 정보를 다시 확인해 주세요.`, 503은 `일시적으로 계정 정보를 수정할 수 없습니다. 잠시 후 다시 시도해 주세요.`다. 신원은 검증된 JWT에서만 결정한다. 계정 행 잠금 후 상태를 다시 확인하고 전달된 필드만 한 트랜잭션에서 저장한다. 동시 부분 수정은 직렬화하며, 탈퇴가 먼저 커밋되면 수정은 거부하고 익명화된 정보를 복구하지 않는다. 프론트 연동은 별도 작업이다.

@@ -20,7 +20,7 @@ import java.lang.annotation.Target;
 @Operation(
     summary = "본인 계정 정보 조회",
     description = "Access JWT의 sub로 본인 계정 정보만 조회합니다. 다른 계정을 지정할 수 없습니다. "
-            + "소셜 계정은 loginId·phoneNumber·address·gender·birthDate가 null입니다.",
+            + "소셜 계정의 loginId·gender·birthDate와 미등록 phoneNumber·address는 null입니다.",
     tags = "계정",
     parameters = @Parameter(
         name = "Authorization",

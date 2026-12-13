@@ -2,8 +2,11 @@ package com.kjh.auth.account.adapter.out.mysql;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import static org.mockito.AdditionalAnswers.delegatesTo;
 
 import com.kjh.auth.account.domain.Account;
+import com.kjh.auth.account.application.exception.MyAccountException;
+import com.kjh.auth.account.application.port.in.dto.UpdateMyAccountCommand;
 import com.kjh.auth.account.domain.Email;
 import com.kjh.auth.account.domain.Gender;
 import com.kjh.auth.account.domain.LoginId;
@@ -37,21 +40,29 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.data.jpa.repository.support.JpaRepositoryFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.orm.jpa.JpaTransactionManager;
 import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
 import org.springframework.orm.jpa.SharedEntityManagerCreator;
 import org.springframework.orm.jpa.vendor.HibernateJpaVendorAdapter;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.dao.DataAccessResourceFailureException;
 
 @EnabledIfEnvironmentVariable(named = "AUTH_RECOVERY_TEST_MYSQL_URL", matches = ".+")
 @EnabledIfEnvironmentVariable(named = "AUTH_RECOVERY_TEST_REDIS_URI", matches = ".+")
@@ -59,6 +70,7 @@ class WithdrawalFlowIntegrationTest {
     private static LocalContainerEntityManagerFactoryBean factory;
     private static JpaTransactionManager transactions;
     private static EntityManager entityManager;
+    private static JdbcTemplate jdbc;
     private static AccountRepository accounts;
     private static LoginCredentialRepository credentials;
     private static UserProfileRepository profiles;
@@ -90,6 +102,7 @@ class WithdrawalFlowIntegrationTest {
         }
         var dataSource = new DriverManagerDataSource(url,
                 System.getenv("AUTH_RECOVERY_TEST_MYSQL_USER"), System.getenv("AUTH_RECOVERY_TEST_MYSQL_PASSWORD"));
+        jdbc = new JdbcTemplate(dataSource);
         Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").load().migrate();
         factory = new LocalContainerEntityManagerFactoryBean();
         factory.setDataSource(dataSource);
@@ -191,7 +204,7 @@ class WithdrawalFlowIntegrationTest {
 
     @Test
     void myAccountLookupReturnsActiveAccountOnlyUntilWithdrawal() {
-        var lookup = new MysqlMyAccountLookup(accounts);
+        var lookup = new MysqlMyAccountStoreAdapter(accounts, transactions);
         var found = lookup.findActive(account).orElseThrow();
         assertEquals(account, found.accountId());
         assertEquals(loginId.value(), found.loginId());
@@ -204,11 +217,221 @@ class WithdrawalFlowIntegrationTest {
     }
 
     @Test
+    void personalInfoUpdateIsVisibleInLookupAndPreservesOtherFieldsAndAccounts() {
+        var adapter = new MysqlMyAccountStoreAdapter(accounts, transactions);
+        var before = adapter.findActive(account).orElseThrow();
+        UUID other = UUID.randomUUID();
+        seed(other, other + "@example.com", "o" + loginId.value().substring(1));
+        var otherBefore = adapter.findActive(other).orElseThrow();
+        var result = adapter.updateActive(account, new UpdateMyAccountCommand(" 김길동 ", "01012345678", "부산광역시 중구"));
+        assertEquals(result, adapter.findActive(account).orElseThrow());
+        assertEquals("김길동", result.name());
+        assertEquals("01012345678", result.phoneNumber());
+        assertEquals("부산광역시 중구", result.address());
+        assertEquals(before.accountId(), result.accountId());
+        assertEquals(before.loginId(), result.loginId());
+        assertEquals(before.email(), result.email());
+        assertEquals(before.gender(), result.gender());
+        assertEquals(before.birthDate(), result.birthDate());
+        assertEquals(otherBefore, adapter.findActive(other).orElseThrow());
+        var partial = adapter.updateActive(account, new UpdateMyAccountCommand("이길동", null, null));
+        assertEquals(result.phoneNumber(), partial.phoneNumber());
+        assertEquals(result.address(), partial.address());
+    }
+
+    @Test
+    void socialAccountCanRegisterMissingPhoneAndAddress() {
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            entityManager.createNativeQuery("delete from login_credential where account_id = :id")
+                    .setParameter("id", databaseId).executeUpdate();
+            entityManager.createNativeQuery("update account set phone_number=null, address=null where id = :id")
+                    .setParameter("id", databaseId).executeUpdate();
+        });
+        var adapter = new MysqlMyAccountStoreAdapter(accounts, transactions);
+        var partial = adapter.updateActive(account, new UpdateMyAccountCommand("김길동", null, null));
+        assertNull(partial.loginId());
+        assertNull(partial.phoneNumber());
+        assertNull(partial.address());
+        var result = adapter.updateActive(account, new UpdateMyAccountCommand(null, "01012345678", "서울특별시 중구"));
+        assertEquals("김길동", result.name());
+        assertEquals("01012345678", result.phoneNumber());
+        assertEquals("서울특별시 중구", result.address());
+        assertNull(result.loginId());
+    }
+
+    @Test
+    void updateRejectsMissingSuspendedAndWithdrawnAccounts() {
+        var adapter = new MysqlMyAccountStoreAdapter(accounts, transactions);
+        var command = new UpdateMyAccountCommand("김길동", null, null);
+        assertEquals(MyAccountException.Error.AUTHENTICATION_REQUIRED,
+                assertThrows(MyAccountException.class, () -> adapter.updateActive(UUID.randomUUID(), command)).error());
+        new TransactionTemplate(transactions).executeWithoutResult(status -> entityManager
+                .createNativeQuery("update account set status='SUSPENDED' where id = :id")
+                .setParameter("id", databaseId).executeUpdate());
+        assertEquals(MyAccountException.Error.AUTHENTICATION_REQUIRED,
+                assertThrows(MyAccountException.class, () -> adapter.updateActive(account, command)).error());
+        new TransactionTemplate(transactions).executeWithoutResult(status -> entityManager
+                .createNativeQuery("update account set status='ACTIVE', deleted_at=CURRENT_TIMESTAMP where id = :id")
+                .setParameter("id", databaseId).executeUpdate());
+        assertEquals(MyAccountException.Error.AUTHENTICATION_REQUIRED,
+                assertThrows(MyAccountException.class, () -> adapter.updateActive(account, command)).error());
+        new TransactionTemplate(transactions).executeWithoutResult(status -> entityManager
+                .createNativeQuery("update account set deleted_at=null where id = :id")
+                .setParameter("id", databaseId).executeUpdate());
+        service(sessions).withdraw("token", PASSWORD);
+        var withdrawn = accountRow();
+        assertEquals(MyAccountException.Error.AUTHENTICATION_REQUIRED,
+                assertThrows(MyAccountException.class, () -> adapter.updateActive(account, command)).error());
+        assertArrayEquals(withdrawn, accountRow());
+    }
+
+    @Test
+    void updateReadFailureAfterFlushRollsBackEveryChangedField() {
+        var before = accountRow();
+        var failing = mock(AccountRepository.class, delegatesTo(accounts));
+        doThrow(new DataAccessResourceFailureException("Synthetic lookup failure"))
+                .when(failing).findMyAccount(account.toString());
+        var adapter = new MysqlMyAccountStoreAdapter(failing, transactions);
+        assertEquals(MyAccountException.Error.SERVICE_UNAVAILABLE, assertThrows(MyAccountException.class,
+                () -> adapter.updateActive(account,
+                        new UpdateMyAccountCommand("김길동", "01012345678", "부산광역시 중구"))).error());
+        assertArrayEquals(before, accountRow());
+    }
+
+    @Test
+    void updateCommitFailureRollsBackEveryChangedField() {
+        var before = accountRow();
+        var failing = mock(AccountRepository.class, delegatesTo(accounts));
+        doAnswer(call -> {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void beforeCommit(boolean readOnly) {
+                    throw new DataAccessResourceFailureException("Synthetic commit failure");
+                }
+            });
+            return accounts.findByUuidForUpdate(account.toString());
+        }).when(failing).findByUuidForUpdate(account.toString());
+        var adapter = new MysqlMyAccountStoreAdapter(failing, transactions);
+        assertEquals(MyAccountException.Error.SERVICE_UNAVAILABLE, assertThrows(MyAccountException.class,
+                () -> adapter.updateActive(account,
+                        new UpdateMyAccountCommand("김길동", "01012345678", "부산광역시 중구"))).error());
+        assertArrayEquals(before, accountRow());
+    }
+
+    @Test
+    void concurrentPartialUpdatesPreserveBothChanges() throws Exception {
+        var pool = Executors.newFixedThreadPool(2);
+        var start = new CountDownLatch(1);
+        var adapter = new MysqlMyAccountStoreAdapter(accounts, transactions);
+        try {
+            var name = pool.submit(() -> {
+                assertTrue(start.await(10, TimeUnit.SECONDS));
+                return adapter.updateActive(account, new UpdateMyAccountCommand("김길동", null, null));
+            });
+            var phone = pool.submit(() -> {
+                assertTrue(start.await(10, TimeUnit.SECONDS));
+                return adapter.updateActive(account, new UpdateMyAccountCommand(null, "01012345678", null));
+            });
+            start.countDown();
+            name.get(15, TimeUnit.SECONDS);
+            phone.get(15, TimeUnit.SECONDS);
+            var result = adapter.findActive(account).orElseThrow();
+            assertEquals("김길동", result.name());
+            assertEquals("01012345678", result.phoneNumber());
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void withdrawalAndUpdateSerializeWithoutRestoringPersonalData(boolean updateFirst) throws Exception {
+        var pool = Executors.newFixedThreadPool(2);
+        var locked = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var attempting = new CountDownLatch(1);
+        var firstConnection = new AtomicLong();
+        var secondConnection = new AtomicLong();
+        var firstRepository = mock(AccountRepository.class, delegatesTo(accounts));
+        doAnswer(call -> {
+            var result = accounts.findByUuidForUpdate(account.toString());
+            firstConnection.set(((Number) entityManager.createNativeQuery("select connection_id()")
+                    .getSingleResult()).longValue());
+            locked.countDown();
+            assertTrue(release.await(20, TimeUnit.SECONDS));
+            return result;
+        }).when(firstRepository).findByUuidForUpdate(account.toString());
+        var secondRepository = mock(AccountRepository.class, delegatesTo(accounts));
+        doAnswer(call -> {
+            secondConnection.set(((Number) entityManager.createNativeQuery("select connection_id()")
+                    .getSingleResult()).longValue());
+            attempting.countDown();
+            return accounts.findByUuidForUpdate(account.toString());
+        }).when(secondRepository).findByUuidForUpdate(account.toString());
+        var command = new UpdateMyAccountCommand("김길동", "01012345678", "부산광역시 중구");
+        try {
+            var first = pool.submit(() -> {
+                if (updateFirst) {
+                    new MysqlMyAccountStoreAdapter(firstRepository, transactions).updateActive(account, command);
+                } else {
+                    new MysqlWithdrawalStoreAdapter(firstRepository, credentials, profiles, socialAuths,
+                            transactions, clock).withdraw(account, ignored -> sessions.revokeAll(account));
+                }
+            });
+            assertTrue(locked.await(10, TimeUnit.SECONDS));
+            var second = pool.submit(() -> {
+                if (updateFirst) {
+                    new MysqlWithdrawalStoreAdapter(secondRepository, credentials, profiles, socialAuths,
+                            transactions, clock).withdraw(account, ignored -> sessions.revokeAll(account));
+                } else {
+                    var failure = assertThrows(MyAccountException.class,
+                            () -> new MysqlMyAccountStoreAdapter(secondRepository, transactions)
+                                    .updateActive(account, command));
+                    assertEquals(MyAccountException.Error.AUTHENTICATION_REQUIRED, failure.error());
+                }
+            });
+            assertTrue(attempting.await(10, TimeUnit.SECONDS));
+            awaitAccountLockWait(secondConnection.get(), firstConnection.get(), second);
+            release.countDown();
+            first.get(15, TimeUnit.SECONDS);
+            second.get(15, TimeUnit.SECONDS);
+            assertEquals("탈퇴한 회원", accountRow()[2]);
+            assertEquals("", accountRow()[3]);
+            assertEquals(updateFirst ? "중구" : "성남시 분당구", accountRow()[4]);
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+    }
+
+    private static void awaitAccountLockWait(long waitingConnection, long blockingConnection, Future<?> request)
+            throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (System.nanoTime() < deadline) {
+            long waits = jdbc.queryForObject("""
+                    select count(*) from performance_schema.data_lock_waits waits
+                    join performance_schema.threads requester on requester.thread_id = waits.requesting_thread_id
+                    join performance_schema.threads blocker on blocker.thread_id = waits.blocking_thread_id
+                    where requester.processlist_id = ? and blocker.processlist_id = ?
+                    """, Long.class, waitingConnection, blockingConnection);
+            if (waits > 0) {
+                return;
+            }
+            if (request.isDone()) {
+                request.get();
+                fail("Second request completed without waiting for the first transaction's row lock");
+            }
+            TimeUnit.MILLISECONDS.sleep(10);
+        }
+        fail("MySQL did not report the expected row lock wait within 10 seconds");
+    }
+
+    @Test
     void myAccountLookupReturnsNullLoginIdWithoutCredentialRow() {
         new TransactionTemplate(transactions).executeWithoutResult(status -> entityManager
                 .createNativeQuery("delete from login_credential where account_id = :id")
                 .setParameter("id", databaseId).executeUpdate());
-        var found = new MysqlMyAccountLookup(accounts).findActive(account).orElseThrow();
+        var found = new MysqlMyAccountStoreAdapter(accounts, transactions).findActive(account).orElseThrow();
         assertNull(found.loginId());
         assertEquals(email.value(), found.email());
     }
