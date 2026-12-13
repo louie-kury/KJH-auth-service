@@ -1087,3 +1087,47 @@ GET /api/auth/accounts/me (Gateway 외부 경로 /auth-service/api/auth/accounts
 | 500 | INTERNAL_SERVER_ERROR | 예상하지 못한 오류 |
 
 입력 오류의 메시지는 `입력한 정보를 다시 확인해 주세요.`, 503은 `일시적으로 계정 정보를 수정할 수 없습니다. 잠시 후 다시 시도해 주세요.`다. 신원은 검증된 JWT에서만 결정한다. 계정 행 잠금 후 상태를 다시 확인하고 전달된 필드만 한 트랜잭션에서 저장한다. 동시 부분 수정은 직렬화하며, 탈퇴가 먼저 커밋되면 수정은 거부하고 익명화된 정보를 복구하지 않는다. 프론트 연동은 별도 작업이다.
+
+## BFF 서버 세션 보관 API (#92)
+
+Auth의 로그인 JWT 기능이 활성화된 경우에만 아래 세 POST 경로를 등록한다. Gateway 외부 접두사는 `/auth-service`이며 실제 BFF 인증·라우팅 적용과 프런트 전환은 별도 작업이다. 이 API를 사용자 Access Token만으로 공개하지 않는다.
+
+모든 요청은 단일 `X-Auth-Internal-Key`가 필요하며 기존 현재·이전 키 교체 계약을 따른다. 모든 응답은 `Cache-Control: no-store`다. JSON 본문만 허용하고 실제 본문 크기는 16 KiB까지다. Swagger 공개 명세에서는 제외한다.
+
+| Auth 내부 경로 | 요청 | 성공 |
+| --- | --- | --- |
+| `POST /api/auth/bff-sessions` | `accessToken`, `refreshToken`, `user` | 201, `{"code":201,"data":{"sessionId":"<난수 ID>","expiresAt":<Unix 초>}}` |
+| `POST /api/auth/bff-sessions/read` | `{"sessionId":"<난수 ID>"}` | 200, 아래 세션 JSON을 `data`에 반환 |
+| `POST /api/auth/bff-sessions/delete` | `{"sessionId":"<난수 ID>"}` | 204, 본문 없음. 없는 ID의 반복 삭제도 성공 |
+
+생성의 `user`는 UUID 문자열 `id`, 유효한 이메일 `email`(최대 254자), 문자열 `name`(최대 100자), 문자열 `profileImageUrl`(최대 2048자)이다. 이름과 사진 URL은 빈 문자열을 허용한다. 이메일은 기존 Email 규칙으로 정규화한다. 표시 정보는 인증된 BFF가 Auth 계정 조회 후 전달하는 스냅샷이며 계정 DB를 수정하지 않는다. UUID는 검증된 JWT의 sub와 같아야 한다. Access Token은 최대 8192자의 공백 없는 ASCII 문자열이며 기존 RS256 검증·현재 활성 Auth 세션 검사를 통과해야 한다. Refresh Token은 현재 발급 형식인 32바이트 난수의 43자 정규 Base64URL 문자열이다. Refresh Token 갱신·재사용 검증을 수행하는 API가 아니다.
+
+조회 성공의 data 구조는 기존 Next.js 서버 세션과 같다.
+
+~~~json
+{
+  "accessToken": "<Auth Access JWT>",
+  "refreshToken": "<Auth Refresh Token>",
+  "expiresAt": 2000000000,
+  "user": {
+    "id": "11111111-1111-4111-8111-111111111111",
+    "email": "member@example.test",
+    "name": "회원",
+    "profileImageUrl": ""
+  }
+}
+~~~
+
+ID는 Auth JWT의 sid와 다른 32바이트 난수이며 43자 정규 Base64URL이다. URL·쿼리·로그에 넣지 않는다. 만료는 요청값이 아닌 검증된 JWT의 exp에서 정하며 조회로 연장하지 않는다. 조회 시 서명·만료·사용자 UUID·Auth 세션 활성 상태·저장 만료와 JWT 만료의 일치를 다시 확인한다. 세션 삭제는 BFF 보관 데이터만 삭제하며 Auth 로그아웃은 기존 계약을 유지한다.
+
+| HTTP | errorCode | 의미 |
+| --- | --- | --- |
+| 400 | VALIDATION_FAILED | JSON·필드·길이·UUID·이메일·정규 ID 형식 오류 |
+| 401 | ACCESS_TOKEN_INVALID | 생성 시 JWT 검증 실패·계정 불일치·Auth 세션 비활성·만료 |
+| 403 | REQUEST_SOURCE_UNTRUSTED | 호출자 키 누락·중복·불일치 |
+| 404 | BFF_SESSION_NOT_FOUND | 조회 대상 부재·만료·교체·폐기 등 유효한 BFF 세션 없음 |
+| 413 | REQUEST_BODY_TOO_LARGE | 본문 제한 초과 |
+| 415 | UNSUPPORTED_MEDIA_TYPE | JSON이 아닌 본문 |
+| 503 | SERVICE_UNAVAILABLE | Auth/BFF Redis 조회·저장·삭제 장애, 저장 확인 불가, 손상된 저장 JSON |
+
+조회 404만 세션 없음으로 처리하며, 503은 기존 쿠키를 삭제하거나 성공으로 바꾸지 않는다. 생성·조회·삭제는 자동 재시도하지 않는다. 타임아웃 뒤 생성 결과를 잃어버린 보관 키는 원래 만료에 따라 사라진다.

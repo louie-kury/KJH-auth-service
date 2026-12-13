@@ -36,7 +36,8 @@ public final class SessionCallerFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = UrlPathHelper.defaultInstance.getPathWithinApplication(request);
-        return !path.equals("/api/auth/logout") && !path.startsWith("/internal/auth/");
+        return !path.equals("/api/auth/logout") && !path.startsWith("/internal/auth/")
+                && !path.equals("/api/auth/bff-sessions") && !path.startsWith("/api/auth/bff-sessions/");
     }
 
     @Override
