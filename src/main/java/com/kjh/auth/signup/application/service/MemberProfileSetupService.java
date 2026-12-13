@@ -40,7 +40,7 @@ public final class MemberProfileSetupService implements RetryMemberProfilesUseCa
                 // Uncertain creates retain their original nickname until the result is confirmed.
                 String nickname = setup.status() == ProfileSetupStatus.NICKNAME_CONFLICT
                         ? command.nickname().value() : setup.nickname();
-                return setup.withProfile(nickname, forCaregiver(member.create(uuid, nickname)));
+                return setup.withProfile(nickname, forCaregiver(member.create(uuid, nickname, setup.loginId())));
             });
             return requireNoConflict(result);
         });
@@ -58,7 +58,7 @@ public final class MemberProfileSetupService implements RetryMemberProfilesUseCa
             if (setup.loginId() == null) {
                 return createSocialProfile(uuid, setup);
             }
-            return setup.withProfile(setup.nickname(), forCaregiver(member.create(uuid, setup.nickname())));
+            return setup.withProfile(setup.nickname(), forCaregiver(member.create(uuid, setup.nickname(), setup.loginId())));
         });
     }
 
@@ -67,7 +67,7 @@ public final class MemberProfileSetupService implements RetryMemberProfilesUseCa
     private Setup createSocialProfile(String uuid, Setup setup) {
         String nickname = setup.nickname();
         for (int attempt = 1; ; attempt++) {
-            ProfileSetupStatus status = member.create(uuid, nickname);
+            ProfileSetupStatus status = member.create(uuid, nickname, null);
             if (status != ProfileSetupStatus.NICKNAME_CONFLICT) {
                 return setup.withProfile(nickname, status);
             }

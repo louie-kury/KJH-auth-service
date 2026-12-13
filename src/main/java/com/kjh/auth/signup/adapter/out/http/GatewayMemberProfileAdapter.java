@@ -11,7 +11,6 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
-import java.util.Map;
 import java.util.UUID;
 
 public final class GatewayMemberProfileAdapter implements MemberProfilePort, NicknameLookupPort,
@@ -42,7 +41,7 @@ public final class GatewayMemberProfileAdapter implements MemberProfilePort, Nic
     }
 
     @Override
-    public ProfileSetupStatus create(String accountUuid, String nickname) {
+    public ProfileSetupStatus create(String accountUuid, String nickname, String loginId) {
         if (!configured) {
             return ProfileSetupStatus.PENDING;
         }
@@ -51,7 +50,7 @@ public final class GatewayMemberProfileAdapter implements MemberProfilePort, Nic
             var response = client.post().uri("/member-service/api/internal/profiles/{uuid}", uuid)
                     .header("X-Auth-Service-Key", serviceKey)
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(Map.of("nickname", nickname)).retrieve().toBodilessEntity();
+                    .body(new CreateProfileRequest(nickname, loginId)).retrieve().toBodilessEntity();
             int status = response.getStatusCode().value();
             if (status == 201 || status == 204) {
                 return ProfileSetupStatus.COMPLETED;
@@ -108,6 +107,10 @@ public final class GatewayMemberProfileAdapter implements MemberProfilePort, Nic
         } catch (RestClientException exception) {
             throw new NicknameLookupUnavailableException();
         }
+    }
+
+    // A social account's null loginId is sent as an explicit null, not omitted.
+    public record CreateProfileRequest(String nickname, String loginId) {
     }
 
     public record GatewayError(String errorCode) {
