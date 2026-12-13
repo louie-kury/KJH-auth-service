@@ -52,7 +52,7 @@ public final class RsaJwtVerifier implements AccessTokenVerifier {
                 throw new InvalidAccessTokenException();
             }
             return new Identity(uuid(claims.getSubject()), uuid(claims.getStringClaim("sid")),
-                    claims.getIssueTime().toInstant());
+                    claims.getIssueTime().toInstant(), claims.getExpirationTime().toInstant());
         } catch (ParseException | JOSEException | IllegalArgumentException exception) {
             throw new InvalidAccessTokenException();
         }

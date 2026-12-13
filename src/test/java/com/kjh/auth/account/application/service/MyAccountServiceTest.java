@@ -32,7 +32,8 @@ class MyAccountServiceTest {
 
     @BeforeEach
     void setup() {
-        when(tokens.verify("token")).thenReturn(new AccessTokenVerifier.Identity(account, session, Instant.now()));
+        when(tokens.verify("token")).thenReturn(new AccessTokenVerifier.Identity(
+                account, session, Instant.now(), Instant.now().plusSeconds(600)));
         when(sessions.check(account, session)).thenReturn(SessionStatus.ACTIVE);
         when(accounts.findActive(account)).thenReturn(Optional.of(result));
     }

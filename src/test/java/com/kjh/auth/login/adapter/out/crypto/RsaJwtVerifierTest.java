@@ -36,6 +36,8 @@ class RsaJwtVerifierTest {
         var result = adapter().verify(sign(claims().build(), key));
         assertEquals(account, result.accountId());
         assertEquals(session, result.sessionId());
+        assertEquals(NOW.minusSeconds(1), result.issuedAt());
+        assertEquals(NOW.plusSeconds(60), result.expiresAt());
     }
 
     @Test
