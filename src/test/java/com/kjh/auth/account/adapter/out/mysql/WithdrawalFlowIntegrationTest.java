@@ -40,7 +40,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -51,6 +53,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.data.jpa.repository.support.JpaRepositoryFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.orm.jpa.JpaTransactionManager;
 import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
@@ -67,6 +70,7 @@ class WithdrawalFlowIntegrationTest {
     private static LocalContainerEntityManagerFactoryBean factory;
     private static JpaTransactionManager transactions;
     private static EntityManager entityManager;
+    private static JdbcTemplate jdbc;
     private static AccountRepository accounts;
     private static LoginCredentialRepository credentials;
     private static UserProfileRepository profiles;
@@ -98,6 +102,7 @@ class WithdrawalFlowIntegrationTest {
         }
         var dataSource = new DriverManagerDataSource(url,
                 System.getenv("AUTH_RECOVERY_TEST_MYSQL_USER"), System.getenv("AUTH_RECOVERY_TEST_MYSQL_PASSWORD"));
+        jdbc = new JdbcTemplate(dataSource);
         Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").load().migrate();
         factory = new LocalContainerEntityManagerFactoryBean();
         factory.setDataSource(dataSource);
@@ -345,13 +350,24 @@ class WithdrawalFlowIntegrationTest {
         var locked = new CountDownLatch(1);
         var release = new CountDownLatch(1);
         var attempting = new CountDownLatch(1);
+        var firstConnection = new AtomicLong();
+        var secondConnection = new AtomicLong();
         var firstRepository = mock(AccountRepository.class, delegatesTo(accounts));
         doAnswer(call -> {
             var result = accounts.findByUuidForUpdate(account.toString());
+            firstConnection.set(((Number) entityManager.createNativeQuery("select connection_id()")
+                    .getSingleResult()).longValue());
             locked.countDown();
-            assertTrue(release.await(10, TimeUnit.SECONDS));
+            assertTrue(release.await(20, TimeUnit.SECONDS));
             return result;
         }).when(firstRepository).findByUuidForUpdate(account.toString());
+        var secondRepository = mock(AccountRepository.class, delegatesTo(accounts));
+        doAnswer(call -> {
+            secondConnection.set(((Number) entityManager.createNativeQuery("select connection_id()")
+                    .getSingleResult()).longValue());
+            attempting.countDown();
+            return accounts.findByUuidForUpdate(account.toString());
+        }).when(secondRepository).findByUuidForUpdate(account.toString());
         var command = new UpdateMyAccountCommand("김길동", "01012345678", "부산광역시 중구");
         try {
             var first = pool.submit(() -> {
@@ -364,17 +380,18 @@ class WithdrawalFlowIntegrationTest {
             });
             assertTrue(locked.await(10, TimeUnit.SECONDS));
             var second = pool.submit(() -> {
-                attempting.countDown();
                 if (updateFirst) {
-                    store.withdraw(account, ignored -> sessions.revokeAll(account));
+                    new MysqlWithdrawalStoreAdapter(secondRepository, credentials, profiles, socialAuths,
+                            transactions, clock).withdraw(account, ignored -> sessions.revokeAll(account));
                 } else {
                     var failure = assertThrows(MyAccountException.class,
-                            () -> new MysqlMyAccountStoreAdapter(accounts, transactions)
+                            () -> new MysqlMyAccountStoreAdapter(secondRepository, transactions)
                                     .updateActive(account, command));
                     assertEquals(MyAccountException.Error.AUTHENTICATION_REQUIRED, failure.error());
                 }
             });
             assertTrue(attempting.await(10, TimeUnit.SECONDS));
+            awaitAccountLockWait(secondConnection.get(), firstConnection.get(), second);
             release.countDown();
             first.get(15, TimeUnit.SECONDS);
             second.get(15, TimeUnit.SECONDS);
@@ -385,6 +402,28 @@ class WithdrawalFlowIntegrationTest {
             release.countDown();
             pool.shutdownNow();
         }
+    }
+
+    private static void awaitAccountLockWait(long waitingConnection, long blockingConnection, Future<?> request)
+            throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (System.nanoTime() < deadline) {
+            long waits = jdbc.queryForObject("""
+                    select count(*) from performance_schema.data_lock_waits waits
+                    join performance_schema.threads requester on requester.thread_id = waits.requesting_thread_id
+                    join performance_schema.threads blocker on blocker.thread_id = waits.blocking_thread_id
+                    where requester.processlist_id = ? and blocker.processlist_id = ?
+                    """, Long.class, waitingConnection, blockingConnection);
+            if (waits > 0) {
+                return;
+            }
+            if (request.isDone()) {
+                request.get();
+                fail("Second request completed without waiting for the first transaction's row lock");
+            }
+            TimeUnit.MILLISECONDS.sleep(10);
+        }
+        fail("MySQL did not report the expected row lock wait within 10 seconds");
     }
 
     @Test

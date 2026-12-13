@@ -526,7 +526,11 @@ PasswordResetFlowIntegrationTest.staleLoginCannotReplaceNewPasswordSessionAfterR
 
 집중 검사는 `.\gradlew.bat --offline --no-daemon test --tests com.kjh.auth.account.application.service.* --tests com.kjh.auth.config.MyAccountOpenApiContractTest`로 실행한다. 실제 저장소 검사는 위 기존 일회용 MySQL `auth_recovery_test`·Redis DB 15 안전 제한을 유지하며 `AUTH_SESSION_TEST_REDIS_URI`도 같은 전용 Redis에 지정한다. 프론트·BFF·실제 Gateway·배포 검증은 별도다.
 
+수정·탈퇴 경합 검사는 두 트랜잭션의 MySQL 연결 ID를 기록하고, 별도 JDBC 연결에서 `performance_schema.data_lock_waits`·`threads`를 조회한다. 두 번째 연결이 첫 번째 연결의 잠금을 실제로 기다리는 것을 확인한 뒤에만 첫 트랜잭션을 진행한다. 대기 없이 요청이 완료되거나 10초 안에 대기를 관측하지 못하면 실패한다. 테스트 계정에는 두 performance_schema 테이블의 조회 권한이 필요하며, 위 일회용 MySQL의 root 계정을 사용할 수 있다.
+
 2026-12-13 최종 검증: JDK 17, 일회용 MySQL 8.4.13·Redis 8.2.11에서 `AUTH_RECOVERY_TEST_*`와 `AUTH_SESSION_TEST_REDIS_URI`를 지정한 `.\gradlew.bat --offline --no-daemon clean build` 통과. 전체 321개 실행·통과, 실패·오류·건너뜀 0이다. 이 중 계정 서비스 17개·수정 입력 13개·HTTP/OpenAPI 33개·탈퇴 및 계정 저장 통합 19개를 실행했다. 테스트 대역의 Spring Data 프록시 처리와 기존 탈퇴 주소 축약 규칙에 대한 기대값을 수정한 뒤 전체 검증을 다시 수행했다. 일회용 컨테이너 2개는 종료·삭제했다. 실제 Gateway·BFF·프론트 연동과 배포는 검증하지 않았다.
+
+2026-12-13 PR #86 셀프 리뷰 후속 검증: 두 트랜잭션의 실제 MySQL 잠금 대기를 확인하도록 경합 검사를 강화했다. 일회용 MySQL 8.4.13·Redis 8.2.11에서 `.\gradlew.bat --offline --no-daemon clean test --tests com.kjh.auth.account.adapter.out.mysql.WithdrawalFlowIntegrationTest bootJar` 통과. 수정 선행·탈퇴 선행 두 경우를 포함해 19개 실행·통과, 실패·오류·건너뜀 0이며 JAR 패키징도 성공했다. 운영 코드는 변경하지 않았으며 전체 테스트는 재실행하지 않았다. 일회용 컨테이너 2개를 정리했다.
 
 ## 본인 계정 조회 검증 (#82)
 
