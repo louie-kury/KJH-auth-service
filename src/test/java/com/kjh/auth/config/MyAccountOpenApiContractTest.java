@@ -7,11 +7,13 @@ import com.kjh.auth.account.application.exception.MyAccountException;
 import com.kjh.auth.account.application.exception.MyAccountException.Error;
 import com.kjh.auth.account.application.port.in.MyAccountUseCase;
 import com.kjh.auth.account.application.port.in.dto.MyAccountResult;
+import com.kjh.auth.account.application.port.in.dto.UpdateMyAccountCommand;
 import com.kjh.auth.common.adapter.in.web.GlobalExceptionHandler;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -23,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -109,7 +112,112 @@ class MyAccountOpenApiContractTest {
                     .header("Authorization", "Bearer access-token").GET().build(),
                     HttpResponse.BodyHandlers.ofString());
             assertEquals(404, response.statusCode());
+            var patch = client.send(HttpRequest.newBuilder(address(disabled).resolve(PATH))
+                    .header("Authorization", "Bearer access-token").header("Content-Type", "application/json")
+                    .method("PATCH", HttpRequest.BodyPublishers.ofString("{\"name\":\"김길동\"}")).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(404, patch.statusCode());
         }
+    }
+
+    @Test
+    void patchReturnsNormalizedAccountWithExistingResponseShape() throws Exception {
+        var actual = patch("{\"name\":\"  김길동  \"}", "access-token", "application/json");
+        assertEquals(200, actual.statusCode());
+        var data = object(json.readValue(actual.body(), Map.class).get("data"));
+        assertEquals("김길동", data.get("name"));
+        assertEquals("01012345678", data.get("phoneNumber"));
+        assertEquals("caregiver@example.com", data.get("email"));
+        assertEquals("caregiver01", data.get("loginId"));
+    }
+
+    @Test
+    void patchSuccessAndInputErrorsMatchDocumentExamples() throws Exception {
+        assertPatchExample(patch("{\"name\":\"홍길동\"}", "access-token", "application/json"), "success");
+        assertPatchExample(patch("{}", "access-token", "application/json"), "validationFailed");
+        assertPatchExample(patch("{}", "access-token", "text/plain"), "unsupportedMediaType");
+        assertPatchExample(patch(" ".repeat(16385), "access-token", "application/json"), "bodyTooLarge");
+    }
+
+    private void assertPatchExample(HttpResponse<String> actual, String example) {
+        var response = object(object(patchOperation().get("responses")).get(Integer.toString(actual.statusCode())));
+        var media = object(object(response.get("content")).get("application/json"));
+        assertEquals(object(object(media.get("examples")).get(example)).get("value"),
+                json.readValue(actual.body(), Map.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "null", "[]", "{", "{} {}", "{\"name\":null}", "{\"name\":\"\"}",
+            "{\"phoneNumber\":null}", "{\"phoneNumber\":\"\"}", "{\"phoneNumber\":123}",
+            "{\"address\":null}", "{\"address\":\" \"}", "{\"email\":\"other@example.com\"}",
+            "{\"name\":\"김길동\",\"accountId\":\"forged\"}", "{\"name\":true}",
+            "{\"name\":\"홍 길동\"}", "{\"phoneNumber\":\"010-1234-5678\"}"})
+    void patchRejectsInvalidBody(String body) throws Exception {
+        var actual = patch(body, "access-token", "application/json");
+        assertEquals(400, actual.statusCode());
+        assertEquals("VALIDATION_FAILED", json.readValue(actual.body(), Map.class).get("errorCode"));
+        assertFalse(actual.body().contains("forged"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"401,invalid,authenticationRequired", "503,storage,serviceUnavailable",
+            "500,unexpected,internalServerError"})
+    void patchFailureMatchesDocument(int expected, String token, String example) throws Exception {
+        var actual = patch("{\"name\":\"홍길동\"}", token, "application/json");
+        assertEquals(expected, actual.statusCode());
+        var responses = object(patchOperation().get("responses"));
+        var media = object(object(object(responses.get(Integer.toString(expected))).get("content"))
+                .get("application/json"));
+        assertEquals(object(object(media.get("examples")).get(example)).get("value"),
+                json.readValue(actual.body(), Map.class));
+    }
+
+    @Test
+    void patchRequiresSingleBearerHeaderAndBoundedJsonBody() throws Exception {
+        var request = HttpRequest.newBuilder(base.resolve(PATH)).header("Content-Type", "application/json")
+                .method("PATCH", HttpRequest.BodyPublishers.ofString("{\"name\":\"홍길동\"}"));
+        var missing = client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(401, missing.statusCode());
+        assertEquals("no-store", missing.headers().firstValue("Cache-Control").orElseThrow());
+        var duplicate = client.send(request.header("Authorization", "Bearer access-token")
+                .header("Authorization", "Bearer other").build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(401, duplicate.statusCode());
+        assertEquals(415, patch("{}", "access-token", "text/plain").statusCode());
+        assertEquals(413, patch(" ".repeat(16385), "access-token", "application/json").statusCode());
+        String valid = "{\"name\":\"홍길동\"}";
+        assertEquals(200, patch(valid + " ".repeat(16384 - valid.getBytes(StandardCharsets.UTF_8).length),
+                "access-token", "application/json").statusCode());
+    }
+
+    @Test
+    void patchDocumentsOptionalWhitelistedFieldsAndResponseContract() {
+        assertEquals(Set.of("200", "400", "401", "413", "415", "503", "500"),
+                object(patchOperation().get("responses")).keySet());
+        var success = object(object(patchOperation().get("responses")).get("200"));
+        var media = object(object(success.get("content")).get("application/json"));
+        assertEquals("#/components/schemas/MyAccountSuccess", object(media.get("schema")).get("$ref"));
+        var request = object(patchOperation().get("requestBody"));
+        assertEquals(true, request.get("required"));
+        var schemas = object(object(document.get("components")).get("schemas"));
+        var body = object(schemas.get("UpdateMyAccountRequest"));
+        assertEquals(false, body.get("additionalProperties"));
+        assertEquals(1, body.get("minProperties"));
+        assertEquals(Set.of("name", "phoneNumber", "address"), object(body.get("properties")).keySet());
+        assertTrue(body.get("required") == null || ((List<?>) body.get("required")).isEmpty());
+    }
+
+    private HttpResponse<String> patch(String body, String token, String contentType) throws Exception {
+        var response = client.send(HttpRequest.newBuilder(base.resolve(PATH))
+                .header("Authorization", "Bearer " + token).header("Content-Type", contentType)
+                .method("PATCH", HttpRequest.BodyPublishers.ofString(body)).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals("no-store", response.headers().firstValue("Cache-Control").orElseThrow());
+        assertEquals("application/json", response.headers().firstValue("Content-Type").orElseThrow());
+        return response;
+    }
+
+    private Map<?, ?> patchOperation() {
+        return object(object(object(document.get("paths")).get(PATH)).get("patch"));
     }
 
     private Map<?, ?> operation() {
@@ -140,13 +248,29 @@ class MyAccountOpenApiContractTest {
     static class ContractApplication {
         @Bean
         MyAccountUseCase myAccount() {
-            return token -> switch (token) {
-                case "access-token" -> new MyAccountResult(UUID.fromString("3f2b8c1e-7d4a-4e9b-9a51-2c6f0e8d1b7a"),
-                        "caregiver01", "홍길동", "01012345678", "caregiver@example.com", "서울특별시 중구 세종대로 110",
-                        "FEMALE", LocalDate.of(1980, 5, 17));
-                case "storage" -> throw new MyAccountException(Error.SERVICE_UNAVAILABLE);
-                case "unexpected" -> throw new IllegalStateException("Synthetic contract test failure");
-                default -> throw new MyAccountException(Error.AUTHENTICATION_REQUIRED);
+            return new MyAccountUseCase() {
+                @Override
+                public MyAccountResult find(String token) {
+                    return switch (token) {
+                        case "access-token" -> new MyAccountResult(
+                                UUID.fromString("3f2b8c1e-7d4a-4e9b-9a51-2c6f0e8d1b7a"),
+                                "caregiver01", "홍길동", "01012345678", "caregiver@example.com",
+                                "서울특별시 중구 세종대로 110", "FEMALE", LocalDate.of(1980, 5, 17));
+                        case "storage" -> throw new MyAccountException(Error.SERVICE_UNAVAILABLE);
+                        case "unexpected" -> throw new IllegalStateException("Synthetic contract test failure");
+                        default -> throw new MyAccountException(Error.AUTHENTICATION_REQUIRED);
+                    };
+                }
+
+                @Override
+                public MyAccountResult update(String token, UpdateMyAccountCommand command) {
+                    var current = find(token);
+                    return new MyAccountResult(current.accountId(), current.loginId(),
+                            command.name() == null ? current.name() : command.name(),
+                            command.phoneNumber() == null ? current.phoneNumber() : command.phoneNumber(),
+                            current.email(), command.address() == null ? current.address() : command.address(),
+                            current.gender(), current.birthDate());
+                }
             };
         }
     }
