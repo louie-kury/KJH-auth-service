@@ -33,7 +33,10 @@ public final class SocialLoginController {
     }
 
     @Operation(summary = "소셜 로그인",
-            description = "next-auth가 받은 카카오·구글 access token을 검증해 로그인합니다. "
+            description = "NextAuth 서버 연동용 API입니다. 브라우저에서 직접 호출하지 않습니다. "
+                    + "프런트엔드는 NextAuth의 카카오·구글 로그인 기능을 사용하며, "
+                    + "OAuth 인증 후 서버 콜백에서 Gateway를 통해 이 API를 호출합니다. "
+                    + "NextAuth가 받은 카카오·구글 access token을 검증해 로그인합니다. "
                     + "연결된 계정이 없고 같은 이메일의 계정도 없으면 가입합니다. 응답은 로그인과 같습니다.")
     @PostMapping("/api/auth/social/login")
     public ResponseEntity<SuccessResponse> login(HttpServletRequest request) {
