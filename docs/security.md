@@ -161,7 +161,8 @@ Member 생성·닉네임 조회는 설정한 Gateway origin과 Auth 전용 `X-Au
 
 - 세션 ID는 UUID v4 식별자이며 인증 비밀값이 아니다. Refresh Token 원문은 Auth에 저장하지 않는다. SHA-256 해시로 Auth 세션을 찾고 활성 상태·현재 계정 세션·절대 만료를 함께 판단한다.
 - 종료와 새 로그인 교체를 Redis primary의 Lua 스크립트로 직렬화한다. 이전 세션 토큰은 새 세션에 영향을 주지 않고, 종료 이유와 해시는 원래 만료까지 유지한다.
-- 내부 상태 확인과 로그아웃의 호출 인증은 Gateway–Auth 전용 `X-Auth-Internal-Key`를 상수 시간 비교로 검증한다. 키 설정과 교체 절차는 [API 계약](api.md#56-구현과-연동-주의사항)을 따른다. 로그아웃은 Access Token을 요구하지 않는다.
+- `/internal/auth/**`와 `/api/auth/bff-sessions` 및 하위 API의 호출 인증은 Gateway–Auth 전용 `X-Auth-Internal-Key`를 상수 시간 비교로 검증한다. 키 설정과 교체 절차는 [API 계약](api.md#56-구현과-연동-주의사항)을 따른다. 로그아웃은 Refresh Token으로 해당 세션을 종료하며 Access Token과 Auth 내부 키를 요구하지 않는다. 내부 키 헤더를 로그아웃의 인증 근거로 사용하지 않는다.
+- 로그아웃의 호출 인증 경계는 Gateway의 BFF 키·허용 피어 검증이다([Gateway #78](https://github.com/louie-kury/gateway/issues/78)). Auth 검사 제거 배포 전에 Gateway 적용과 실제 Auth 직접 접근 제한의 근거를 남긴다. Compose의 Auth 호스트 포트 비공개만으로 같은 Docker 네트워크·우회 프록시·방화벽 경로 차단을 보장하지 않는다. 미확인 또는 조건 미충족 시 배포를 보류하며, Auth 변경만으로 전체 로그아웃 연동 완료를 선언하지 않는다.
 - Gateway–Auth 세션 상태 확인 호출은 [내부 호출 보호](#내부-호출-보호)를 따른다. 같은 호스트 내부 Docker 네트워크의 `http://auth-service:8080`과 Auth 포트 외부 비공개를 조건으로 하며, Auth를 다른 호스트로 분리하면 TLS가 필수다.
 - 기존 로그인 호출 조건은 유지한다. BFF 인증·헤더 제거와 주입·외부 내부경로 차단, BFF–Gateway 외부 구간의 TLS, Gateway 라우트(`lb://auth-service`)로 전달하는 로그인·로그아웃의 네트워크 제한은 Gateway와 배포 담당자가 별도로 적용한다. Auth 기능 활성화 시 새 전용 키를 먼저 준비해야 한다.
 

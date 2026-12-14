@@ -725,7 +725,7 @@ Gateway도 같은 오류 응답 형식을 사용한다. **내부 인증·설정 
 
 | 항목 | 계약 |
 | --- | --- |
-| 인증 | 인증된 BFF→Gateway 경로. 만료된 Access Token을 요구하지 않음 |
+| 인증 | Gateway가 BFF 키·허용 피어를 검증한 BFF→Gateway 경로. Auth는 내부 키와 Access Token을 요구하지 않음 |
 | 종료 대상 | Refresh Token으로 식별한 해당 세션만 종료 |
 | 반복·부재 | 이미 종료·만료된 토큰, 없는 토큰도 동일 성공. 잘못된 요청 형식은 입력 오류로 구분 |
 | 응답 유실 | 안전하게 재시도 가능 |
@@ -748,13 +748,14 @@ Gateway도 같은 오류 응답 형식을 사용한다. **내부 인증·설정 
 | 로그아웃 HTTP | errorCode | 응답 의미 |
 | --- | --- | --- |
 | 400 | VALIDATION_FAILED | 필수값·타입·형식 오류 또는 잘못된 JSON. 필드 식별이 가능할 때만 details 제공 |
-| 403 | REQUEST_SOURCE_UNTRUSTED | Gateway 전용 키 누락·불일치·중복. 본문 검증보다 먼저 판정 |
 | 413 | REQUEST_BODY_TOO_LARGE | 실제 요청 본문 16 KiB 초과 |
 | 415 | UNSUPPORTED_MEDIA_TYPE | Content-Type 누락 또는 application/json이 아닌 요청 |
 | 503 | SERVICE_UNAVAILABLE | 세션 저장소 장애 또는 종료 결과 확인 불가. 성공으로 처리하지 않음 |
 | 500 | INTERNAL_SERVER_ERROR | 예상하지 못한 내부 오류. 내부 예외 내용은 응답에 포함하지 않음 |
 
 Swagger는 상태별 실제 code·errorCode·message 예시를 제공하며, 400은 details가 있는 필드 오류와 details가 생략되는 JSON 오류 예시를 구분한다.
+
+로그아웃의 `X-Auth-Internal-Key` 헤더는 인증 근거로 사용하지 않는다. `/internal/auth/**`와 `/api/auth/bff-sessions` 및 하위 API의 내부 키 검증은 유지한다. 배포 전 [Gateway #78](https://github.com/louie-kury/gateway/issues/78)의 BFF 검증 적용과 실제 Auth 직접 접근 제한을 확인하고 근거를 남겨야 한다. Auth 호스트 포트 비공개만으로 같은 Docker 네트워크·우회 프록시·방화벽 경로의 차단을 보장하지 않으며, 미확인 또는 조건 미충족 시 배포를 보류한다. Next.js의 실제 로그아웃 호출 연결은 프런트엔드 후속 작업이다.
 
 ### 갱신·로그아웃 입력 제한
 
@@ -900,8 +901,8 @@ Auth 세션 식별·확인·로그아웃은 구현했다. 갱신·Rotation과 Ga
 
 - `AUTH_LOGIN_JWT_ENABLED=true`일 때 세션 발급·로그아웃·내부 상태 확인을 활성화한다. 기존 로그인·JWKS 활성화 조건을 유지한다.
 - 테스트 편의를 위한 현재 Access Token 수명 24시간을 유지한다. 배포 목표는 15분이며 배포 전에 발급 코드에서 별도 변경한다. `accessTokenExpiresAt`은 실제 JWT의 `exp`와 같고 로그아웃 로직은 이 수명에 의존하지 않는다.
-- `POST /api/auth/logout`과 `/internal/auth/**`는 `X-Auth-Internal-Key`를 검증한다. 현재 키는 `AUTH_SESSION_INTERNAL_KEY`, 교체 중 이전 키는 선택값 `AUTH_SESSION_PREVIOUS_INTERNAL_KEY`로 주입한다. 키는 32~256자의 공백 없는 ASCII이며 추측 불가능한 전용 난수로 생성한다. 기능 활성화 상태에서 키 누락·형식 오류가 있으면 시작을 거부한다. 중복 헤더도 403이다.
-- Gateway는 외부의 이 헤더를 제거하고 BFF 호출자를 인증한 뒤 자체 키를 주입해야 한다. 로그아웃 경로는 사용자 Access Token 없이 통과시키되 BFF 인증을 유지한다. 이 저장소 변경만으로 현재 Gateway에서 로그아웃이 통과하거나 즉시 차단된다고 보장하지 않는다.
+- `/internal/auth/**`와 `/api/auth/bff-sessions` 및 하위 API는 `X-Auth-Internal-Key`를 검증한다. 현재 키는 `AUTH_SESSION_INTERNAL_KEY`, 교체 중 이전 키는 선택값 `AUTH_SESSION_PREVIOUS_INTERNAL_KEY`로 주입한다. 키는 32~256자의 공백 없는 ASCII이며 추측 불가능한 전용 난수로 생성한다. 기능 활성화 상태에서 키 누락·형식 오류가 있으면 시작을 거부한다. 보호 API의 중복 헤더도 403이다. 로그아웃은 내부 키 검사를 제외한다.
+- Gateway는 외부의 이 헤더를 제거하고 BFF 호출자를 인증한 뒤 보호 API에 자체 키를 주입해야 한다. 로그아웃 경로는 사용자 Access Token과 Auth 내부 키 없이 통과시키되 Gateway의 BFF 키·허용 피어 검증을 유지한다. 이 저장소 변경만으로 현재 Gateway에서 로그아웃이 통과하거나 즉시 차단된다고 보장하지 않는다.
 - 내부 세션 확인 경로는 OpenAPI에서 숨기며 외부 라우트에 추가하지 않는다. 운영 Gateway는 같은 호스트 내부 Docker 네트워크의 `http://auth-service:8080` 또는 HTTPS 주소로만 호출하며(louie-kury/gateway#53), 포트 외부 비공개는 배포 환경에서 보장한다. 상태 확인과 로그아웃은 오류 응답에도 `Cache-Control: no-store`를 설정한다.
 - Refresh Token은 32바이트를 패딩 없이 인코딩한 정규 43자 Base64URL이다. 본문 16 KiB 한도와 UUID 정규 형식을 검증한다.
 - 기존 `sid` 없는 Access Token과 계정에만 연결된 Refresh Token은 새 세션으로 변환하지 않는다. 전환 시 재로그인을 요구한다. 구형 정상 형식 토큰의 로그아웃은 부재 토큰과 같은 200이며, 새 세션은 종료하지 않는다.

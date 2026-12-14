@@ -65,7 +65,7 @@ public final class AuthApiSchemas {
                     pattern = "^[가-힣A-Za-z0-9]{2,10}$", example = "초코보호자") String nickname,
             @Schema(description = "NFC 정규화 후 코드 포인트 8~64자. 앞뒤 공백 보존. 제어 문자·짝 없는 서로게이트·"
                     + "공백만인 값·아이디와 대소문자 무시 일치 불가. 예시는 가상 값",
-                    format = "password", example = "example-password-123!") String password,
+                    format = "password", example = "test1234") String password,
             @Schema(pattern = "^010[0-9]{8}$", description = "010으로 시작하는 ASCII 숫자 11자리. 예시는 가상 값",
                     example = "01000000000") String phoneNumber,
             @Schema(allowableValues = {"MALE", "FEMALE", "UNKNOWN"}, example = "UNKNOWN") String gender,
@@ -73,7 +73,7 @@ public final class AuthApiSchemas {
                     format = "date", example = "1990-01-01") String birthDate,
             @Schema(description = "코드 포인트 최대 255자, 공백만인 값 불가. 입력 그대로 저장. 예시는 가상 주소",
                     maxLength = 255, example = "서울시 예시로 1") String address,
-            @Schema(description = "필수 약관 동의: true만 허용", allowableValues = {"true"}) boolean termsAgreed,
+            @Schema(description = "필수 약관 동의: true만 허용", type = "boolean", example = "true") boolean termsAgreed,
             @Schema(description = "발송 요청과 같은 이메일 정규화·검증 기준", example = "user@example.com") String email,
             @Schema(description = "신규 가입 필수, 미완료 가입 재개 시 생략 가능. 검증 응답에서 받은 일회용 증명. 인증 이메일·보호자 가입 목적에 묶이며 10분 유효. "
                     + "정규 URL-safe Base64를 변경 없이 전달. 예시는 가상 값",

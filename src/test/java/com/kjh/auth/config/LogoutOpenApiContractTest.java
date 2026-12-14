@@ -53,7 +53,7 @@ class LogoutOpenApiContractTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"200,success", "400,fieldValidation", "400,invalidJson", "403,untrustedCaller",
+    @CsvSource({"200,success", "400,fieldValidation", "400,invalidJson",
             "413,bodyTooLarge", "415,unsupportedMediaType", "503,serviceUnavailable", "500,internalServerError"})
     void documentedExamplesMatchActualHttpResponses(int status, String example) throws Exception {
         String token = (status == 503 ? "B" : status == 500 ? "C" : "A") + "A".repeat(42);
@@ -61,9 +61,6 @@ class LogoutOpenApiContractTest {
                 : status == 413 ? " ".repeat(16385) : "{\"refreshToken\":\"" + token + "\"}";
         var request = HttpRequest.newBuilder(base.resolve("/api/auth/logout"))
                 .header("Content-Type", status == 415 ? "text/plain" : "application/json");
-        if (status != 403) {
-            request.header("X-Auth-Internal-Key", KEY);
-        }
         var actual = client.send(request.POST(HttpRequest.BodyPublishers.ofString(body)).build(),
                 HttpResponse.BodyHandlers.ofString());
         assertEquals(status, actual.statusCode());
@@ -88,7 +85,7 @@ class LogoutOpenApiContractTest {
         try (var disabled = application(false)) {
             Map<?, ?> disabledDocument = readDocument(address(disabled));
             assertSchema(disabledDocument);
-            for (int status : new int[]{200, 400, 403, 413, 415, 503, 500}) {
+            for (int status : new int[]{200, 400, 413, 415, 503, 500}) {
                 assertEquals(response(document, status), response(disabledDocument, status));
             }
         }
@@ -100,8 +97,10 @@ class LogoutOpenApiContractTest {
 
     private void assertSchema(Map<?, ?> spec) {
         var operation = object(object(object(spec.get("paths")).get("/api/auth/logout")).get("post"));
+        assertFalse(operation.containsKey("parameters"));
+        assertFalse(operation.containsKey("security"));
         var responses = object(operation.get("responses"));
-        assertEquals(Set.of("200", "400", "403", "413", "415", "503", "500"), responses.keySet());
+        assertEquals(Set.of("200", "400", "413", "415", "503", "500"), responses.keySet());
         var schema = object(object(object(response(spec, 200).get("content")).get("application/json")).get("schema"));
         assertEquals("#/components/schemas/LogoutSuccess", schema.get("$ref"));
         var success = object(object(object(spec.get("components")).get("schemas")).get("LogoutSuccess"));
