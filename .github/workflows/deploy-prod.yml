@@ -17,6 +17,7 @@ jobs:
       - name: 운영 서버에 배포
         shell: bash
         env:
+          AUTH_LOGOUT_BOUNDARY_VERIFIED: ${{ vars.AUTH_LOGOUT_BOUNDARY_VERIFIED }}
           EC2_HOST: ${{ secrets.EC2_HOST }}
           EC2_USER: ${{ vars.EC2_USER || 'ubuntu' }}
           SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
@@ -57,6 +58,9 @@ jobs:
           AUTH_LOGIN_JWT_PUBLIC_JWKS: ${{ secrets.AUTH_LOGIN_JWT_PUBLIC_JWKS }}
         run: |
           set -euo pipefail
+          if [[ "${AUTH_LOGOUT_BOUNDARY_VERIFIED:-}" != true ]]; then
+            echo '::error::Logout deployment blocked: verify Gateway BFF enforcement and Auth direct-access restrictions before setting AUTH_LOGOUT_BOUNDARY_VERIFIED=true.' >&2; exit 1
+          fi
           if [[ -z "${KAFKA_BOOTSTRAP_SERVERS//[[:space:]]/}" ]]; then
             echo '::error::KAFKA_BOOTSTRAP_SERVERS must not be empty.' >&2; exit 1
           fi

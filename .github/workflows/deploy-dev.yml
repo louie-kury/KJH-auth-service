@@ -22,6 +22,7 @@ jobs:
       - name: 서비스 배포
         shell: powershell
         env:
+          AUTH_LOGOUT_BOUNDARY_VERIFIED: ${{ vars.AUTH_LOGOUT_BOUNDARY_VERIFIED }}
           DEPLOY_IMAGE: ${{ vars.IMAGE_REPOSITORY || format('{0}/auth', secrets.DOCKER_USERNAME) }}:${{ vars.IMAGE_TAG || 'latest' }}
           COMPOSE_PROJECT_NAME: ${{ vars.COMPOSE_PROJECT_NAME || 'deploy-service' }}
           DOCKER_NETWORK: ${{ vars.DOCKER_NETWORK || 'pawintalk-network' }}
@@ -56,6 +57,9 @@ jobs:
           AUTH_LOGIN_JWT_PUBLIC_JWKS: ${{ secrets.AUTH_DEV_JWT_PUBLIC_JWKS }}
         run: |
           $ErrorActionPreference = 'Stop'
+          if ($env:AUTH_LOGOUT_BOUNDARY_VERIFIED -cne 'true') {
+            throw 'Logout deployment blocked: verify Gateway BFF enforcement and Auth direct-access restrictions before setting AUTH_LOGOUT_BOUNDARY_VERIFIED=true.'
+          }
           if ([string]::IsNullOrWhiteSpace($env:KAFKA_BOOTSTRAP_SERVERS)) { throw 'KAFKA_BOOTSTRAP_SERVERS must not be empty.' }
           $loginEnabled = $env:AUTH_LOGIN_JWT_ENABLED
           if ([string]::IsNullOrEmpty($loginEnabled)) { $loginEnabled = 'true' }
