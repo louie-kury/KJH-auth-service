@@ -54,17 +54,23 @@ unset AUTH_SESSION_INTERNAL_KEY AUTH_SESSION_PREVIOUS_INTERNAL_KEY
 for scenario in success scp_failure ssh_failure cleanup_failure missing_key short_key long_key whitespace_key \
   nonascii_key invalid_previous rotation disabled invalid_flag key32 key256 \
   current_trailing_backslash previous_trailing_backslash all_ascii interpolation_token \
-  invalid_mysql_url missing_kafka blank_kafka; do
+  invalid_mysql_url missing_kafka blank_kafka boundary_missing boundary_false boundary_case boundary_whitespace boundary_disabled; do
   case_dir="$fixture/$scenario"
   mkdir -p "$case_dir/home"
   export scenario case_dir
   current_key=synthetic-current-session-key-0000000000
   previous_key=''
   enabled=''
+  boundary_verified=true
   blocked=false
   kafka_bootstrap_servers=fixture-broker:9092,fixture-backup:9093
   mysql_url=jdbc:mysql://fixture/auth
   case "$scenario" in
+    boundary_missing) boundary_verified=''; blocked=true ;;
+    boundary_false) boundary_verified=false; blocked=true ;;
+    boundary_case) boundary_verified=TRUE; blocked=true ;;
+    boundary_whitespace) boundary_verified=' true '; blocked=true ;;
+    boundary_disabled) boundary_verified=''; enabled=false; blocked=true ;;
     missing_kafka) kafka_bootstrap_servers=''; blocked=true ;;
     blank_kafka) kafka_bootstrap_servers=' '; blocked=true ;;
     invalid_mysql_url) mysql_url=jdbc:postgresql://fixture/auth; blocked=true ;;
@@ -86,6 +92,7 @@ for scenario in success scp_failure ssh_failure cleanup_failure missing_key shor
   esac
   result=0
   HOME="$case_dir/home" EC2_HOST=fixture EC2_USER=fixture SSH_KEY=fixture KNOWN_HOSTS=fixture \
+    AUTH_LOGOUT_BOUNDARY_VERIFIED="$boundary_verified" \
     AUTH_LOGIN_JWT_ENABLED="$enabled" AUTH_SESSION_INTERNAL_KEY="$current_key" \
     AUTH_SESSION_PREVIOUS_INTERNAL_KEY="$previous_key" MYSQL_URL="$mysql_url" \
     KAFKA_BOOTSTRAP_SERVERS="$kafka_bootstrap_servers" \

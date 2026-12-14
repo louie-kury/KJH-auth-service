@@ -3,6 +3,7 @@ package com.kjh.auth.login.adapter.in.web;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.kjh.auth.common.adapter.in.web.GlobalExceptionHandler;
@@ -14,7 +15,9 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -39,7 +42,7 @@ class SessionControllerTest {
 
     @Test
     void logoutUsesOnlyRefreshTokenAndReturnsNoStoreSuccess() throws Exception {
-        mvc.perform(post("/api/auth/logout").header("X-Auth-Internal-Key", KEY)
+        mvc.perform(post("/api/auth/logout")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"" + TOKEN + "\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(200))
                 .andExpect(header().string("Cache-Control", "no-store"));
@@ -48,18 +51,19 @@ class SessionControllerTest {
 
     @Test
     void rejectsMissingWrongAndDuplicateCallerKeysBeforeUseCase() throws Exception {
-        mvc.perform(post("/api/auth/logout").contentType(MediaType.APPLICATION_JSON).content("{}"))
+        mvc.perform(post("/internal/auth/sessions/check").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.errorCode").value("REQUEST_SOURCE_UNTRUSTED"))
                 .andExpect(header().string("Cache-Control", "no-store"));
         mvc.perform(post("/internal/auth/sessions/check").header("X-Auth-Internal-Key", "wrong"))
                 .andExpect(status().isForbidden());
-        mvc.perform(post("/api/auth/logout").header("X-Auth-Internal-Key", KEY, KEY))
+        mvc.perform(post("/internal/auth/sessions/check").header("X-Auth-Internal-Key", KEY, KEY))
                 .andExpect(status().isForbidden());
         verifyNoInteractions(logout, sessions);
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/api/auth/logout;x=1", "/api/auth/%6cogout", "/internal/auth/sessions/check;x=1"})
+    @ValueSource(strings = {"/internal/auth/sessions/check;x=1", "/internal/%61uth/sessions/check",
+            "/internal/auth/sessions/check/"})
     void pathVariantsCannotBypassCallerAuthentication(String path) throws Exception {
         mvc.perform(post(java.net.URI.create(path))).andExpect(status().isForbidden());
         verifyNoInteractions(logout, sessions);
@@ -67,16 +71,48 @@ class SessionControllerTest {
 
     @Test
     void acceptsPreviousKeyDuringRotation() throws Exception {
-        mvc.perform(post("/api/auth/logout").header("X-Auth-Internal-Key", OLD_KEY)
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"" + TOKEN + "\"}"))
+        UUID account = UUID.randomUUID();
+        UUID session = UUID.randomUUID();
+        when(sessions.check(account, session)).thenReturn(SessionStatus.ACTIVE);
+        mvc.perform(post("/internal/auth/sessions/check").header("X-Auth-Internal-Key", OLD_KEY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"accountId\":\"" + account + "\",\"sessionId\":\"" + session + "\"}"))
                 .andExpect(status().isOk());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"wrong", KEY, OLD_KEY})
+    void logoutDoesNotAuthenticateUsingInternalKeyHeaders(String key) throws Exception {
+        mvc.perform(post("/api/auth/logout").header("X-Auth-Internal-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"" + TOKEN + "\"}"))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"));
+        mvc.perform(post("/api/auth/logout").header("X-Auth-Internal-Key", key, key)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"" + TOKEN + "\"}"))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"));
+        verify(logout, times(2)).logout(TOKEN);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"GET,405", "HEAD,405", "PUT,405", "PATCH,405", "DELETE,405", "OPTIONS,200"})
+    void otherLogoutMethodsRetainMvcRouting(String method, int status) throws Exception {
+        mvc.perform(request(HttpMethod.valueOf(method), "/api/auth/logout"))
+                .andExpect(status().is(status));
+        verifyNoInteractions(logout, sessions);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"/api/auth/logout;x=1,400", "/api/auth/%6cogout,400", "/api/auth/logout/,404"})
+    void logoutPathVariantsRetainMvcRouting(String path, int status) throws Exception {
+        mvc.perform(post(java.net.URI.create(path)).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().is(status));
+        verifyNoInteractions(logout, sessions);
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"{}", "null", "[]", "{", "{}{}", "{\"refreshToken\":null}",
             "{\"refreshToken\":123}", "{\"refreshToken\":\"short\"}"})
     void rejectsMalformedBodiesWithoutCallingLogout(String body) throws Exception {
-        mvc.perform(post("/api/auth/logout").header("X-Auth-Internal-Key", KEY)
+        mvc.perform(post("/api/auth/logout")
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errorCode").value("VALIDATION_FAILED"))
                 .andExpect(header().string("Cache-Control", "no-store"));
@@ -86,7 +122,7 @@ class SessionControllerTest {
     @Test
     void rejectsNonCanonicalAndOverlongTokens() throws Exception {
         for (String token : new String[]{"A".repeat(42) + "B", TOKEN + "A", "A".repeat(42) + "+"}) {
-            mvc.perform(post("/api/auth/logout").header("X-Auth-Internal-Key", KEY)
+            mvc.perform(post("/api/auth/logout")
                             .contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"" + token + "\"}"))
                     .andExpect(status().isBadRequest());
         }
@@ -95,10 +131,10 @@ class SessionControllerTest {
 
     @Test
     void enforcesMediaTypeAndActualBodySize() throws Exception {
-        mvc.perform(post("/api/auth/logout").header("X-Auth-Internal-Key", KEY)
+        mvc.perform(post("/api/auth/logout")
                         .contentType(MediaType.TEXT_PLAIN).content("{}"))
                 .andExpect(status().isUnsupportedMediaType());
-        mvc.perform(post("/api/auth/logout").header("X-Auth-Internal-Key", KEY)
+        mvc.perform(post("/api/auth/logout")
                         .contentType(MediaType.APPLICATION_JSON).content(" ".repeat(16 * 1024 + 1)))
                 .andExpect(status().is(413)).andExpect(jsonPath("$.errorCode").value("REQUEST_BODY_TOO_LARGE"));
         verifyNoInteractions(logout);
@@ -107,7 +143,7 @@ class SessionControllerTest {
     @Test
     void storageFailureReturns503InsteadOfSuccess() throws Exception {
         doThrow(new SessionStorePort.UnavailableException()).when(logout).logout(TOKEN);
-        mvc.perform(post("/api/auth/logout").header("X-Auth-Internal-Key", KEY)
+        mvc.perform(post("/api/auth/logout")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"" + TOKEN + "\"}"))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.errorCode").value("SERVICE_UNAVAILABLE"))

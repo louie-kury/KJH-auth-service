@@ -4,7 +4,7 @@ $match = [regex]::Match($workflow, '(?ms)^        run: \|\r?\n(?<body>.*)\z')
 if (-not $match.Success) { throw 'Development deployment script not found.' }
 $body = [regex]::Replace($match.Groups['body'].Value, '(?m)^          ', '')
 $run = [scriptblock]::Create($body)
-$names = @('AUTH_LOGIN_JWT_ENABLED', 'AUTH_SESSION_INTERNAL_KEY', 'AUTH_SESSION_PREVIOUS_INTERNAL_KEY',
+$names = @('AUTH_LOGOUT_BOUNDARY_VERIFIED', 'AUTH_LOGIN_JWT_ENABLED', 'AUTH_SESSION_INTERNAL_KEY', 'AUTH_SESSION_PREVIOUS_INTERNAL_KEY',
     'KAFKA_BOOTSTRAP_SERVERS', 'MYSQL_URL', 'MYSQL_USERNAME', 'MYSQL_PASSWORD', 'MYSQL_PWD', 'DOCKER_NETWORK')
 $saved = @{}
 foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
@@ -24,7 +24,9 @@ Push-Location (Join-Path $PSScriptRoot '..')
 try {
     foreach ($script:scenario in @('success', 'missing_key', 'short_key', 'long_key', 'whitespace_key',
             'nonascii_key', 'invalid_previous', 'rotation', 'disabled', 'invalid_flag', 'compose_failure', 'key32', 'key256',
-            'schema_missing', 'check_failure', 'invalid_mysql_url', 'missing_kafka', 'blank_kafka')) {
+            'schema_missing', 'check_failure', 'invalid_mysql_url', 'missing_kafka', 'blank_kafka',
+            'boundary_missing', 'boundary_false', 'boundary_case', 'boundary_whitespace', 'boundary_disabled')) {
+        $env:AUTH_LOGOUT_BOUNDARY_VERIFIED = 'true'
         $env:AUTH_LOGIN_JWT_ENABLED = ''
         $env:AUTH_SESSION_INTERNAL_KEY = 'synthetic-current-session-key-0000000000'
         $env:AUTH_SESSION_PREVIOUS_INTERNAL_KEY = ''
@@ -35,6 +37,11 @@ try {
         $env:MYSQL_PWD = ''
         $env:DOCKER_NETWORK = 'fixture-net'
         switch ($script:scenario) {
+            'boundary_missing' { $env:AUTH_LOGOUT_BOUNDARY_VERIFIED = '' }
+            'boundary_false' { $env:AUTH_LOGOUT_BOUNDARY_VERIFIED = 'false' }
+            'boundary_case' { $env:AUTH_LOGOUT_BOUNDARY_VERIFIED = 'TRUE' }
+            'boundary_whitespace' { $env:AUTH_LOGOUT_BOUNDARY_VERIFIED = ' true ' }
+            'boundary_disabled' { $env:AUTH_LOGOUT_BOUNDARY_VERIFIED = ''; $env:AUTH_LOGIN_JWT_ENABLED = 'false' }
             'missing_kafka' { $env:KAFKA_BOOTSTRAP_SERVERS = '' }
             'blank_kafka' { $env:KAFKA_BOOTSTRAP_SERVERS = ' ' }
             'invalid_mysql_url' { $env:MYSQL_URL = 'jdbc:postgresql://fixture-db/svc_identity' }
