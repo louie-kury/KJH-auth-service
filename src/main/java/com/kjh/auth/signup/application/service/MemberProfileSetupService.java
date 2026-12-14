@@ -40,14 +40,14 @@ public final class MemberProfileSetupService implements RetryMemberProfilesUseCa
                 // Uncertain creates retain their original nickname until the result is confirmed.
                 String nickname = setup.status() == ProfileSetupStatus.NICKNAME_CONFLICT
                         ? command.nickname().value() : setup.nickname();
-                return setup.withProfile(nickname, forCaregiver(member.create(uuid, nickname, setup.loginId())));
+                return setup.withProfile(nickname, member.create(uuid, nickname, setup.loginId()));
             });
-            return requireNoConflict(result);
+            return requireCreated(requireNoConflict(result));
         });
     }
 
     public CaregiverSignupResult start(CaregiverSignupResult saved) {
-        return requireNoConflict(retry(saved.uuid()));
+        return requireCreated(requireNoConflict(retry(saved.uuid())));
     }
 
     public CaregiverSignupResult retry(String uuid) {
@@ -58,7 +58,7 @@ public final class MemberProfileSetupService implements RetryMemberProfilesUseCa
             if (setup.loginId() == null) {
                 return createSocialProfile(uuid, setup);
             }
-            return setup.withProfile(setup.nickname(), forCaregiver(member.create(uuid, setup.nickname(), setup.loginId())));
+            return setup.withProfile(setup.nickname(), member.create(uuid, setup.nickname(), setup.loginId()));
         });
     }
 
@@ -79,10 +79,12 @@ public final class MemberProfileSetupService implements RetryMemberProfilesUseCa
         }
     }
 
-    // Caregiver accounts are not pending. Pending is reserved for veterinarian signup,
-    // which will use a separate database and profile.
-    private static ProfileSetupStatus forCaregiver(ProfileSetupStatus status) {
-        return status == ProfileSetupStatus.PENDING ? ProfileSetupStatus.COMPLETED : status;
+    // A caregiver stays pending until Member stores the profile, so a lost response can be retried.
+    private static CaregiverSignupResult requireCreated(CaregiverSignupResult result) {
+        if (result.profileSetupStatus() == ProfileSetupStatus.PENDING) {
+            throw new CaregiverSignupException(Error.SERVICE_UNAVAILABLE);
+        }
+        return result;
     }
 
     @Override
