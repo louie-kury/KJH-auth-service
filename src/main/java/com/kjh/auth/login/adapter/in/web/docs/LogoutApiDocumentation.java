@@ -3,8 +3,6 @@ package com.kjh.auth.login.adapter.in.web.docs;
 import com.kjh.auth.common.adapter.in.web.dto.AuthApiSchemas;
 import com.kjh.auth.common.adapter.in.web.dto.ErrorResponse;
 import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.Parameter;
-import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
@@ -21,14 +19,9 @@ import java.lang.annotation.Target;
 @Operation(
     summary = "로그아웃",
     description = "Refresh Token에 연결된 Auth 세션만 종료합니다. 종료·만료·부재 토큰도 동일 성공이며 "
-        + "Access Token은 요구하지 않습니다. 인증된 BFF의 요청을 Gateway가 내부 키로 전달해야 합니다. "
+        + "Access Token과 Auth 내부 키는 요구하지 않습니다. Gateway가 BFF 키와 허용 피어를 검증하며 "
+        + "Auth 직접 접근은 배포 환경에서 제한해야 합니다. "
         + "요청 본문은 최대 16 KiB이며 모든 성공·오류 응답은 캐시하지 않습니다.",
-    parameters = @Parameter(
-        name = "X-Auth-Internal-Key",
-        in = ParameterIn.HEADER,
-        description = "Gateway가 주입하는 Auth 전용 비밀값. 브라우저에 전달하지 않음",
-        required = true
-    ),
     requestBody = @RequestBody(
         required = true,
         content = @Content(
@@ -102,31 +95,6 @@ import java.lang.annotation.Target;
                         """
                     )
                 }
-            )
-        ),
-        @ApiResponse(
-            responseCode = "403",
-            description = "REQUEST_SOURCE_UNTRUSTED: 내부 호출 키 누락·불일치·중복",
-            headers = @Header(
-                name = "Cache-Control",
-                schema = @Schema(
-                    type = "string",
-                    example = "no-store"
-                )
-            ),
-            content = @Content(
-                mediaType = "application/json",
-                schema = @Schema(implementation = ErrorResponse.class),
-                examples = @ExampleObject(
-                    name = "untrustedCaller",
-                    value = """
-                    {
-                      "code": 403,
-                      "errorCode": "REQUEST_SOURCE_UNTRUSTED",
-                      "message": "허용되지 않은 호출 경로입니다."
-                    }
-                    """
-                )
             )
         ),
         @ApiResponse(

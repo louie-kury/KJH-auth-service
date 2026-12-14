@@ -44,6 +44,10 @@ public final class SessionCallerFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         response.setHeader("Cache-Control", "no-store");
+        if (UrlPathHelper.defaultInstance.getPathWithinApplication(request).equals("/api/auth/logout")) {
+            chain.doFilter(request, response);
+            return;
+        }
         var headers = Collections.list(request.getHeaders("X-Auth-Internal-Key"));
         if (headers.size() == 1) {
             byte[] supplied = headers.get(0).getBytes(StandardCharsets.UTF_8);
