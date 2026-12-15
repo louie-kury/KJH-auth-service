@@ -90,7 +90,8 @@ import java.lang.annotation.Target;
         @ApiResponse(
             responseCode = "503",
             description = "SERVICE_UNAVAILABLE: 일시적으로 가입을 처리할 수 없거나 같은 증명의 요청이 처리 중입니다. "
-                + "잠시 후 다시 시도할 수 있으나 처리 중 상태가 남으면 증명의 남은 유효기간 동안 같은 증명으로 재시도해도 503이 반복될 수 있습니다.",
+                + "잠시 후 다시 시도할 수 있으나 처리 중 상태가 남으면 증명의 남은 유효기간 동안 같은 증명으로 재시도해도 503이 반복될 수 있습니다. "
+                + "Member가 프로필 생성을 거부한 경우에도 503이며, 계정은 저장되지만 로그인할 수 없습니다. 같은 아이디·이메일·비밀번호로 다시 요청하면 이메일 재인증 없이 가입을 이어갑니다.",
             content = @Content(
                 mediaType = "application/json",
                 schema = @Schema(implementation = ErrorResponse.class),

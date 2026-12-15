@@ -1,5 +1,7 @@
 package com.kjh.auth.signup.application.service;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -7,6 +9,7 @@ import static org.mockito.Mockito.*;
 
 import com.kjh.auth.account.domain.ProfileSetupStatus;
 import com.kjh.auth.login.application.port.out.LoginPasswordVerifier;
+import com.kjh.auth.signup.application.exception.CaregiverSignupException;
 import com.kjh.auth.signup.application.port.in.dto.CaregiverSignupResult;
 import com.kjh.auth.signup.application.port.out.MemberProfilePort;
 import com.kjh.auth.signup.application.port.out.ProfileSetupStore;
@@ -42,6 +45,38 @@ class MemberProfileSetupServiceLoginIdTest {
         service.retry(UUID);
 
         verify(member).create(eq(UUID), eq("초코보호자"), isNull());
+    }
+
+    @Test
+    void caregiverUncertainCreateStaysPendingForTheSweep() {
+        stubStore(new Setup(UUID, "caregiver01", "a@example.com", "hash", "초코보호자",
+                ProfileSetupStatus.PENDING, true));
+        when(member.create(any(), any(), any())).thenReturn(ProfileSetupStatus.PENDING);
+
+        var result = service.start(new CaregiverSignupResult(UUID, "caregiver01", "초코보호자", ProfileSetupStatus.PENDING));
+
+        assertEquals(ProfileSetupStatus.PENDING, result.profileSetupStatus());
+    }
+
+    @Test
+    void caregiverRejectedCreateIsStoredAndFailsSignup() {
+        stubStore(new Setup(UUID, "caregiver01", "a@example.com", "hash", "초코보호자",
+                ProfileSetupStatus.PENDING, true));
+        when(member.create(any(), any(), any())).thenReturn(ProfileSetupStatus.REJECTED);
+
+        var exception = assertThrows(CaregiverSignupException.class, () -> service.start(
+                new CaregiverSignupResult(UUID, "caregiver01", "초코보호자", ProfileSetupStatus.PENDING)));
+
+        assertEquals(CaregiverSignupException.Error.SERVICE_UNAVAILABLE, exception.error());
+    }
+
+    @Test
+    void socialRejectedCreateStaysPending() {
+        stubStore(new Setup(UUID, null, "a@example.com", null, "초코보호자",
+                ProfileSetupStatus.PENDING, true));
+        when(member.create(any(), any(), any())).thenReturn(ProfileSetupStatus.REJECTED);
+
+        assertEquals(ProfileSetupStatus.PENDING, service.retry(UUID).profileSetupStatus());
     }
 
     @SuppressWarnings("unchecked")
