@@ -66,10 +66,18 @@ public final class GatewayMemberProfileAdapter implements MemberProfilePort, Nic
                     // An unknown response must not allow changing an uncertain create's nickname.
                 }
             }
+            if (isDefiniteRejection(exception.getStatusCode().value())) {
+                return profileExists(uuid) ? ProfileSetupStatus.COMPLETED : ProfileSetupStatus.REJECTED;
+            }
         } catch (RestClientException exception) {
             // The profile may already be stored if the response was lost.
         }
         return profileExists(uuid) ? ProfileSetupStatus.COMPLETED : ProfileSetupStatus.PENDING;
+    }
+
+    // 408 and 429 ask the caller to retry later, so they stay pending like 5xx.
+    private static boolean isDefiniteRejection(int status) {
+        return status >= 400 && status < 500 && status != 408 && status != 429;
     }
 
     @Override
