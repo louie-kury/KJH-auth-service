@@ -77,4 +77,30 @@ class MemberProfileCreateHttpTest {
             server.stop(0);
         }
     }
+
+    @Test
+    void createTreatsMemberJsonBodyAsCompleted() throws Exception {
+        UUID account = UUID.randomUUID();
+        byte[] body = """
+                {"code":201,"data":{"accountId":"%s","handle":"caregiver01","nickname":"초코보호자","statusMessage":null,"profileMedia":null}}
+                """.formatted(account).getBytes(StandardCharsets.UTF_8);
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(201, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+        try {
+            var factory = new JdkClientHttpRequestFactory(java.net.http.HttpClient.newBuilder()
+                    .followRedirects(java.net.http.HttpClient.Redirect.NEVER).build());
+            var rest = RestClient.builder().requestFactory(factory)
+                    .baseUrl("http://127.0.0.1:" + server.getAddress().getPort()).build();
+            var adapter = new GatewayMemberProfileAdapter(rest, "synthetic-member-create-test-key", true);
+            assertEquals(ProfileSetupStatus.COMPLETED, adapter.create(account.toString(), "초코보호자", "caregiver01"));
+        } finally {
+            server.stop(0);
+        }
+    }
 }
