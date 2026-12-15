@@ -21,8 +21,10 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 class LoginSessionTest {
+    private static final UUID KEY = UUID.randomUUID();
     private final UUID account = UUID.randomUUID();
     private final Instant now = Instant.parse("2026-12-09T00:00:00Z");
     private final LoginCredentialVerifier verifier = mock(LoginCredentialVerifier.class);
@@ -115,9 +117,15 @@ class LoginSessionTest {
         when(sessions.find(RefreshTokenGenerator.hash(token)))
                 .thenReturn(Optional.of(new SessionStorePort.StoredSession(account, session, sessionExpiresAt)));
         when(issuer.issue(account, session)).thenReturn(new IssuedAccessToken("test-access", now.plusSeconds(900)));
-        when(sessions.rotate(eq(RefreshTokenGenerator.hash(token)), anyString())).thenReturn(SessionStatus.ACTIVE);
-        var result = sessionService().refresh(token);
-        verify(sessions).rotate(RefreshTokenGenerator.hash(token), RefreshTokenGenerator.hash(result.refreshToken()));
+        when(sessions.rotate(eq(RefreshTokenGenerator.hash(token)), anyString(), anyString(), anyString()))
+                .thenReturn(new SessionStorePort.RotateResult(SessionStatus.ACTIVE, null));
+        var result = sessionService().refresh(token, KEY);
+        var sealed = ArgumentCaptor.forClass(String.class);
+        verify(sessions).rotate(eq(RefreshTokenGenerator.hash(token)),
+                eq(RefreshTokenGenerator.hash(result.refreshToken())), eq(RefreshTokenGenerator.hash(KEY.toString())),
+                sealed.capture());
+        assertFalse(sealed.getValue().contains(result.refreshToken()));
+        assertFalse(sealed.getValue().contains("test-access"));
         assertNotEquals(token, result.refreshToken());
         assertEquals(session, result.sessionId());
         assertEquals(sessionExpiresAt, result.sessionExpiresAt());
@@ -129,15 +137,44 @@ class LoginSessionTest {
     void refreshRejectsUnknownAndInactiveTokensWithSessionReason() {
         String token = "B".repeat(43);
         when(sessions.find(anyString())).thenReturn(Optional.empty());
-        var unknown = assertThrows(SessionInactiveException.class, () -> sessionService().refresh(token));
+        var unknown = assertThrows(SessionInactiveException.class, () -> sessionService().refresh(token, KEY));
         assertEquals(SessionStatus.SESSION_INVALID, unknown.reason());
         verifyNoInteractions(issuer);
         when(sessions.find(anyString())).thenReturn(Optional.of(
                 new SessionStorePort.StoredSession(account, UUID.randomUUID(), now.plusSeconds(60))));
         when(issuer.issue(eq(account), any())).thenReturn(new IssuedAccessToken("test-access", now.plusSeconds(60)));
-        when(sessions.rotate(anyString(), anyString())).thenReturn(SessionStatus.SESSION_COMPROMISED);
-        var reused = assertThrows(SessionInactiveException.class, () -> sessionService().refresh(token));
+        when(sessions.rotate(anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(new SessionStorePort.RotateResult(SessionStatus.SESSION_COMPROMISED, null));
+        var reused = assertThrows(SessionInactiveException.class, () -> sessionService().refresh(token, KEY));
         assertEquals(SessionStatus.SESSION_COMPROMISED, reused.reason());
+    }
+
+    @Test
+    void refreshRetryReturnsStoredResultInsteadOfNewTokens() {
+        UUID session = UUID.randomUUID();
+        Instant sessionExpiresAt = now.plus(Duration.ofDays(3));
+        String token = "D".repeat(43);
+        when(sessions.find(anyString()))
+                .thenReturn(Optional.of(new SessionStorePort.StoredSession(account, session, sessionExpiresAt)));
+        when(issuer.issue(account, session)).thenReturn(new IssuedAccessToken("retry-access", now.plusSeconds(900)));
+        var stored = new java.util.concurrent.atomic.AtomicReference<String>();
+        // the store keeps the first call's sealed result and hands it back on retry
+        when(sessions.rotate(anyString(), anyString(), anyString(), anyString())).thenAnswer(call -> {
+            if (stored.get() == null) {
+                stored.set(call.getArgument(3));
+                return new SessionStorePort.RotateResult(SessionStatus.ACTIVE, null);
+            }
+            return new SessionStorePort.RotateResult(SessionStatus.ACTIVE, stored.get());
+        });
+        var first = sessionService().refresh(token, KEY);
+        var retry = sessionService().refresh(token, KEY);
+        assertEquals(first.accessToken(), retry.accessToken());
+        assertEquals(first.refreshToken(), retry.refreshToken());
+        assertEquals(first.accessTokenExpiresAt(), retry.accessTokenExpiresAt());
+        assertEquals(sessionExpiresAt, retry.sessionExpiresAt());
+        // a different old token cannot open the stored result
+        var wrong = assertThrows(LoginException.class, () -> sessionService().refresh("E".repeat(43), KEY));
+        assertEquals(LoginException.Error.SERVICE_UNAVAILABLE, wrong.error());
     }
 
     @Test
@@ -146,9 +183,9 @@ class LoginSessionTest {
         when(sessions.find(anyString())).thenReturn(Optional.of(
                 new SessionStorePort.StoredSession(account, UUID.randomUUID(), now.plusSeconds(60))));
         when(issuer.issue(eq(account), any())).thenThrow(new AccessTokenIssuer.UnavailableException(new Exception()));
-        var exception = assertThrows(LoginException.class, () -> sessionService().refresh(token));
+        var exception = assertThrows(LoginException.class, () -> sessionService().refresh(token, KEY));
         assertEquals(LoginException.Error.SERVICE_UNAVAILABLE, exception.error());
-        verify(sessions, never()).rotate(anyString(), anyString());
+        verify(sessions, never()).rotate(anyString(), anyString(), anyString(), anyString());
     }
 
     @Test

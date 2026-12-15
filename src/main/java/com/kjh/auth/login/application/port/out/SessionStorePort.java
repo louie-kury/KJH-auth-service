@@ -18,9 +18,15 @@ public interface SessionStorePort {
 
     /**
      * Atomically replaces the session's current token hash. Submitting a used token for an active session ends it
-     * as SESSION_COMPROMISED. Returns ACTIVE only when the new hash was stored.
+     * as SESSION_COMPROMISED, unless the same operation hash resubmits it within 60 seconds of its rotation; then the
+     * stored replay is returned and nothing changes. A successful rotation stores {@code replay} for that window.
+     * The status is ACTIVE only when the new hash was stored or a replay was returned.
      */
-    SessionStatus rotate(String tokenHash, String newTokenHash);
+    RotateResult rotate(String tokenHash, String newTokenHash, String operationHash, String replay);
+
+    /** {@code replay} is non-null only when a previous rotation's stored result is returned. */
+    record RotateResult(SessionStatus status, String replay) {
+    }
 
     record StoredSession(UUID accountId, UUID sessionId, Instant expiresAt) {
     }

@@ -29,10 +29,9 @@ public final class RefreshController {
     @PostMapping("/api/auth/refresh")
     public ResponseEntity<SuccessResponse> refresh(HttpServletRequest request) {
         var body = bodyReader.read(request);
-        // shortcut: the key is only validated; same-key replay within 60 seconds is follow-up work.
         var keys = Collections.list(request.getHeaders("Idempotency-Key"));
-        SessionWebMapper.uuid(keys.size() == 1 ? keys.get(0) : null, "Idempotency-Key");
-        var result = refresh.refresh(SessionWebMapper.refreshToken(body));
+        var key = SessionWebMapper.uuid(keys.size() == 1 ? keys.get(0) : null, "Idempotency-Key");
+        var result = refresh.refresh(SessionWebMapper.refreshToken(body), key);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new SuccessResponse(200,
                 new RefreshResponse(result.accessToken(), result.refreshToken(), result.sessionId(),
                         result.accessTokenExpiresAt(), result.sessionExpiresAt())));
