@@ -97,6 +97,20 @@ public final class AuthApiSchemas {
         }
     }
 
+    @Schema(name = "RefreshRequest", requiredProperties = {"refreshToken"})
+    public record RefreshRequest(
+            @Schema(description = "가장 최근에 발급받은 Refresh Token. 32바이트 난수를 패딩 없이 인코딩한 43자 Base64URL 문자열",
+                    pattern = "^[A-Za-z0-9_-]{43}$") String refreshToken) {
+        @Override
+        public String toString() {
+            return "RefreshRequest[]";
+        }
+    }
+
+    @Schema(name = "RefreshSuccess", requiredProperties = {"code", "data"})
+    public record RefreshSuccess(@Schema(example = "200") int code, RefreshResponse data) {
+    }
+
     @Schema(name = "LoginRequest", requiredProperties = {"loginId", "password"})
     public record LoginRequest(
             @Schema(pattern = "^[A-Za-z0-9]{4,20}$", description = "ASCII 영문·숫자 4~20자, 대소문자 무시 비교",

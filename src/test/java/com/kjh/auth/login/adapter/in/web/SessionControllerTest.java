@@ -7,10 +7,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.kjh.auth.common.adapter.in.web.GlobalExceptionHandler;
+import com.kjh.auth.login.application.exception.SessionInactiveException;
 import com.kjh.auth.login.application.port.in.LogoutUseCase;
+import com.kjh.auth.login.application.port.in.RefreshUseCase;
+import com.kjh.auth.login.application.port.in.dto.RefreshResult;
 import com.kjh.auth.login.application.port.in.SessionCheckUseCase;
 import com.kjh.auth.login.application.port.out.SessionStorePort;
 import com.kjh.auth.login.domain.SessionStatus;
+import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,13 +33,14 @@ class SessionControllerTest {
     private static final String TOKEN = "A".repeat(43);
     private final LogoutUseCase logout = mock(LogoutUseCase.class);
     private final SessionCheckUseCase sessions = mock(SessionCheckUseCase.class);
+    private final RefreshUseCase refresh = mock(RefreshUseCase.class);
     private MockMvc mvc;
 
     @BeforeEach
     void setup() {
         var json = new ObjectMapper();
         mvc = MockMvcBuilders.standaloneSetup(new LogoutController(logout, json),
-                        new SessionController(sessions, json))
+                        new SessionController(sessions, json), new RefreshController(refresh, json))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .addFilters(new SessionCallerFilter(KEY, OLD_KEY, json)).build();
     }
@@ -47,6 +52,50 @@ class SessionControllerTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(200))
                 .andExpect(header().string("Cache-Control", "no-store"));
         verify(logout).logout(TOKEN);
+    }
+
+    @Test
+    void refreshReturnsRotatedTokensWithoutCallerKeyAndNoStore() throws Exception {
+        UUID session = UUID.randomUUID();
+        when(refresh.refresh(TOKEN)).thenReturn(new RefreshResult("test-access", "B".repeat(43), session,
+                Instant.parse("2026-12-09T00:15:00Z"), Instant.parse("2026-12-16T00:00:00Z")));
+        mvc.perform(post("/api/auth/refresh").header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"" + TOKEN + "\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.accessToken").value("test-access"))
+                .andExpect(jsonPath("$.data.refreshToken").value("B".repeat(43)))
+                .andExpect(jsonPath("$.data.sessionId").value(session.toString()))
+                .andExpect(jsonPath("$.data.sessionExpiresAt").value("2026-12-16T00:00:00Z"))
+                .andExpect(jsonPath("$.data.replacedPreviousSession").doesNotExist())
+                .andExpect(header().string("Cache-Control", "no-store"));
+    }
+
+    @Test
+    void refreshRejectsMissingOrDuplicateIdempotencyKeyBeforeUseCase() throws Exception {
+        String body = "{\"refreshToken\":\"" + TOKEN + "\"}";
+        mvc.perform(post("/api/auth/refresh").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.details[0].field").value("Idempotency-Key"));
+        mvc.perform(post("/api/auth/refresh").header("Idempotency-Key", "not-a-uuid")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest());
+        String key = UUID.randomUUID().toString();
+        mvc.perform(post("/api/auth/refresh").header("Idempotency-Key", key, key)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/auth/refresh").header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"short\"}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.details[0].field").value("refreshToken"));
+        verifyNoInteractions(refresh);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"SESSION_COMPROMISED", "SESSION_INVALID", "SESSION_REPLACED"})
+    void refreshMapsInactiveSessionToUnauthorizedReason(String reason) throws Exception {
+        when(refresh.refresh(TOKEN)).thenThrow(new SessionInactiveException(SessionStatus.valueOf(reason)));
+        mvc.perform(post("/api/auth/refresh").header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"" + TOKEN + "\"}"))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value(401))
+                .andExpect(jsonPath("$.errorCode").value(reason))
+                .andExpect(header().string("Cache-Control", "no-store"));
     }
 
     @Test

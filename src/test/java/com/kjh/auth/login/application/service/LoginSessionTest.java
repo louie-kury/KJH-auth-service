@@ -6,12 +6,14 @@ import static org.mockito.Mockito.*;
 
 import com.kjh.auth.account.domain.LoginId;
 import com.kjh.auth.login.application.exception.LoginException;
+import com.kjh.auth.login.application.exception.SessionInactiveException;
 import com.kjh.auth.login.application.port.in.dto.LoginCommand;
 import com.kjh.auth.login.application.port.out.AccessTokenIssuer;
 import com.kjh.auth.login.application.port.out.AccessTokenIssuer.IssuedAccessToken;
 import com.kjh.auth.login.application.port.out.LoginCredentialCommit;
 import com.kjh.auth.login.application.port.out.SessionStorePort;
 import com.kjh.auth.login.application.service.LoginCredentialVerifier.VerifiedCredentials;
+import com.kjh.auth.login.domain.SessionStatus;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -93,12 +95,60 @@ class LoginSessionTest {
 
     @Test
     void logoutPassesOnlyHashAndDoesNotHideStorageFailure() {
-        var service = new SessionService(sessions);
+        var service = sessionService();
         String token = "A".repeat(43);
         service.logout(token);
         verify(sessions).logout(RefreshTokenGenerator.hash(token));
         doThrow(new SessionStorePort.UnavailableException()).when(sessions).logout(anyString());
         assertThrows(SessionStorePort.UnavailableException.class, () -> service.logout(token));
+    }
+
+    private SessionService sessionService() {
+        return new SessionService(sessions, issuer, new RefreshTokenGenerator(Clock.fixed(now, ZoneOffset.UTC)));
+    }
+
+    @Test
+    void refreshRotatesTokenKeepsSessionAndDoesNotExtendExpiration() {
+        UUID session = UUID.randomUUID();
+        Instant sessionExpiresAt = now.plus(Duration.ofDays(3));
+        String token = "A".repeat(43);
+        when(sessions.find(RefreshTokenGenerator.hash(token)))
+                .thenReturn(Optional.of(new SessionStorePort.StoredSession(account, session, sessionExpiresAt)));
+        when(issuer.issue(account, session)).thenReturn(new IssuedAccessToken("test-access", now.plusSeconds(900)));
+        when(sessions.rotate(eq(RefreshTokenGenerator.hash(token)), anyString())).thenReturn(SessionStatus.ACTIVE);
+        var result = sessionService().refresh(token);
+        verify(sessions).rotate(RefreshTokenGenerator.hash(token), RefreshTokenGenerator.hash(result.refreshToken()));
+        assertNotEquals(token, result.refreshToken());
+        assertEquals(session, result.sessionId());
+        assertEquals(sessionExpiresAt, result.sessionExpiresAt());
+        assertEquals(now.plusSeconds(900), result.accessTokenExpiresAt());
+        assertFalse(result.toString().contains(result.refreshToken()));
+    }
+
+    @Test
+    void refreshRejectsUnknownAndInactiveTokensWithSessionReason() {
+        String token = "B".repeat(43);
+        when(sessions.find(anyString())).thenReturn(Optional.empty());
+        var unknown = assertThrows(SessionInactiveException.class, () -> sessionService().refresh(token));
+        assertEquals(SessionStatus.SESSION_INVALID, unknown.reason());
+        verifyNoInteractions(issuer);
+        when(sessions.find(anyString())).thenReturn(Optional.of(
+                new SessionStorePort.StoredSession(account, UUID.randomUUID(), now.plusSeconds(60))));
+        when(issuer.issue(eq(account), any())).thenReturn(new IssuedAccessToken("test-access", now.plusSeconds(60)));
+        when(sessions.rotate(anyString(), anyString())).thenReturn(SessionStatus.SESSION_COMPROMISED);
+        var reused = assertThrows(SessionInactiveException.class, () -> sessionService().refresh(token));
+        assertEquals(SessionStatus.SESSION_COMPROMISED, reused.reason());
+    }
+
+    @Test
+    void refreshSigningFailureLeavesTokenUnrotated() {
+        String token = "C".repeat(43);
+        when(sessions.find(anyString())).thenReturn(Optional.of(
+                new SessionStorePort.StoredSession(account, UUID.randomUUID(), now.plusSeconds(60))));
+        when(issuer.issue(eq(account), any())).thenThrow(new AccessTokenIssuer.UnavailableException(new Exception()));
+        var exception = assertThrows(LoginException.class, () -> sessionService().refresh(token));
+        assertEquals(LoginException.Error.SERVICE_UNAVAILABLE, exception.error());
+        verify(sessions, never()).rotate(anyString(), anyString());
     }
 
     @Test

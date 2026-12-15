@@ -36,7 +36,7 @@ public final class SessionCallerFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = UrlPathHelper.defaultInstance.getPathWithinApplication(request);
-        return !path.equals("/api/auth/logout") && !path.startsWith("/internal/auth/")
+        return !isTokenEndpoint(path) && !path.startsWith("/internal/auth/")
                 && !path.equals("/api/auth/bff-sessions") && !path.startsWith("/api/auth/bff-sessions/");
     }
 
@@ -44,7 +44,8 @@ public final class SessionCallerFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         response.setHeader("Cache-Control", "no-store");
-        if (UrlPathHelper.defaultInstance.getPathWithinApplication(request).equals("/api/auth/logout")) {
+        // Logout and refresh are authenticated by the Refresh Token; they only need no-store on every response.
+        if (isTokenEndpoint(UrlPathHelper.defaultInstance.getPathWithinApplication(request))) {
             chain.doFilter(request, response);
             return;
         }
@@ -62,6 +63,10 @@ public final class SessionCallerFilter extends OncePerRequestFilter {
         response.setContentType("application/json");
         json.writeValue(response.getOutputStream(), new ErrorResponse(403, "REQUEST_SOURCE_UNTRUSTED",
                 "허용되지 않은 호출 경로입니다.", null));
+    }
+
+    private static boolean isTokenEndpoint(String path) {
+        return path.equals("/api/auth/logout") || path.equals("/api/auth/refresh");
     }
 
     private static byte[] requireKey(String value) {

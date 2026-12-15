@@ -6,6 +6,8 @@ import io.lettuce.core.RedisClient;
 import io.lettuce.core.RedisException;
 import io.lettuce.core.ScriptOutputType;
 import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
@@ -33,7 +35,7 @@ public final class RedisSessionStoreAdapter implements SessionStorePort {
                 end
             end
             redis.call('HSET', KEYS[2], 'accountId', ARGV[1], 'status', 'ACTIVE',
-                'createdAt', tostring(now), 'expiresAt', ARGV[3])
+                'createdAt', tostring(now), 'expiresAt', ARGV[3], 'refreshHash', ARGV[5])
             redis.call('PEXPIREAT', KEYS[2], ARGV[3])
             redis.call('SET', KEYS[3], ARGV[2], 'PXAT', ARGV[3])
             redis.call('SET', KEYS[1], ARGV[2], 'PXAT', ARGV[3])
@@ -64,6 +66,39 @@ public final class RedisSessionStoreAdapter implements SessionStorePort {
             if redis.call('GET', current) == session then redis.call('DEL', current) end
             return 1
             """;
+    private static final String FIND = """
+            local session = redis.call('GET', KEYS[1])
+            if not session then return {} end
+            local values = redis.call('HMGET', ARGV[1] .. 'state:' .. session, 'accountId', 'expiresAt')
+            if not values[1] or not values[2] then return {} end
+            return {values[1], session, values[2]}
+            """;
+    // Rotated refresh keys stay until the session's absolute expiry and mark the token as used.
+    // Sessions created before rotation have no refreshHash; their only token is treated as current.
+    private static final String ROTATE = """
+            local session = redis.call('GET', KEYS[1])
+            if not session then return 'SESSION_INVALID' end
+            local state = ARGV[1] .. 'state:' .. session
+            local account = redis.call('HGET', state, 'accountId')
+            if not account then return 'SESSION_INVALID' end
+            local time = redis.call('TIME')
+            local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
+            local expires = redis.call('HGET', state, 'expiresAt')
+            if tonumber(expires or '0') <= now then return 'SESSION_EXPIRED' end
+            local status = redis.call('HGET', state, 'status')
+            if status ~= 'ACTIVE' then return status end
+            local current = redis.call('HGET', state, 'refreshHash')
+            if current and current ~= ARGV[2] then
+                redis.call('HSET', state, 'status', 'SESSION_COMPROMISED')
+                local pointer = ARGV[1] .. 'account:' .. account
+                if redis.call('GET', pointer) == session then redis.call('DEL', pointer) end
+                return 'SESSION_COMPROMISED'
+            end
+            if redis.call('EXISTS', KEYS[2]) ~= 0 then return false end
+            redis.call('HSET', state, 'refreshHash', ARGV[3])
+            redis.call('SET', KEYS[2], session, 'PXAT', expires)
+            return 'ACTIVE'
+            """;
     private static final String REVOKE_ALL = """
             local session = redis.call('GET', KEYS[1])
             if not session then return 1 end
@@ -89,7 +124,8 @@ public final class RedisSessionStoreAdapter implements SessionStorePort {
         try (var connection = redis.connect()) {
             Long result = connection.sync().eval(CREATE, ScriptOutputType.INTEGER,
                     new String[]{accountKey(accountId), stateKey(sessionId), refreshKey(tokenHash)},
-                    accountId.toString(), sessionId.toString(), Long.toString(expiresAt.toEpochMilli()), PREFIX);
+                    accountId.toString(), sessionId.toString(), Long.toString(expiresAt.toEpochMilli()), PREFIX,
+                    tokenHash);
             if (result != null && (result == 0 || result == 1)) {
                 return result == 1;
             }
@@ -124,6 +160,41 @@ public final class RedisSessionStoreAdapter implements SessionStorePort {
                 return;
             }
         } catch (RedisException exception) {
+            throw unavailable(exception);
+        }
+        throw new UnavailableException();
+    }
+
+    @Override
+    public Optional<StoredSession> find(String tokenHash) {
+        requireHash(tokenHash);
+        try (var connection = redis.connect()) {
+            List<String> result = connection.sync().eval(FIND, ScriptOutputType.MULTI,
+                    new String[]{refreshKey(tokenHash)}, PREFIX);
+            if (result != null && result.isEmpty()) {
+                return Optional.empty();
+            }
+            if (result != null && result.size() == 3) {
+                return Optional.of(new StoredSession(UUID.fromString(result.get(0)), UUID.fromString(result.get(1)),
+                        Instant.ofEpochMilli(Long.parseLong(result.get(2)))));
+            }
+        } catch (RedisException | IllegalArgumentException exception) {
+            throw unavailable(exception);
+        }
+        throw new UnavailableException();
+    }
+
+    @Override
+    public SessionStatus rotate(String tokenHash, String newTokenHash) {
+        requireHash(tokenHash);
+        requireHash(newTokenHash);
+        try (var connection = redis.connect()) {
+            String result = connection.sync().eval(ROTATE, ScriptOutputType.VALUE,
+                    new String[]{refreshKey(tokenHash), refreshKey(newTokenHash)}, PREFIX, tokenHash, newTokenHash);
+            if (result != null) {
+                return SessionStatus.valueOf(result);
+            }
+        } catch (RedisException | IllegalArgumentException exception) {
             throw unavailable(exception);
         }
         throw new UnavailableException();
