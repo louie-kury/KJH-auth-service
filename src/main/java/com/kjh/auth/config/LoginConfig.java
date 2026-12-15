@@ -28,6 +28,7 @@ import io.lettuce.core.RedisClient;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -37,30 +38,26 @@ import org.springframework.web.client.RestClient;
 import java.net.http.HttpClient;
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(name = "auth.login.jwt.enabled", havingValue = "true")
+@EnableConfigurationProperties(DemoLoginProperties.class)
 class LoginConfig {
     @Bean
     SessionStorePort sessionStore(@Qualifier("refreshTokenRedisClient") RedisClient redis,
-            LoginCredentialRepository credentials,
-            @Value("${auth.login.demo.login-id:}") String demoLoginId,
-            @Value("${auth.login.demo.expires-at:}") String demoExpiresAt) {
-        if (demoLoginId.isBlank() && demoExpiresAt.isBlank()) {
+            LoginCredentialRepository credentials, DemoLoginProperties demo) {
+        return sessionStore(redis, credentials, demo, Clock.systemUTC());
+    }
+
+    SessionStorePort sessionStore(RedisClient redis, LoginCredentialRepository credentials,
+            DemoLoginProperties demo, Clock clock) {
+        if (!demo.isConfigured() || !demo.deadline().isAfter(clock.instant())) {
             return new RedisSessionStoreAdapter(redis);
         }
-        if (demoLoginId.isBlank() || demoExpiresAt.isBlank()) {
-            throw new IllegalArgumentException("Demo login ID and expiration must be configured together");
-        }
-        var expiresAt = Instant.parse(demoExpiresAt);
-        if (!expiresAt.isAfter(Instant.now())) {
-            return new RedisSessionStoreAdapter(redis);
-        }
-        var account = new MysqlLoginCredentialLookup(credentials).findByLoginId(new LoginId(demoLoginId))
+        var account = new MysqlLoginCredentialLookup(credentials).findByLoginId(new LoginId(demo.loginId()))
                 .filter(credential -> credential.eligible())
                 .orElseThrow(() -> new IllegalArgumentException("Demo login requires an active account"));
-        return new RedisSessionStoreAdapter(redis, account.accountUuid(), expiresAt);
+        return new RedisSessionStoreAdapter(redis, account.accountUuid(), demo.deadline());
     }
 
     @Bean

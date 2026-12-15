@@ -5,8 +5,10 @@ import static org.mockito.Mockito.*;
 
 import com.kjh.auth.account.adapter.out.mysql.LoginCredentialRepository;
 import com.kjh.auth.account.adapter.out.mysql.LoginCredentialSnapshot;
+import com.kjh.auth.login.application.port.out.SessionStorePort;
 import io.lettuce.core.ClientOptions;
 import io.lettuce.core.RedisClient;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -16,40 +18,45 @@ class DemoSessionConfigTest {
     private final LoginConfig config = new LoginConfig();
     private final LoginCredentialRepository credentials = mock(LoginCredentialRepository.class);
     private final RedisClient redis = mock(RedisClient.class);
+    private final Clock clock = Clock.systemUTC();
 
     DemoSessionConfigTest() {
         when(redis.getOptions()).thenReturn(ClientOptions.builder().autoReconnect(false).build());
     }
 
+    private SessionStorePort store(String loginId, String expiresAt) {
+        return config.sessionStore(redis, credentials, new DemoLoginProperties(loginId, expiresAt), clock);
+    }
+
     @Test
     void disabledOrExpiredDemoDoesNotLookUpAnAccountOrConnectToRedis() {
-        assertNotNull(config.sessionStore(redis, credentials, "", ""));
-        assertNotNull(config.sessionStore(redis, credentials, "test", Instant.EPOCH.toString()));
+        assertNotNull(store("", ""));
+        assertNotNull(store("test", Instant.EPOCH.toString()));
         verifyNoInteractions(credentials);
         verify(redis, never()).connect();
     }
 
     @Test
     void partialOrInvalidConfigurationFailsClosed() {
-        String deadline = Instant.now().plusSeconds(3600).toString();
-        assertThrows(IllegalArgumentException.class, () -> config.sessionStore(redis, credentials, "test", ""));
-        assertThrows(IllegalArgumentException.class, () -> config.sessionStore(redis, credentials, "", deadline));
+        String deadline = clock.instant().plusSeconds(3600).toString();
+        assertThrows(IllegalArgumentException.class, () -> store("test", ""));
+        assertThrows(IllegalArgumentException.class, () -> store("", deadline));
         assertThrows(java.time.format.DateTimeParseException.class,
-                () -> config.sessionStore(redis, credentials, "test", "tomorrow"));
+                () -> store("test", "tomorrow"));
         verifyNoInteractions(credentials);
     }
 
     @Test
     void activeDemoRequiresAnExistingEligibleAccount() {
-        String deadline = Instant.now().plusSeconds(3600).toString();
+        String deadline = clock.instant().plusSeconds(3600).toString();
         when(credentials.findForLogin("test")).thenReturn(Optional.empty());
-        assertThrows(IllegalArgumentException.class, () -> config.sessionStore(redis, credentials, "test", deadline));
+        assertThrows(IllegalArgumentException.class, () -> store("test", deadline));
         when(credentials.findForLogin("test")).thenReturn(Optional.of(new LoginCredentialSnapshot(
                 1L, UUID.randomUUID().toString(), "hash", false, null)));
-        assertThrows(IllegalArgumentException.class, () -> config.sessionStore(redis, credentials, "test", deadline));
+        assertThrows(IllegalArgumentException.class, () -> store("test", deadline));
         when(credentials.findForLogin("test")).thenReturn(Optional.of(new LoginCredentialSnapshot(
                 1L, UUID.randomUUID().toString(), "hash", true, null)));
-        assertNotNull(config.sessionStore(redis, credentials, "test", deadline));
+        assertNotNull(store("test", deadline));
         verify(redis, never()).connect();
     }
 }
