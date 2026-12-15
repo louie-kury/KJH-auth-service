@@ -42,12 +42,12 @@ public final class MemberProfileSetupService implements RetryMemberProfilesUseCa
                         ? command.nickname().value() : setup.nickname();
                 return setup.withProfile(nickname, member.create(uuid, nickname, setup.loginId()));
             });
-            return requireCreated(requireNoConflict(result));
+            return requireProfileAccepted(result);
         });
     }
 
     public CaregiverSignupResult start(CaregiverSignupResult saved) {
-        return requireCreated(requireNoConflict(retry(saved.uuid())));
+        return requireProfileAccepted(retry(saved.uuid()));
     }
 
     public CaregiverSignupResult retry(String uuid) {
@@ -68,6 +68,10 @@ public final class MemberProfileSetupService implements RetryMemberProfilesUseCa
         String nickname = setup.nickname();
         for (int attempt = 1; ; attempt++) {
             ProfileSetupStatus status = member.create(uuid, nickname, null);
+            if (status == ProfileSetupStatus.REJECTED) {
+                // Social users cannot resubmit signup, so the sweep keeps retrying instead.
+                return setup.withProfile(nickname, ProfileSetupStatus.PENDING);
+            }
             if (status != ProfileSetupStatus.NICKNAME_CONFLICT) {
                 return setup.withProfile(nickname, status);
             }
@@ -77,14 +81,6 @@ public final class MemberProfileSetupService implements RetryMemberProfilesUseCa
                 return setup.withProfile(nickname, ProfileSetupStatus.PENDING);
             }
         }
-    }
-
-    // A caregiver stays pending until Member stores the profile, so a lost response can be retried.
-    private static CaregiverSignupResult requireCreated(CaregiverSignupResult result) {
-        if (result.profileSetupStatus() == ProfileSetupStatus.PENDING) {
-            throw new CaregiverSignupException(Error.SERVICE_UNAVAILABLE);
-        }
-        return result;
     }
 
     @Override
@@ -105,10 +101,14 @@ public final class MemberProfileSetupService implements RetryMemberProfilesUseCa
         return new RetryBatch(sweepComplete ? 0 : nextId, sweepComplete ? 0 : sweepUpperId, failures);
     }
 
-    private static CaregiverSignupResult requireNoConflict(CaregiverSignupResult result) {
+    private static CaregiverSignupResult requireProfileAccepted(CaregiverSignupResult result) {
         if (result.profileSetupStatus() == ProfileSetupStatus.NICKNAME_CONFLICT) {
             // Throw after commit so the conflict survives a restart.
             throw new CaregiverSignupException(Error.NICKNAME_ALREADY_EXISTS);
+        }
+        if (result.profileSetupStatus() == ProfileSetupStatus.REJECTED) {
+            // Member refused the create; resubmitting the same signup resumes it.
+            throw new CaregiverSignupException(Error.SERVICE_UNAVAILABLE);
         }
         return result;
     }

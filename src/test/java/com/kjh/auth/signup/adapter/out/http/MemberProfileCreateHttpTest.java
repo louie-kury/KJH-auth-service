@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
@@ -41,6 +43,36 @@ class MemberProfileCreateHttpTest {
 
             assertEquals(List.of("{\"nickname\":\"초코보호자\",\"loginId\":\"caregiver01\"}",
                     "{\"nickname\":\"초코보호자\",\"loginId\":null}"), bodies);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"409, REJECTED", "400, REJECTED", "401, PENDING", "404, PENDING", "429, PENDING", "503, PENDING"})
+    void createSeparatesDefiniteRejectionFromUncertainFailure(int status, ProfileSetupStatus expected)
+            throws Exception {
+        UUID account = UUID.randomUUID();
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            if ("GET".equals(exchange.getRequestMethod())) {
+                exchange.sendResponseHeaders(404, -1);
+            } else {
+                byte[] body = "{\"code\":409,\"errorCode\":\"HANDLE_ALREADY_EXISTS\"}".getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(status, body.length);
+                exchange.getResponseBody().write(body);
+            }
+            exchange.close();
+        });
+        server.start();
+        try {
+            var rest = RestClient.builder().requestFactory(new JdkClientHttpRequestFactory())
+                    .baseUrl("http://127.0.0.1:" + server.getAddress().getPort()).build();
+            var adapter = new GatewayMemberProfileAdapter(rest, "synthetic-member-create-test-key", true);
+
+            assertEquals(expected, adapter.create(account.toString(), "초코보호자", "caregiver01"));
         } finally {
             server.stop(0);
         }
