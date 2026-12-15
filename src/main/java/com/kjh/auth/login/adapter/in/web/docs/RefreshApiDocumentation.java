@@ -20,16 +20,12 @@ import java.lang.annotation.Target;
 @Retention(RetentionPolicy.RUNTIME)
 @Operation(
     summary = "토큰 갱신",
-    description = "Refresh Token으로 새 Access Token과 Refresh Token을 발급하고 이전 Refresh Token을 사용 처리합니다. "
-        + "세션 ID와 sessionExpiresAt은 유지됩니다. 활성 세션에서 이미 사용된 Refresh Token이 제출되면 재사용으로 보고 "
-        + "세션을 종료합니다(SESSION_COMPROMISED). 같은 세션의 갱신은 동시에 하나만 실행해야 합니다. "
-        + "Access Token과 Auth 내부 키는 요구하지 않습니다. 요청 본문은 최대 16 KiB이며 모든 응답은 캐시하지 않습니다.",
+    description = "Refresh Token으로 새 Access Token·Refresh Token을 발급합니다. 이전 토큰을 다시 보내면 세션이 종료됩니다.",
     parameters = @Parameter(
         name = "Idempotency-Key",
         in = ParameterIn.HEADER,
+        description = "갱신 요청마다 새 UUID. 응답을 못 받았다면 재시도하지 말고 다시 로그인하세요.",
         required = true,
-        description = "갱신 작업별 새 UUID. 현재는 형식만 검사하며 같은 값의 재응답은 아직 지원하지 않으므로, "
-            + "응답을 받지 못한 갱신을 이전 Refresh Token으로 재시도하면 재사용으로 판정되어 세션이 종료됩니다.",
         schema = @Schema(type = "string", format = "uuid")
     ),
     requestBody = @RequestBody(
@@ -89,8 +85,7 @@ import java.lang.annotation.Target;
         ),
         @ApiResponse(
             responseCode = "401",
-            description = "세션 비활성. errorCode는 SESSION_COMPROMISED(재사용 탐지로 종료), SESSION_REPLACED, "
-                + "SESSION_LOGGED_OUT, SESSION_EXPIRED, SESSION_INVALID(부재 토큰) 중 하나입니다. 다시 로그인해야 합니다.",
+            description = "세션 종료. errorCode로 사유(SESSION_COMPROMISED 등)를 알려 주며 다시 로그인해야 합니다.",
             headers = @Header(name = "Cache-Control", description = "no-store", schema = @Schema(type = "string")),
             content = @Content(
                 mediaType = "application/json",
@@ -120,7 +115,7 @@ import java.lang.annotation.Target;
         ),
         @ApiResponse(
             responseCode = "503",
-            description = "SERVICE_UNAVAILABLE: 세션 저장소 또는 토큰 서명 장애. 갱신 결과를 확인할 수 없으므로 성공으로 처리하지 않습니다.",
+            description = "SERVICE_UNAVAILABLE: 일시 장애. 갱신 성공 여부를 알 수 없으므로 다시 로그인하세요.",
             headers = @Header(name = "Cache-Control", description = "no-store", schema = @Schema(type = "string")),
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))
         )
