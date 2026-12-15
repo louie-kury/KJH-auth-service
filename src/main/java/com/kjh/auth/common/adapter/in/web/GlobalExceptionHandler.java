@@ -5,6 +5,7 @@ import com.kjh.auth.common.adapter.in.web.dto.FieldError;
 import com.kjh.auth.signup.application.exception.CaregiverSignupException;
 import com.kjh.auth.signup.application.exception.EmailVerificationException;
 import com.kjh.auth.login.application.exception.LoginException;
+import com.kjh.auth.login.application.exception.SessionInactiveException;
 import com.kjh.auth.login.application.port.out.SessionStorePort;
 import com.kjh.auth.signup.application.exception.LoginIdLookupUnavailableException;
 import com.kjh.auth.signup.application.exception.NicknameLookupUnavailableException;
@@ -57,6 +58,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(SessionStorePort.UnavailableException.class)
     public ResponseEntity<ErrorResponse> sessionUnavailable() {
         return error(EmailVerificationErrorCode.SERVICE_UNAVAILABLE, null, 0);
+    }
+
+    @ExceptionHandler(SessionInactiveException.class)
+    public ResponseEntity<ErrorResponse> sessionInactive(SessionInactiveException exception) {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new ErrorResponse(401,
+                exception.reason().name(), "로그인 세션이 종료되었습니다. 다시 로그인해 주세요.", null));
     }
 
     @ExceptionHandler(LoginException.class)

@@ -25,9 +25,9 @@ Auth Service는 로그인 정보를, Member Service는 자체 프로필을 관�
 - 로그인 아이디의 대소문자를 구분하지 않는다. 비밀번호는 NFC 정규화한 뒤 대소문자와 앞뒤 공백을 유지해 검증한다. 아이디가 없으면 더미 해시를 검증하며, 인증에 성공한 계정의 비밀번호 해시가 현재 정책과 다르면 재해싱한다.
 - 로그인 요청의 출처·IP 처리와 호출 제한은 [로그인 API 계약](api.md#로그인-ip-전달)을 따른다.
 - Access JWT는 RS256으로 서명하고 `sub`에 `account.uuid`, `sid`에 로그인별 세션 UUID를 설정한다. 배포 목표 수명은 15분이며 현재 테스트용 24시간을 유지한다. Auth Service는 JWKS를 제공하고 Gateway가 서명과 발급자·대상·만료를 검증한다.
-- Refresh Token의 유효기간은 7일이며 Redis에는 해시로 계정을 연결한다. 저장 확인 후 토큰을 반환한다. 저장을 확인하지 못하면 503을 반환하고, 먼저 커밋한 비밀번호 재해싱 결과는 유지한다. AUTH-003을 완료한 뒤에 Refresh Token으로 갱신할 수 있다.
+- Refresh Token의 유효기간은 7일이며 Redis에는 해시로 계정을 연결한다. 저장 확인 후 토큰을 반환한다. 저장을 확인하지 못하면 503을 반환하고, 먼저 커밋한 비밀번호 재해싱 결과는 유지한다. `POST /api/auth/refresh`로 갱신하면 새 Access Token·Refresh Token을 받고 이전 Refresh Token은 사용됨으로 남는다. 세션 ID와 절대 만료는 유지한다.
 
-Auth Service의 로그인 HTTP와 JWKS 조회는 배포 설정으로 활성화한다. Next.js BFF와 Gateway 구현은 별도 작업이며, Refresh Token 갱신·Rotation·재사용 탐지는 AUTH-003 범위다. [로그인 API](api.md#로그인-auth-001) · [보안 정책](security.md#로그인-jwt-설정과-키-교체)
+Auth Service의 로그인 HTTP와 JWKS 조회는 배포 설정으로 활성화한다. Next.js BFF와 Gateway 구현은 별도 작업이며, Refresh Token 갱신·Rotation·재사용 탐지는 AUTH-003 범위이며 #103에서 Auth에 구현했다. 같은 작업 키의 재응답은 후속 구현이다. [로그인 API](api.md#로그인-auth-001) · [보안 정책](security.md#로그인-jwt-설정과-키-교체)
 
 ## 세션 식별과 상태 확인 완료 기준
 

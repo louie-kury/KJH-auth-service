@@ -161,12 +161,14 @@ Redis의 원자성은 해당 Redis에서 연산이 끼어들지 않도록 하는
 | 키 | 값 | 만료 |
 | --- | --- | --- |
 | `auth:session:account:<accountUuid>` | 현재 활성 Auth 세션 UUID | 해당 세션 절대 만료 |
-| `auth:session:state:<sessionUuid>` | Hash: accountId, status, createdAt, expiresAt | 해당 세션 절대 만료 |
-| `auth:session:refresh:<sha256hex>` | Auth 세션 UUID | 해당 세션 절대 만료 |
+| `auth:session:state:<sessionUuid>` | Hash: accountId, status, createdAt, expiresAt, refreshHash(현재 Refresh Token 해시) | 해당 세션 절대 만료 |
+| `auth:session:refresh:<sha256hex>` | Auth 세션 UUID. Rotation 뒤에도 남아 사용된 토큰 기록으로 쓴다 | 해당 세션 절대 만료 |
 
 시각은 Unix epoch 밀리초다. 생성 시각과 만료 판정에는 Redis TIME을 사용하고, 절대 만료는 토큰 생성 시 준비한 7일 한도를 적용한다. 조회·종료는 TTL을 연장하지 않는다. 만료로 상태 키가 정리된 경우 `SESSION_INVALID`이며 남아 있는 기록에서 절대 만료를 확인하면 `SESSION_EXPIRED`다.
 
 새 로그인은 기존 활성 세션을 `SESSION_REPLACED`로 바꾸고 새 세션·해시·포인터를 함께 생성한다. 충돌한 해시·세션 ID는 덮어쓰거나 기존 TTL을 바꾸지 않고 저장 실패로 처리한다. 로그아웃은 해시로 찾은 세션을 `SESSION_LOGGED_OUT`으로 바꾸며, 현재 포인터가 해당 세션일 때만 포인터를 삭제한다. 이전 종료 사유는 덮어쓰지 않는다.
+
+갱신(#103)은 스크립트 하나로 판정과 Rotation을 처리한다. 제출된 해시가 `refreshHash`와 같으면 새 해시 키를 같은 절대 만료로 저장하고 `refreshHash`를 바꾼다. 이전 해시 키는 삭제하지 않는다. 활성 세션에 다른 해시가 제출되면 재사용으로 보고 `SESSION_COMPROMISED`로 바꾸며, 현재 포인터가 해당 세션일 때만 포인터를 삭제한다. 비활성·만료 세션은 사유를 바꾸지 않는다. `refreshHash`가 없는 배포 전 세션은 제출된 토큰을 현재 토큰으로 본다. 사용된 토큰 기록은 별도 저장소 없이 세션 절대 만료 때 TTL로 정리된다.
 
 스크립트는 독립된 Redis primary를 전제로 한다. Cluster·replica 조회는 지원하지 않으며 기존 연결 구성 검증을 유지한다. Redis가 결과를 확인하지 못하면 503이며 자동 명령 재전송·보상 삭제를 하지 않는다. 응답 유실 뒤 로그아웃 재요청은 같은 해시 연결로 안전하게 처리한다.
 
