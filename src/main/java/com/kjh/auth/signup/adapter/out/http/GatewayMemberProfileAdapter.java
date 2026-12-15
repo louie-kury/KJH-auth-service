@@ -75,9 +75,10 @@ public final class GatewayMemberProfileAdapter implements MemberProfilePort, Nic
         return profileExists(uuid) ? ProfileSetupStatus.COMPLETED : ProfileSetupStatus.PENDING;
     }
 
-    // 408 and 429 ask the caller to retry later, so they stay pending like 5xx.
+    // Only Member's verdict on the request body is definite; other 4xx come from Gateway or key setup
+    // and must stay pending so fixing the configuration recovers every account.
     private static boolean isDefiniteRejection(int status) {
-        return status >= 400 && status < 500 && status != 408 && status != 429;
+        return status == 400 || status == 409;
     }
 
     @Override

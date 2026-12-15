@@ -49,7 +49,7 @@ class MemberProfileCreateHttpTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"409, REJECTED", "400, REJECTED", "401, REJECTED", "429, PENDING", "503, PENDING"})
+    @CsvSource({"409, REJECTED", "400, REJECTED", "401, PENDING", "404, PENDING", "429, PENDING", "503, PENDING"})
     void createSeparatesDefiniteRejectionFromUncertainFailure(int status, ProfileSetupStatus expected)
             throws Exception {
         UUID account = UUID.randomUUID();

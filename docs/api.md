@@ -320,7 +320,7 @@ JSON 이외의 요청은 `415 Unsupported Media Type`과 공통 오류 본문을
 
 ### 응답
 
-계정 상태 `ACTIVE`와 사용자 유형 `CAREGIVER`를 서버에서 설정한다. `svc_identity`의 세 테이블을 `profile_setup_status=PENDING`으로 커밋한 뒤 Gateway를 경유해 Member 프로필을 생성한다. Member가 `201` 또는 기존 UUID의 `204`를 반환하고 `COMPLETED`를 저장하면 `201 Created`다. 일시 장애·응답 유실·연동 미설정은 `PENDING`을 유지하고 `202 Accepted`를 반환한다. 두 응답의 `code`는 HTTP 상태와 같고 `data` 구조는 아래와 같다. 닉네임 충돌은 상태를 `NICKNAME_CONFLICT`로 커밋한 뒤 `409 NICKNAME_ALREADY_EXISTS`다. 그 밖의 확정 거부(408·429를 제외한 4xx)는 프로필이 없으면 상태를 `REJECTED`로 커밋한 뒤 `503 SERVICE_UNAVAILABLE`이다.
+계정 상태 `ACTIVE`와 사용자 유형 `CAREGIVER`를 서버에서 설정한다. `svc_identity`의 세 테이블을 `profile_setup_status=PENDING`으로 커밋한 뒤 Gateway를 경유해 Member 프로필을 생성한다. Member가 `201` 또는 기존 UUID의 `204`를 반환하고 `COMPLETED`를 저장하면 `201 Created`다. 일시 장애·응답 유실·연동 미설정은 `PENDING`을 유지하고 `202 Accepted`를 반환한다. 두 응답의 `code`는 HTTP 상태와 같고 `data` 구조는 아래와 같다. 닉네임 충돌은 상태를 `NICKNAME_CONFLICT`로 커밋한 뒤 `409 NICKNAME_ALREADY_EXISTS`다. 그 밖의 확정 거부(`400`, 닉네임 외 `409`)는 프로필이 없으면 상태를 `REJECTED`로 커밋한 뒤 `503 SERVICE_UNAVAILABLE`이다.
 
 | `data` 필드 | 타입   | 의미                                               |
 | ----------- | ------ | -------------------------------------------------- |
