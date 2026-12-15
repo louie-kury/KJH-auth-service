@@ -46,8 +46,13 @@ public final class SessionService implements SessionCheckUseCase, LogoutUseCase,
             throw new LoginException(LoginException.Error.SERVICE_UNAVAILABLE, exception);
         }
         var next = refreshTokens.generate();
-        var sealed = RefreshReplayCipher.seal(refreshToken,
-                new RefreshReplayCipher.Replay(accessToken.value(), next.value(), accessToken.expiresAt()));
+        String sealed;
+        try {
+            sealed = RefreshReplayCipher.seal(refreshToken,
+                    new RefreshReplayCipher.Replay(accessToken.value(), next.value(), accessToken.expiresAt()));
+        } catch (IllegalStateException exception) {
+            throw new LoginException(LoginException.Error.SERVICE_UNAVAILABLE, exception);
+        }
         var rotated = sessions.rotate(hash, next.hash(), RefreshTokenGenerator.hash(idempotencyKey.toString()),
                 sealed);
         if (rotated.status() != SessionStatus.ACTIVE) {
