@@ -24,8 +24,15 @@ public final class RedisSessionStoreAdapter implements SessionStorePort {
             local expires = tonumber(ARGV[3])
             if expires <= now or redis.call('EXISTS', KEYS[2], KEYS[3]) ~= 0 then return -1 end
             local previous = redis.call('GET', KEYS[1])
+            local concurrentUntil = tonumber(ARGV[6])
+            local group = nil
+            -- A generation shared by demo sessions lets revokeAll invalidate them without scanning keys.
+            if concurrentUntil > now then
+                group = previous and string.sub(previous, 1, 11) == 'concurrent:'
+                    and previous or 'concurrent:' .. ARGV[2]
+            end
             local replaced = 0
-            if previous then
+            if previous and previous ~= group then
                 local old = ARGV[4] .. 'state:' .. previous
                 local status = redis.call('HGET', old, 'status')
                 local oldExpires = tonumber(redis.call('HGET', old, 'expiresAt') or '0')
@@ -38,7 +45,12 @@ public final class RedisSessionStoreAdapter implements SessionStorePort {
                 'createdAt', tostring(now), 'expiresAt', ARGV[3], 'refreshHash', ARGV[5])
             redis.call('PEXPIREAT', KEYS[2], ARGV[3])
             redis.call('SET', KEYS[3], ARGV[2], 'PXAT', ARGV[3])
-            redis.call('SET', KEYS[1], ARGV[2], 'PXAT', ARGV[3])
+            if group then
+                redis.call('HSET', KEYS[2], 'group', group, 'concurrentUntil', ARGV[6])
+                redis.call('SET', KEYS[1], group, 'PXAT', ARGV[6])
+            else
+                redis.call('SET', KEYS[1], ARGV[2], 'PXAT', ARGV[3])
+            end
             return replaced
             """;
     private static final String CHECK = """
@@ -50,6 +62,14 @@ public final class RedisSessionStoreAdapter implements SessionStorePort {
             if expires <= now then return 'SESSION_EXPIRED' end
             local status = redis.call('HGET', KEYS[2], 'status')
             if status ~= 'ACTIVE' then return status end
+            local group = redis.call('HGET', KEYS[2], 'group')
+            if group then
+                if tonumber(redis.call('HGET', KEYS[2], 'concurrentUntil') or '0') <= now then
+                    return 'SESSION_EXPIRED'
+                end
+                if redis.call('GET', KEYS[1]) ~= group then return 'SESSION_LOGGED_OUT' end
+                return 'ACTIVE'
+            end
             if redis.call('GET', KEYS[1]) ~= ARGV[2] then return 'SESSION_INVALID' end
             return 'ACTIVE'
             """;
@@ -91,6 +111,15 @@ public final class RedisSessionStoreAdapter implements SessionStorePort {
             if tonumber(expires or '0') <= now then return {'SESSION_EXPIRED'} end
             local status = redis.call('HGET', state, 'status')
             if status ~= 'ACTIVE' then return {status} end
+            local group = redis.call('HGET', state, 'group')
+            if group then
+                if tonumber(redis.call('HGET', state, 'concurrentUntil') or '0') <= now then
+                    return {'SESSION_EXPIRED'}
+                end
+                if redis.call('GET', ARGV[1] .. 'account:' .. account) ~= group then
+                    return {'SESSION_LOGGED_OUT'}
+                end
+            end
             local current = redis.call('HGET', state, 'refreshHash')
             if current and current ~= ARGV[2] then
                 local stored = redis.call('HMGET', KEYS[3], 'operation', 'replay')
@@ -120,12 +149,20 @@ public final class RedisSessionStoreAdapter implements SessionStorePort {
             return 1
             """;
     private final RedisClient redis;
+    private final UUID concurrentAccountId;
+    private final Instant concurrentUntil;
 
     public RedisSessionStoreAdapter(RedisClient redis) {
+        this(redis, null, Instant.EPOCH);
+    }
+
+    public RedisSessionStoreAdapter(RedisClient redis, UUID concurrentAccountId, Instant concurrentUntil) {
         if (redis.getOptions().isAutoReconnect()) {
             throw new IllegalArgumentException("Session storage requires a Redis client with reconnect disabled");
         }
         this.redis = redis;
+        this.concurrentAccountId = concurrentAccountId;
+        this.concurrentUntil = concurrentUntil;
     }
 
     @Override
@@ -135,7 +172,8 @@ public final class RedisSessionStoreAdapter implements SessionStorePort {
             Long result = connection.sync().eval(CREATE, ScriptOutputType.INTEGER,
                     new String[]{accountKey(accountId), stateKey(sessionId), refreshKey(tokenHash)},
                     accountId.toString(), sessionId.toString(), Long.toString(expiresAt.toEpochMilli()), PREFIX,
-                    tokenHash);
+                    tokenHash, accountId.equals(concurrentAccountId)
+                            ? Long.toString(concurrentUntil.toEpochMilli()) : "0");
             if (result != null && (result == 0 || result == 1)) {
                 return result == 1;
             }

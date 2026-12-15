@@ -60,6 +60,9 @@ auth:
     retry-enabled: ${MEMBER_PROFILE_CREATION_RETRY_ENABLED:true}
     retry-delay-ms: ${MEMBER_PROFILE_CREATION_RETRY_DELAY_MS:15000}
   login:
+    demo:
+      login-id: ${AUTH_DEMO_LOGIN_ID:}
+      expires-at: ${AUTH_DEMO_EXPIRES_AT:}
     jwt:
       enabled: ${AUTH_LOGIN_JWT_ENABLED:false}
       issuer: ${AUTH_LOGIN_JWT_ISSUER:}
