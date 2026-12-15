@@ -24,7 +24,7 @@ import java.lang.annotation.Target;
     parameters = @Parameter(
         name = "Idempotency-Key",
         in = ParameterIn.HEADER,
-        description = "갱신 요청마다 새 UUID. 응답을 못 받았다면 재시도하지 말고 다시 로그인하세요.",
+        description = "갱신 작업마다 새 UUID. 응답을 못 받았다면 같은 토큰·같은 키로 60초 안에 재시도하세요. 같은 결과를 돌려줍니다.",
         required = true,
         schema = @Schema(type = "string", format = "uuid")
     ),
@@ -115,7 +115,7 @@ import java.lang.annotation.Target;
         ),
         @ApiResponse(
             responseCode = "503",
-            description = "SERVICE_UNAVAILABLE: 일시 장애. 갱신 성공 여부를 알 수 없으므로 다시 로그인하세요.",
+            description = "SERVICE_UNAVAILABLE: 일시 장애. 갱신 성공 여부를 알 수 없으면 같은 토큰·같은 키로 60초 안에 재시도하고, 이후에는 다시 로그인하세요.",
             headers = @Header(name = "Cache-Control", description = "no-store", schema = @Schema(type = "string")),
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))
         )

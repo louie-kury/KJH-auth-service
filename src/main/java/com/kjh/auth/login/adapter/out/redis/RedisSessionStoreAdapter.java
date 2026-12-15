@@ -75,29 +75,39 @@ public final class RedisSessionStoreAdapter implements SessionStorePort {
             """;
     // Rotated refresh keys stay until the session's absolute expiry and mark the token as used.
     // Sessions created before rotation have no refreshHash; their only token is treated as current.
+    // A rotation also stores the sealed result in KEYS[3] for 60 seconds (never past the session expiry). The used
+    // token resubmitted with the same operation hash gets it back while that record exists and its result is still
+    // the current token. The record is dropped as soon as the next rotation happens (prevHash), so a result that
+    // was already used is never replayed.
     private static final String ROTATE = """
             local session = redis.call('GET', KEYS[1])
-            if not session then return 'SESSION_INVALID' end
+            if not session then return {'SESSION_INVALID'} end
             local state = ARGV[1] .. 'state:' .. session
             local account = redis.call('HGET', state, 'accountId')
-            if not account then return 'SESSION_INVALID' end
+            if not account then return {'SESSION_INVALID'} end
             local time = redis.call('TIME')
             local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
             local expires = redis.call('HGET', state, 'expiresAt')
-            if tonumber(expires or '0') <= now then return 'SESSION_EXPIRED' end
+            if tonumber(expires or '0') <= now then return {'SESSION_EXPIRED'} end
             local status = redis.call('HGET', state, 'status')
-            if status ~= 'ACTIVE' then return status end
+            if status ~= 'ACTIVE' then return {status} end
             local current = redis.call('HGET', state, 'refreshHash')
             if current and current ~= ARGV[2] then
+                local stored = redis.call('HMGET', KEYS[3], 'operation', 'replay')
+                if stored[1] == ARGV[4] and stored[2] then return {'ACTIVE', stored[2]} end
                 redis.call('HSET', state, 'status', 'SESSION_COMPROMISED')
                 local pointer = ARGV[1] .. 'account:' .. account
                 if redis.call('GET', pointer) == session then redis.call('DEL', pointer) end
-                return 'SESSION_COMPROMISED'
+                return {'SESSION_COMPROMISED'}
             end
             if redis.call('EXISTS', KEYS[2]) ~= 0 then return false end
-            redis.call('HSET', state, 'refreshHash', ARGV[3])
+            local previous = redis.call('HGET', state, 'prevHash')
+            if previous then redis.call('DEL', ARGV[1] .. 'replay:' .. previous) end
+            redis.call('HSET', state, 'refreshHash', ARGV[3], 'prevHash', ARGV[2])
             redis.call('SET', KEYS[2], session, 'PXAT', expires)
-            return 'ACTIVE'
+            redis.call('HSET', KEYS[3], 'operation', ARGV[4], 'replay', ARGV[5])
+            redis.call('PEXPIREAT', KEYS[3], math.min(now + 60000, tonumber(expires)))
+            return {'ACTIVE'}
             """;
     private static final String REVOKE_ALL = """
             local session = redis.call('GET', KEYS[1])
@@ -185,14 +195,17 @@ public final class RedisSessionStoreAdapter implements SessionStorePort {
     }
 
     @Override
-    public SessionStatus rotate(String tokenHash, String newTokenHash) {
+    public RotateResult rotate(String tokenHash, String newTokenHash, String operationHash, String replay) {
         requireHash(tokenHash);
         requireHash(newTokenHash);
+        requireHash(operationHash);
         try (var connection = redis.connect()) {
-            String result = connection.sync().eval(ROTATE, ScriptOutputType.VALUE,
-                    new String[]{refreshKey(tokenHash), refreshKey(newTokenHash)}, PREFIX, tokenHash, newTokenHash);
-            if (result != null) {
-                return SessionStatus.valueOf(result);
+            List<String> result = connection.sync().eval(ROTATE, ScriptOutputType.MULTI,
+                    new String[]{refreshKey(tokenHash), refreshKey(newTokenHash), replayKey(tokenHash)}, PREFIX,
+                    tokenHash, newTokenHash, operationHash, replay);
+            if (result != null && !result.isEmpty()) {
+                return new RotateResult(SessionStatus.valueOf(result.get(0)),
+                        result.size() > 1 ? result.get(1) : null);
             }
         } catch (RedisException | IllegalArgumentException exception) {
             throw unavailable(exception);
@@ -235,5 +248,9 @@ public final class RedisSessionStoreAdapter implements SessionStorePort {
 
     private static String refreshKey(String tokenHash) {
         return PREFIX + "refresh:" + tokenHash;
+    }
+
+    private static String replayKey(String tokenHash) {
+        return PREFIX + "replay:" + tokenHash;
     }
 }

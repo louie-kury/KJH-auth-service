@@ -24,7 +24,14 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 class RedisSessionStoreAdapterTest {
     private static RedisClient redis;
     private static RedisSessionStoreAdapter sessions;
+    private static final String OP = RefreshTokenGenerator.hash("operation");
     private final RefreshTokenGenerator tokens = new RefreshTokenGenerator(Clock.systemUTC());
+
+    /** Rotates as a fresh operation, so a used token is never mistaken for a retry. */
+    private static SessionStatus rotate(String tokenHash, String newTokenHash) {
+        return sessions.rotate(tokenHash, newTokenHash, RefreshTokenGenerator.hash(UUID.randomUUID().toString()),
+                "sealed").status();
+    }
 
     @BeforeAll
     static void connect() {
@@ -202,7 +209,7 @@ class RedisSessionStoreAdapterTest {
         assertEquals(new SessionStorePort.StoredSession(account, session,
                         first.expiresAt().truncatedTo(ChronoUnit.MILLIS)),
                 sessions.find(first.hash()).orElseThrow());
-        assertEquals(SessionStatus.ACTIVE, sessions.rotate(first.hash(), second.hash()));
+        assertEquals(SessionStatus.ACTIVE, rotate(first.hash(), second.hash()));
         assertEquals(SessionStatus.ACTIVE, sessions.check(account, session));
         assertEquals(session, sessions.find(second.hash()).orElseThrow().sessionId());
         try (var connection = redis.connect()) {
@@ -221,10 +228,10 @@ class RedisSessionStoreAdapterTest {
         var first = tokens.generate();
         var second = tokens.generate();
         sessions.create(account, session, first.hash(), first.expiresAt());
-        sessions.rotate(first.hash(), second.hash());
-        assertEquals(SessionStatus.SESSION_COMPROMISED, sessions.rotate(first.hash(), tokens.generate().hash()));
+        rotate(first.hash(), second.hash());
+        assertEquals(SessionStatus.SESSION_COMPROMISED, rotate(first.hash(), tokens.generate().hash()));
         assertEquals(SessionStatus.SESSION_COMPROMISED, sessions.check(account, session));
-        assertEquals(SessionStatus.SESSION_COMPROMISED, sessions.rotate(second.hash(), tokens.generate().hash()));
+        assertEquals(SessionStatus.SESSION_COMPROMISED, rotate(second.hash(), tokens.generate().hash()));
         try (var connection = redis.connect()) {
             assertEquals(0, connection.sync().exists("auth:session:account:" + account));
         }
@@ -237,11 +244,11 @@ class RedisSessionStoreAdapterTest {
         var token = tokens.generate();
         sessions.create(account, session, token.hash(), token.expiresAt());
         sessions.logout(token.hash());
-        assertEquals(SessionStatus.SESSION_LOGGED_OUT, sessions.rotate(token.hash(), tokens.generate().hash()));
+        assertEquals(SessionStatus.SESSION_LOGGED_OUT, rotate(token.hash(), tokens.generate().hash()));
         assertEquals(SessionStatus.SESSION_LOGGED_OUT, sessions.check(account, session));
         String unknown = tokens.generate().hash();
         assertTrue(sessions.find(unknown).isEmpty());
-        assertEquals(SessionStatus.SESSION_INVALID, sessions.rotate(unknown, tokens.generate().hash()));
+        assertEquals(SessionStatus.SESSION_INVALID, rotate(unknown, tokens.generate().hash()));
     }
 
     @Test
@@ -253,8 +260,8 @@ class RedisSessionStoreAdapterTest {
         try (var connection = redis.connect()) {
             connection.sync().hdel("auth:session:state:" + session, "refreshHash");
         }
-        assertEquals(SessionStatus.ACTIVE, sessions.rotate(token.hash(), tokens.generate().hash()));
-        assertEquals(SessionStatus.SESSION_COMPROMISED, sessions.rotate(token.hash(), tokens.generate().hash()));
+        assertEquals(SessionStatus.ACTIVE, rotate(token.hash(), tokens.generate().hash()));
+        assertEquals(SessionStatus.SESSION_COMPROMISED, rotate(token.hash(), tokens.generate().hash()));
     }
 
     @Test
@@ -266,7 +273,7 @@ class RedisSessionStoreAdapterTest {
         List<Callable<SessionStatus>> requests = new ArrayList<>();
         for (int i = 0; i < 8; i++) {
             String next = tokens.generate().hash();
-            requests.add(() -> sessions.rotate(token.hash(), next));
+            requests.add(() -> rotate(token.hash(), next));
         }
         var executor = Executors.newFixedThreadPool(8);
         try {
@@ -278,6 +285,118 @@ class RedisSessionStoreAdapterTest {
             }
             assertEquals(1, rotated);
             assertEquals(SessionStatus.SESSION_COMPROMISED, sessions.check(account, session));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void sameOperationRetryReturnsStoredResultWithoutRotatingAgain() {
+        UUID account = UUID.randomUUID();
+        UUID session = UUID.randomUUID();
+        var first = tokens.generate();
+        var second = tokens.generate();
+        sessions.create(account, session, first.hash(), first.expiresAt());
+        var rotated = sessions.rotate(first.hash(), second.hash(), OP, "sealed-1");
+        assertEquals(new SessionStorePort.RotateResult(SessionStatus.ACTIVE, null), rotated);
+        var retry = sessions.rotate(first.hash(), tokens.generate().hash(), OP, "sealed-2");
+        assertEquals(new SessionStorePort.RotateResult(SessionStatus.ACTIVE, "sealed-1"), retry);
+        try (var connection = redis.connect()) {
+            var commands = connection.sync();
+            assertEquals(second.hash(), commands.hget("auth:session:state:" + session, "refreshHash"));
+            long ttl = commands.pttl("auth:session:replay:" + first.hash());
+            assertTrue(ttl > 0 && ttl <= 60_000, "ttl=" + ttl);
+        }
+        assertEquals(SessionStatus.ACTIVE, sessions.check(account, session));
+    }
+
+    @Test
+    void retryWithOtherOperationOrAfterWindowOrOnOtherTokenIsReuse() {
+        UUID session = UUID.randomUUID();
+        var first = tokens.generate();
+        var second = tokens.generate();
+        sessions.create(UUID.randomUUID(), session, first.hash(), first.expiresAt());
+        sessions.rotate(first.hash(), second.hash(), OP, "sealed");
+        // the same key on another token must not count as the same operation
+        var other = tokens.generate();
+        UUID otherSession = UUID.randomUUID();
+        sessions.create(UUID.randomUUID(), otherSession, other.hash(), other.expiresAt());
+        assertEquals(SessionStatus.ACTIVE, sessions.rotate(other.hash(), tokens.generate().hash(), OP, "x").status());
+        assertEquals(SessionStatus.SESSION_COMPROMISED,
+                sessions.rotate(first.hash(), tokens.generate().hash(), RefreshTokenGenerator.hash("another"), "y")
+                        .status());
+        assertNull(sessions.rotate(first.hash(), tokens.generate().hash(), OP, "z").replay());
+        // window elapsed: record gone
+        var third = tokens.generate();
+        var fourth = tokens.generate();
+        sessions.create(UUID.randomUUID(), UUID.randomUUID(), third.hash(), third.expiresAt());
+        sessions.rotate(third.hash(), fourth.hash(), OP, "sealed");
+        try (var connection = redis.connect()) {
+            connection.sync().del("auth:session:replay:" + third.hash());
+        }
+        assertEquals(SessionStatus.SESSION_COMPROMISED,
+                sessions.rotate(third.hash(), tokens.generate().hash(), OP, "w").status());
+    }
+
+    @Test
+    void replayIsRefusedAfterLogoutNextRotationOrExpiryCap() {
+        UUID session = UUID.randomUUID();
+        var first = tokens.generate();
+        var second = tokens.generate();
+        sessions.create(UUID.randomUUID(), session, first.hash(), first.expiresAt());
+        sessions.rotate(first.hash(), second.hash(), OP, "sealed");
+        // a later rotation drops the already-used result
+        assertEquals(SessionStatus.ACTIVE, rotate(second.hash(), tokens.generate().hash()));
+        try (var connection = redis.connect()) {
+            assertEquals(0, connection.sync().exists("auth:session:replay:" + first.hash()));
+        }
+        var third = tokens.generate();
+        var fourth = tokens.generate();
+        sessions.create(UUID.randomUUID(), UUID.randomUUID(), third.hash(), third.expiresAt());
+        sessions.rotate(third.hash(), fourth.hash(), OP, "sealed");
+        sessions.logout(fourth.hash());
+        var result = sessions.rotate(third.hash(), tokens.generate().hash(), OP, "x");
+        assertEquals(new SessionStorePort.RotateResult(SessionStatus.SESSION_LOGGED_OUT, null), result);
+    }
+
+    @Test
+    void replayExpiresWithSessionWhenSessionEndsSoonerThanWindow() {
+        UUID session = UUID.randomUUID();
+        var first = tokens.generate();
+        var second = tokens.generate();
+        sessions.create(UUID.randomUUID(), session, first.hash(), Instant.now().plusSeconds(20));
+        sessions.rotate(first.hash(), second.hash(), OP, "sealed");
+        try (var connection = redis.connect()) {
+            long ttl = connection.sync().pttl("auth:session:replay:" + first.hash());
+            assertTrue(ttl > 0 && ttl <= 20_000, "ttl=" + ttl);
+        }
+    }
+
+    @Test
+    void concurrentRetriesOfOneOperationRotateOnceAndShareResult() throws Exception {
+        var token = tokens.generate();
+        sessions.create(UUID.randomUUID(), UUID.randomUUID(), token.hash(), token.expiresAt());
+        List<Callable<SessionStorePort.RotateResult>> requests = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            String next = tokens.generate().hash();
+            String sealed = "sealed-" + i;
+            requests.add(() -> sessions.rotate(token.hash(), next, OP, sealed));
+        }
+        var executor = Executors.newFixedThreadPool(8);
+        try {
+            var results = executor.invokeAll(requests).stream().map(f -> {
+                try {
+                    return f.get();
+                } catch (Exception exception) {
+                    throw new AssertionError(exception);
+                }
+            }).toList();
+            var winners = results.stream().filter(r -> r.replay() == null).toList();
+            assertEquals(1, winners.size());
+            assertTrue(results.stream().allMatch(r -> r.status() == SessionStatus.ACTIVE));
+            long replayed = results.stream().filter(r -> r.replay() != null).count();
+            assertEquals(7, replayed);
+            assertEquals(1, results.stream().map(r -> r.replay()).filter(s -> s != null).distinct().count());
         } finally {
             executor.shutdownNow();
         }
@@ -296,7 +415,7 @@ class RedisSessionStoreAdapterTest {
             assertThrows(SessionStorePort.UnavailableException.class,
                     () -> unavailable.find(tokens.generate().hash()));
             assertThrows(SessionStorePort.UnavailableException.class,
-                    () -> unavailable.rotate(tokens.generate().hash(), tokens.generate().hash()));
+                    () -> unavailable.rotate(tokens.generate().hash(), tokens.generate().hash(), OP, "x"));
         } finally {
             broken.shutdown();
         }
