@@ -10,9 +10,12 @@ import io.lettuce.core.ClientOptions;
 import io.lettuce.core.RedisClient;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 
 class DemoSessionConfigTest {
     private final LoginConfig config = new LoginConfig();
@@ -58,5 +61,15 @@ class DemoSessionConfigTest {
                 1L, UUID.randomUUID().toString(), "hash", true, null)));
         assertNotNull(store("test", deadline));
         verify(redis, never()).connect();
+    }
+
+    @Test
+    void bindsPropertiesAndTreatsMissingValuesAsDisabled() {
+        var bound = new Binder(new MapConfigurationPropertySource(Map.of(
+                "auth.login.demo.login-id", "test", "auth.login.demo.expires-at", "2026-12-16T08:59:01Z")))
+                .bind("auth.login.demo", DemoLoginProperties.class).get();
+        assertEquals(new DemoLoginProperties("test", "2026-12-16T08:59:01Z"), bound);
+        assertFalse(new Binder(new MapConfigurationPropertySource(Map.of()))
+                .bindOrCreate("auth.login.demo", DemoLoginProperties.class).isConfigured());
     }
 }
