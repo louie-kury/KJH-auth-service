@@ -4,6 +4,7 @@ import com.kjh.auth.common.adapter.out.crypto.Argon2PasswordHashAdapter;
 import com.kjh.auth.account.adapter.out.mysql.MysqlLoginCredentialCommit;
 import com.kjh.auth.account.adapter.out.mysql.MysqlLoginCredentialLookup;
 import com.kjh.auth.account.adapter.out.mysql.PendingProfileCompletion;
+import com.kjh.auth.account.domain.LoginId;
 import com.kjh.auth.signup.adapter.out.http.GatewayMemberProfileAdapter;
 import com.kjh.auth.account.adapter.out.mysql.LoginCredentialRepository;
 import com.kjh.auth.account.adapter.out.mysql.AccountRepository;
@@ -27,6 +28,7 @@ import io.lettuce.core.RedisClient;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -39,10 +41,23 @@ import java.time.Duration;
 
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(name = "auth.login.jwt.enabled", havingValue = "true")
+@EnableConfigurationProperties(DemoLoginProperties.class)
 class LoginConfig {
     @Bean
-    SessionStorePort sessionStore(@Qualifier("refreshTokenRedisClient") RedisClient redis) {
-        return new RedisSessionStoreAdapter(redis);
+    SessionStorePort sessionStore(@Qualifier("refreshTokenRedisClient") RedisClient redis,
+            LoginCredentialRepository credentials, DemoLoginProperties demo) {
+        return sessionStore(redis, credentials, demo, Clock.systemUTC());
+    }
+
+    SessionStorePort sessionStore(RedisClient redis, LoginCredentialRepository credentials,
+            DemoLoginProperties demo, Clock clock) {
+        if (!demo.isConfigured() || !demo.deadline().isAfter(clock.instant())) {
+            return new RedisSessionStoreAdapter(redis);
+        }
+        var account = new MysqlLoginCredentialLookup(credentials).findByLoginId(new LoginId(demo.loginId()))
+                .filter(credential -> credential.eligible())
+                .orElseThrow(() -> new IllegalArgumentException("Demo login requires an active account"));
+        return new RedisSessionStoreAdapter(redis, account.accountUuid(), demo.deadline());
     }
 
     @Bean

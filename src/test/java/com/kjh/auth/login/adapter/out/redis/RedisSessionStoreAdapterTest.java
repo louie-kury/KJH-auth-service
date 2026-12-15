@@ -46,6 +46,147 @@ class RedisSessionStoreAdapterTest {
     }
 
     @Test
+    void demoConcurrentLoginsKeepAllSessionsActiveAndOtherAccountsSingle() throws Exception {
+        UUID account = UUID.randomUUID();
+        var demo = new RedisSessionStoreAdapter(redis, account, Instant.now().plusSeconds(3600));
+        List<UUID> ids = new ArrayList<>();
+        List<Callable<Boolean>> requests = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            UUID id = UUID.randomUUID();
+            var token = tokens.generate();
+            ids.add(id);
+            requests.add(() -> demo.create(account, id, token.hash(), token.expiresAt()));
+        }
+        var executor = Executors.newFixedThreadPool(8);
+        try {
+            for (var result : executor.invokeAll(requests)) {
+                assertFalse(result.get());
+            }
+            for (UUID id : ids) {
+                assertEquals(SessionStatus.ACTIVE, sessions.check(account, id));
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+        UUID other = UUID.randomUUID();
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        var token = tokens.generate();
+        demo.create(other, first, token.hash(), token.expiresAt());
+        var next = tokens.generate();
+        assertTrue(demo.create(other, second, next.hash(), next.expiresAt()));
+        assertEquals(SessionStatus.SESSION_REPLACED, demo.check(other, first));
+        assertEquals(SessionStatus.ACTIVE, demo.check(other, second));
+    }
+
+    @Test
+    void demoLogoutAndCompromiseAffectOnlyTheirOwnSession() {
+        UUID account = UUID.randomUUID();
+        var demo = new RedisSessionStoreAdapter(redis, account, Instant.now().plusSeconds(3600));
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        var firstToken = tokens.generate();
+        var secondToken = tokens.generate();
+        demo.create(account, first, firstToken.hash(), firstToken.expiresAt());
+        demo.create(account, second, secondToken.hash(), secondToken.expiresAt());
+        demo.logout(firstToken.hash());
+        assertEquals(SessionStatus.SESSION_LOGGED_OUT, demo.check(account, first));
+        assertEquals(SessionStatus.ACTIVE, demo.check(account, second));
+        UUID third = UUID.randomUUID();
+        var thirdToken = tokens.generate();
+        demo.create(account, third, thirdToken.hash(), thirdToken.expiresAt());
+        var rotated = tokens.generate();
+        assertEquals(SessionStatus.ACTIVE, demo.rotate(secondToken.hash(), rotated.hash(), OP, "sealed").status());
+        assertEquals(SessionStatus.SESSION_COMPROMISED, demo.rotate(secondToken.hash(), tokens.generate().hash(),
+                RefreshTokenGenerator.hash("different-operation"), "sealed").status());
+        assertEquals(SessionStatus.SESSION_COMPROMISED, demo.check(account, second));
+        assertEquals(SessionStatus.ACTIVE, demo.check(account, third));
+    }
+
+    @Test
+    void demoRevocationEndsAllSessionsAndNewLoginCannotReviveThem() {
+        UUID account = UUID.randomUUID();
+        var demo = new RedisSessionStoreAdapter(redis, account, Instant.now().plusSeconds(3600));
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        var firstToken = tokens.generate();
+        var secondToken = tokens.generate();
+        demo.create(account, first, firstToken.hash(), firstToken.expiresAt());
+        demo.create(account, second, secondToken.hash(), secondToken.expiresAt());
+        demo.revokeAll(account);
+        assertEquals(SessionStatus.SESSION_LOGGED_OUT, demo.check(account, first));
+        assertEquals(SessionStatus.SESSION_LOGGED_OUT, demo.check(account, second));
+        UUID fresh = UUID.randomUUID();
+        var freshToken = tokens.generate();
+        demo.create(account, fresh, freshToken.hash(), freshToken.expiresAt());
+        assertEquals(SessionStatus.SESSION_LOGGED_OUT, demo.check(account, first));
+        assertEquals(SessionStatus.SESSION_LOGGED_OUT, demo.check(account, second));
+        assertEquals(SessionStatus.SESSION_LOGGED_OUT,
+                demo.rotate(firstToken.hash(), tokens.generate().hash(), OP, "sealed").status());
+        assertEquals(SessionStatus.ACTIVE, demo.check(account, fresh));
+        demo.logout(firstToken.hash());
+        assertEquals(SessionStatus.ACTIVE, demo.check(account, fresh));
+    }
+
+    @Test
+    void demoDeadlineRejectsChecksRotationAndCachedReplayAtExactBoundary() {
+        UUID account = UUID.randomUUID();
+        Instant deadline = Instant.now().plusSeconds(3600);
+        var demo = new RedisSessionStoreAdapter(redis, account, deadline);
+        UUID id = UUID.randomUUID();
+        var token = tokens.generate();
+        var next = tokens.generate();
+        demo.create(account, id, token.hash(), token.expiresAt());
+        assertEquals(SessionStatus.ACTIVE, demo.rotate(token.hash(), next.hash(), OP, "sealed").status());
+        try (var connection = redis.connect()) {
+            var commands = connection.sync();
+            assertEquals(deadline.toEpochMilli(), commands.pexpiretime("auth:session:account:" + account));
+            assertEquals(token.expiresAt().toEpochMilli(), commands.pexpiretime("auth:session:state:" + id));
+            // Set the stored deadline to Redis's current millisecond without a timing-dependent sleep.
+            commands.eval("""
+                    local t = redis.call('TIME')
+                    redis.call('HSET', KEYS[1], 'concurrentUntil',
+                        tostring(tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)))
+                    return 1
+                    """, io.lettuce.core.ScriptOutputType.INTEGER,
+                    new String[]{"auth:session:state:" + id});
+        }
+        assertEquals(SessionStatus.SESSION_EXPIRED, demo.check(account, id));
+        assertEquals(SessionStatus.SESSION_EXPIRED, demo.rotate(next.hash(), tokens.generate().hash(), OP, "x").status());
+        assertEquals(SessionStatus.SESSION_EXPIRED, demo.rotate(token.hash(), next.hash(), OP, "sealed").status());
+    }
+
+    @Test
+    void demoActivationReplacesAnExistingOrdinarySessionOnce() {
+        UUID account = UUID.randomUUID();
+        UUID previous = UUID.randomUUID();
+        var oldToken = tokens.generate();
+        sessions.create(account, previous, oldToken.hash(), oldToken.expiresAt());
+        var demo = new RedisSessionStoreAdapter(redis, account, Instant.now().plusSeconds(3600));
+        UUID current = UUID.randomUUID();
+        var token = tokens.generate();
+        assertTrue(demo.create(account, current, token.hash(), token.expiresAt()));
+        assertEquals(SessionStatus.SESSION_REPLACED, sessions.check(account, previous));
+        assertEquals(SessionStatus.ACTIVE, sessions.check(account, current));
+        sessions.logout(oldToken.hash());
+        assertEquals(SessionStatus.ACTIVE, sessions.check(account, current));
+    }
+
+    @Test
+    void expiredDemoConfigurationRestoresSingleSessionCreation() {
+        UUID account = UUID.randomUUID();
+        var demo = new RedisSessionStoreAdapter(redis, account, Instant.EPOCH);
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        var token = tokens.generate();
+        var next = tokens.generate();
+        demo.create(account, first, token.hash(), token.expiresAt());
+        assertTrue(demo.create(account, second, next.hash(), next.expiresAt()));
+        assertEquals(SessionStatus.SESSION_REPLACED, demo.check(account, first));
+        assertEquals(SessionStatus.ACTIVE, demo.check(account, second));
+    }
+
+    @Test
     void createsSessionAndBindsOnlyHashWithOriginalExpiration() {
         UUID account = UUID.randomUUID();
         UUID session = UUID.randomUUID();
