@@ -34,7 +34,7 @@ public final class SessionService implements SessionCheckUseCase, LogoutUseCase,
     }
 
     @Override
-    public RefreshResult refresh(String refreshToken) {
+    public RefreshResult refresh(String refreshToken, UUID idempotencyKey) {
         String hash = RefreshTokenGenerator.hash(refreshToken);
         var session = sessions.find(hash)
                 .orElseThrow(() -> new SessionInactiveException(SessionStatus.SESSION_INVALID));
@@ -46,11 +46,24 @@ public final class SessionService implements SessionCheckUseCase, LogoutUseCase,
             throw new LoginException(LoginException.Error.SERVICE_UNAVAILABLE, exception);
         }
         var next = refreshTokens.generate();
-        SessionStatus status = sessions.rotate(hash, next.hash());
-        if (status != SessionStatus.ACTIVE) {
-            throw new SessionInactiveException(status);
+        var sealed = RefreshReplayCipher.seal(refreshToken,
+                new RefreshReplayCipher.Replay(accessToken.value(), next.value(), accessToken.expiresAt()));
+        var rotated = sessions.rotate(hash, next.hash(), RefreshTokenGenerator.hash(idempotencyKey.toString()),
+                sealed);
+        if (rotated.status() != SessionStatus.ACTIVE) {
+            throw new SessionInactiveException(rotated.status());
         }
-        return new RefreshResult(accessToken.value(), next.value(), session.sessionId(), accessToken.expiresAt(),
-                session.expiresAt());
+        if (rotated.replay() == null) {
+            return new RefreshResult(accessToken.value(), next.value(), session.sessionId(),
+                    accessToken.expiresAt(), session.expiresAt());
+        }
+        RefreshReplayCipher.Replay replay;
+        try {
+            replay = RefreshReplayCipher.open(refreshToken, rotated.replay());
+        } catch (IllegalStateException exception) {
+            throw new LoginException(LoginException.Error.SERVICE_UNAVAILABLE, exception);
+        }
+        return new RefreshResult(replay.accessToken(), replay.refreshToken(), session.sessionId(),
+                replay.accessTokenExpiresAt(), session.expiresAt());
     }
 }

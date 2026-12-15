@@ -57,9 +57,10 @@ class SessionControllerTest {
     @Test
     void refreshReturnsRotatedTokensWithoutCallerKeyAndNoStore() throws Exception {
         UUID session = UUID.randomUUID();
-        when(refresh.refresh(TOKEN)).thenReturn(new RefreshResult("test-access", "B".repeat(43), session,
+        UUID key = UUID.randomUUID();
+        when(refresh.refresh(TOKEN, key)).thenReturn(new RefreshResult("test-access", "B".repeat(43), session,
                 Instant.parse("2026-12-09T00:15:00Z"), Instant.parse("2026-12-16T00:00:00Z")));
-        mvc.perform(post("/api/auth/refresh").header("Idempotency-Key", UUID.randomUUID().toString())
+        mvc.perform(post("/api/auth/refresh").header("Idempotency-Key", key.toString())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"" + TOKEN + "\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.accessToken").value("test-access"))
                 .andExpect(jsonPath("$.data.refreshToken").value("B".repeat(43)))
@@ -90,7 +91,7 @@ class SessionControllerTest {
     @ParameterizedTest
     @ValueSource(strings = {"SESSION_COMPROMISED", "SESSION_INVALID", "SESSION_REPLACED"})
     void refreshMapsInactiveSessionToUnauthorizedReason(String reason) throws Exception {
-        when(refresh.refresh(TOKEN)).thenThrow(new SessionInactiveException(SessionStatus.valueOf(reason)));
+        when(refresh.refresh(eq(TOKEN), any())).thenThrow(new SessionInactiveException(SessionStatus.valueOf(reason)));
         mvc.perform(post("/api/auth/refresh").header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"" + TOKEN + "\"}"))
                 .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value(401))

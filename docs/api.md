@@ -398,7 +398,7 @@ Gateway는 설정된 JWKS 주소로 키를 조회하고 RS256·서명·issuer·a
 
 확인한 Gateway 로컬 구현은 Access Token을 HMAC 공유키로 검증하고 `type=access`·`loginId`·`jti`를 요구한다. Auth의 현재 JWT는 RS256이며 해당 세 필드를 발급하지 않으므로 설정값만 바꿔서는 호환되지 않는다. Gateway의 JWKS 조회·RS256 검증·필수 클레임 검사와 폐기 조회 계약을 별도 작업에서 맞춰야 한다. `X-Internal-Token` 발급은 Gateway→업무 서비스의 별도 계약이며 Access Token 검증 방식 변경과 구분한다. Auth가 Gateway에 맞춰 임의의 클레임이나 다른 서명 방식을 추가하지 않는다.
 
-로그인 JWT에 `sid`를 발급하고 Auth 세션 확인·로그아웃을 제공한다(#56). Refresh Token 갱신·Rotation·재사용 탐지는 #103에서 구현했다. 같은 작업 키의 재응답과 Gateway·BFF 연동에 의한 즉시 차단은 후속 구현이다. #35 배포 확인을 해당 기능의 완료로 해석하지 않는다. Gateway 경유 호출의 범위는 [로그인 호출 계약](#로그인-ip-전달)을 따른다.
+로그인 JWT에 `sid`를 발급하고 Auth 세션 확인·로그아웃을 제공한다(#56). Refresh Token 갱신·Rotation·재사용 탐지는 #103에서 구현했다. 같은 작업 키의 60초 재응답은 #105에서 구현했다. Gateway·BFF 연동에 의한 즉시 차단은 후속 구현이다. #35 배포 확인을 해당 기능의 완료로 해석하지 않는다. Gateway 경유 호출의 범위는 [로그인 호출 계약](#로그인-ip-전달)을 따른다.
 
 ## 로그인 (AUTH-001)
 
@@ -759,7 +759,7 @@ Swagger는 상태별 실제 code·errorCode·message 예시를 제공하며, 400
 
 ### 갱신·로그아웃 입력 제한
 
-**대상: POST /api/auth/refresh, POST /api/auth/logout.** 로그아웃에는 아래 입력 계약을 적용한다. 갱신에도 같은 입력 계약을 적용하며 Idempotency-Key는 UUID 형식만 검사한다. 작업 키 저장과 재응답은 후속 구현이다.
+**대상: POST /api/auth/refresh, POST /api/auth/logout.** 로그아웃에는 아래 입력 계약을 적용한다. 갱신에도 같은 입력 계약을 적용하며 Idempotency-Key는 UUID 형식을 검사하며, 갱신에서는 같은 토큰·같은 키의 60초 재응답(#105)에 사용한다.
 
 | 항목 | 계약 | 위반 시 |
 | --- | --- | --- |

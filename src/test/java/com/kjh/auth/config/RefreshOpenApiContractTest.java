@@ -144,7 +144,7 @@ class RefreshOpenApiContractTest {
     static class ContractApplication {
         @Bean
         RefreshUseCase refresh() {
-            return token -> {
+            return (token, key) -> {
                 if (token.startsWith("D")) {
                     throw new SessionInactiveException(SessionStatus.SESSION_COMPROMISED);
                 }
