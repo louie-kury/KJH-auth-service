@@ -46,8 +46,8 @@ class LoginConfig {
     }
 
     @Bean
-    SessionService sessionService(SessionStorePort sessions) {
-        return new SessionService(sessions);
+    SessionService sessionService(SessionStorePort sessions, AccessTokenIssuer accessTokens) {
+        return new SessionService(sessions, accessTokens, new RefreshTokenGenerator(Clock.systemUTC()));
     }
 
     @Bean

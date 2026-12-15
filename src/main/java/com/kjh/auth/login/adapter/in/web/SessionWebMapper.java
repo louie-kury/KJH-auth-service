@@ -31,7 +31,11 @@ final class SessionWebMapper {
     }
 
     static UUID uuid(Map<String, Object> body, String field) {
-        if (body.get(field) instanceof String value) {
+        return uuid(body.get(field), field);
+    }
+
+    static UUID uuid(Object input, String field) {
+        if (input instanceof String value) {
             try {
                 UUID uuid = UUID.fromString(value);
                 if (uuid.toString().equalsIgnoreCase(value)) {

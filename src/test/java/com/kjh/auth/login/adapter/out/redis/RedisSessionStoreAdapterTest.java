@@ -9,6 +9,7 @@ import io.lettuce.core.ClientOptions;
 import io.lettuce.core.RedisClient;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -192,6 +193,97 @@ class RedisSessionStoreAdapterTest {
     }
 
     @Test
+    void rotateReplacesCurrentTokenAndKeepsSessionAndExpiration() {
+        UUID account = UUID.randomUUID();
+        UUID session = UUID.randomUUID();
+        var first = tokens.generate();
+        var second = tokens.generate();
+        sessions.create(account, session, first.hash(), first.expiresAt());
+        assertEquals(new SessionStorePort.StoredSession(account, session,
+                        first.expiresAt().truncatedTo(ChronoUnit.MILLIS)),
+                sessions.find(first.hash()).orElseThrow());
+        assertEquals(SessionStatus.ACTIVE, sessions.rotate(first.hash(), second.hash()));
+        assertEquals(SessionStatus.ACTIVE, sessions.check(account, session));
+        assertEquals(session, sessions.find(second.hash()).orElseThrow().sessionId());
+        try (var connection = redis.connect()) {
+            var commands = connection.sync();
+            assertEquals(second.hash(), commands.hget("auth:session:state:" + session, "refreshHash"));
+            assertEquals(first.expiresAt().toEpochMilli(),
+                    commands.pexpiretime("auth:session:refresh:" + second.hash()));
+            assertTrue(commands.exists("auth:session:refresh:" + first.hash()) > 0);
+        }
+    }
+
+    @Test
+    void reusedTokenEndsActiveSessionAsCompromised() {
+        UUID account = UUID.randomUUID();
+        UUID session = UUID.randomUUID();
+        var first = tokens.generate();
+        var second = tokens.generate();
+        sessions.create(account, session, first.hash(), first.expiresAt());
+        sessions.rotate(first.hash(), second.hash());
+        assertEquals(SessionStatus.SESSION_COMPROMISED, sessions.rotate(first.hash(), tokens.generate().hash()));
+        assertEquals(SessionStatus.SESSION_COMPROMISED, sessions.check(account, session));
+        assertEquals(SessionStatus.SESSION_COMPROMISED, sessions.rotate(second.hash(), tokens.generate().hash()));
+        try (var connection = redis.connect()) {
+            assertEquals(0, connection.sync().exists("auth:session:account:" + account));
+        }
+    }
+
+    @Test
+    void inactiveOrMissingSessionIsRejectedWithoutChangingReason() {
+        UUID account = UUID.randomUUID();
+        UUID session = UUID.randomUUID();
+        var token = tokens.generate();
+        sessions.create(account, session, token.hash(), token.expiresAt());
+        sessions.logout(token.hash());
+        assertEquals(SessionStatus.SESSION_LOGGED_OUT, sessions.rotate(token.hash(), tokens.generate().hash()));
+        assertEquals(SessionStatus.SESSION_LOGGED_OUT, sessions.check(account, session));
+        String unknown = tokens.generate().hash();
+        assertTrue(sessions.find(unknown).isEmpty());
+        assertEquals(SessionStatus.SESSION_INVALID, sessions.rotate(unknown, tokens.generate().hash()));
+    }
+
+    @Test
+    void sessionCreatedBeforeRotationTreatsItsTokenAsCurrent() {
+        UUID account = UUID.randomUUID();
+        UUID session = UUID.randomUUID();
+        var token = tokens.generate();
+        sessions.create(account, session, token.hash(), token.expiresAt());
+        try (var connection = redis.connect()) {
+            connection.sync().hdel("auth:session:state:" + session, "refreshHash");
+        }
+        assertEquals(SessionStatus.ACTIVE, sessions.rotate(token.hash(), tokens.generate().hash()));
+        assertEquals(SessionStatus.SESSION_COMPROMISED, sessions.rotate(token.hash(), tokens.generate().hash()));
+    }
+
+    @Test
+    void concurrentRefreshWithSameTokenRotatesOnceAndCompromisesSession() throws Exception {
+        UUID account = UUID.randomUUID();
+        UUID session = UUID.randomUUID();
+        var token = tokens.generate();
+        sessions.create(account, session, token.hash(), token.expiresAt());
+        List<Callable<SessionStatus>> requests = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            String next = tokens.generate().hash();
+            requests.add(() -> sessions.rotate(token.hash(), next));
+        }
+        var executor = Executors.newFixedThreadPool(8);
+        try {
+            long rotated = 0;
+            for (var result : executor.invokeAll(requests)) {
+                if (result.get() == SessionStatus.ACTIVE) {
+                    rotated++;
+                }
+            }
+            assertEquals(1, rotated);
+            assertEquals(SessionStatus.SESSION_COMPROMISED, sessions.check(account, session));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
     void unavailableRedisIsNotTreatedAsSuccessfulLogoutOrMissingSession() {
         var broken = RedisClient.create("redis://127.0.0.1:1?timeout=100ms");
         broken.setOptions(ClientOptions.builder().autoReconnect(false).build());
@@ -201,6 +293,10 @@ class RedisSessionStoreAdapterTest {
                     () -> unavailable.logout(tokens.generate().hash()));
             assertThrows(SessionStorePort.UnavailableException.class,
                     () -> unavailable.check(UUID.randomUUID(), UUID.randomUUID()));
+            assertThrows(SessionStorePort.UnavailableException.class,
+                    () -> unavailable.find(tokens.generate().hash()));
+            assertThrows(SessionStorePort.UnavailableException.class,
+                    () -> unavailable.rotate(tokens.generate().hash(), tokens.generate().hash()));
         } finally {
             broken.shutdown();
         }

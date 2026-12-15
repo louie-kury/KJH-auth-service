@@ -3,6 +3,7 @@ package com.kjh.auth.config;
 import com.kjh.auth.login.adapter.in.web.docs.JwksApiDocumentation;
 import com.kjh.auth.login.adapter.in.web.docs.LoginApiDocumentation;
 import com.kjh.auth.login.adapter.in.web.docs.LogoutApiDocumentation;
+import com.kjh.auth.login.adapter.in.web.docs.RefreshApiDocumentation;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.PathItem;
@@ -54,6 +55,8 @@ class OpenApiConfig {
                 var login = new io.swagger.v3.oas.models.Operation().operationId("login").addTagsItem("login-controller");
                 var logout = new io.swagger.v3.oas.models.Operation().operationId("logout")
                         .addTagsItem("logout-controller");
+                var refresh = new io.swagger.v3.oas.models.Operation().operationId("refresh")
+                        .addTagsItem("refresh-controller");
                 var jwks = new io.swagger.v3.oas.models.Operation().operationId("jwks").addTagsItem("jwks-controller");
                 var parser = operationService.getObject();
                 parser.parse(LoginApiDocumentation.class.getAnnotation(io.swagger.v3.oas.annotations.Operation.class),
@@ -62,8 +65,11 @@ class OpenApiConfig {
                         jwks, openApi, attributes);
                 parser.parse(LogoutApiDocumentation.class.getAnnotation(io.swagger.v3.oas.annotations.Operation.class),
                         logout, openApi, attributes);
+                parser.parse(RefreshApiDocumentation.class.getAnnotation(io.swagger.v3.oas.annotations.Operation.class),
+                        refresh, openApi, attributes);
                 openApi.getPaths().putIfAbsent("/api/auth/login", new PathItem().post(login));
                 openApi.getPaths().putIfAbsent("/api/auth/logout", new PathItem().post(logout));
+                openApi.getPaths().putIfAbsent("/api/auth/refresh", new PathItem().post(refresh));
                 openApi.getPaths().putIfAbsent("/.well-known/jwks.json", new PathItem().get(jwks));
             }
             if (environment.acceptsProfiles(Profiles.of("docker"))) {
